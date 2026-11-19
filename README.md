@@ -37,9 +37,10 @@ target_link_libraries(your_target PRIVATE fisk::fisk)
 
 or as a subdirectory, e.g., a git submodule, via `add_subdirectory(path/to/fisk)` and the same `target_link_libraries()`. Then `#include "fisk/fisk.hpp"` for the whole library, or just the headers you need, see the [library reference](include/fisk/README.md).
 
+
 ### Extracting k-mers
 
-`for_each_kmer()` calls back with each k-mer of a sequence (and its position), with the algorithm that is likely the fastest by what your build and CPU support, here for a given sequence `seq` and `k=31`:
+`for_each_kmer()` iterates each k-mer of a sequence, with the algorithm that is likely the fastest by what your build and CPU support. For each extracted k-mer, it calls a user function as `callback(pos, spaced_kmer)`, here for a given sequence `seq` and `k=31`:
 
 ```cpp
 #include "fisk/extraction/for_each.hpp"
@@ -49,13 +50,15 @@ using namespace fisk;
 for_each_kmer<InputCheck::kChecked, Encoding::kACGT, Layout::kMSB>(
     seq, 31,
     [&](std::size_t pos, KmerAcgtMsb kmer) {
-        // ...
+        // process the kmer as needed
     }
 );
 ```
+
+
 ### Extracting spaced k-mers
 
-`for_each_spaced_kmer()` does the same for a set of spaced k-mer masks, prepared once in all forms of its algorithms as `SpacedKmerMaskForms`, and calls back as `callback(pos, mask_idx, spaced_kmer)`:
+`for_each_spaced_kmer()` does the same for a set of spaced k-mer masks, prepared beforehand, and invoking the user function as `callback(pos, mask_idx, spaced_kmer)`:
 
 ```cpp
 SpacedKmerMaskForms<Layout::kMSB> const mask_forms({
@@ -65,21 +68,21 @@ SpacedKmerMaskForms<Layout::kMSB> const mask_forms({
 for_each_spaced_kmer<InputCheck::kChecked, Encoding::kACGT, Layout::kMSB>(
     seq, mask_forms,
     [&](std::size_t pos, std::size_t mask_idx, SpacedKmerAcgtMsb kmer) {
-        // ...
+        // process the spaced kmer as needed
     }
 );
 ```
 
 The input is a `std::string_view` (or anything that converts to one, such as a `std::string`), or a [packed sequence](#details-of-the-extraction), whose type then gives the template arguments. `InputCheck::kChecked` skips the k-mers with characters other than ACGT, such as N; `kUnchecked` is faster for input without them.
 
-By default, fisk runs on any CPU of its architecture, using SSE2 on x86-64 and Neon on Apple Silicon. For the faster algorithms of AVX2 and PEXT, build for recent x86-64 CPUs, see [Performance and build options](#performance-and-build-options). The [example](example/README.md) is a complete program that uses both functions.
+By default, fisk runs on any CPU of its architecture, using SSE2 on x86-64 and Neon on Apple Silicon. For the faster algorithms of AVX2 and PEXT, build for recent x86-64 CPUs, see [Performance and build options](#performance-and-build-options). The [example](example/README.md) is a complete program that showcases both functions.
 
 
 ## Details of the extraction
 
-**Encoding and Layout.** `Encoding::kACGT` and `kACTG` set the 2-bit codes of the nucleotides, in that order from 0 to 3. `kACGT` is alphabetical, and its complementary nucleotides are bitwise complements, which makes reverse complements cheap; `kACTG` is cheaper to encode. `Layout::kMSB` puts the first nucleotide of a k-mer in its highest bits, so that with `kACGT` the k-mers sort as their strings do; `kLSB` puts it in the lowest bits, which is cheaper to produce with PEXT. Both are template parameters of the k-mer types, such as `KmerAcgtMsb` for `Kmer<Encoding::kACGT, Layout::kMSB>`.
+**Encoding and Layout.** `Encoding::kACGT` and `kACTG` set the 2-bit codes of the nucleotides, in that order from 0 to 3. `kACGT` is alphabetical, and its complementary nucleotides are bitwise complements, which makes reverse complements cheap; `kACTG` is slightly faster to encode in some cases. `Layout::kMSB` puts the first nucleotide of a k-mer in its highest bits, so that with `kACGT` the k-mers sort as their strings do; `kLSB` puts it in the lowest bits, which is slightly cheaper to produce. Both are template parameters of the k-mer types, such as `KmerAcgtMsb` for `Kmer<Encoding::kACGT, Layout::kMSB>`.
 
-**Packed sequences.** `PackedSequence<E, L>` stores a sequence at 2 bits per nucleotide, a quarter of its size as ASCII, and `PackedSequenceWithValidity<E, L>` also stores one bit per nucleotide that tells whether it was one of ACGT. `pack_sequence_unchecked<E, L>(seq)` and `pack_sequence_checked<E, L>(seq)` create them from ASCII, up to 2 times faster than existing methods, and both functions take them as input, the latter for the checked extraction. From ASCII, both functions pack the input chunk by chunk anyway, so packing first pays off where a sequence is extracted several times, such as for several values of k or sets of masks, or is kept in memory.
+**Packed sequences.** `PackedSequence<E, L>` stores a sequence at 2 bits per nucleotide, a quarter of its size as ASCII, and `PackedSequenceWithValidity<E, L>` also stores one bit per nucleotide that tells whether it was one of ACGT. `pack_sequence_unchecked<E, L>(seq)` and `pack_sequence_checked<E, L>(seq)` create them from ASCII, up to 2 times faster than existing methods, and both k-mer extraction functions take them as input. From ASCII, both functions pack the input chunk by chunk anyway, so packing first pays off where a sequence is extracted several times, such as for several values of k or sets of masks, or is kept in memory.
 
 **Choosing the algorithm.** Both functions run the algorithm that is likely the fastest by what the build and the CPU support: the SIMD loop of the widest instruction set of the build of AVX2, SSE2, and Neon, and for spaced k-mers the scalar loop with PEXT where the CPU has a fast one. The AVX-512 algorithms are not among the choices, as with callbacks of single k-mers they are in general not faster than those of AVX2. `for_each_kmer_algorithm_name()` and `for_each_spaced_kmer_algorithm_name()` return the chosen algorithm name. To run another algorithm, call its function directly, see [Algorithms](#algorithms).
 
@@ -115,22 +118,22 @@ for_each_[kmer|spaced_kmer]_[ascii|packed]_[checked|unchecked]_[algorithm]_[tech
 For example, `for_each_kmer_packed_checked_bytewise_scalar()` extracts the valid k-mers of a `PackedSequenceWithValidity`, one at a time. The algorithms are:
 
  - `rolling` shifts each nucleotide into the k-mer of the previous position. It is the standard approach, but slower due to the data dependency of consecutive steps, takes spaced k-mer masks of spans up to 32 only, and `for_each_kmer()` and `for_each_spaced_kmer()` do not choose it.
- - `bytewise` reads a packed sequence one byte at a time, with one word load for the four k-mers that start in that byte; it is the fastest scalar algorithm.
- - `chunked` packs ASCII input first as chunks into a buffer, and extracts from there with the `bytewise` algorithm.
+ - `bytewise` reads a packed sequence one byte at a time, with one word load for the four k-mers that start in that byte; it is the fastest algorithm.
+ - `chunked` packs ASCII input first as chunks into a packed sequence buffer, and extracts from there with the `bytewise` algorithm; it is the fastest algorithm from ASCII input.
  - `reextract` builds each k-mer anew from its characters, for comparison only.
 
 The technique is `scalar`, which calls back with single k-mers, or `simd`, which runs on a SIMD arch (SSE2, AVX2, AVX-512, or Neon) and calls back with vectors of k-mers. These combinations exist, as `[algorithm]_[technique]`:
 
 | | `for_each_kmer_…` | `for_each_spaced_kmer_…` |
 |---|---|---|
-| `ascii_checked` | `rolling_scalar`, `reextract_scalar`, `rolling_simd`, `chunked_scalar`, `chunked_simd` | `rolling_scalar`, `rolling_simd`, `chunked_scalar`, `chunked_simd` |
+| `ascii_checked` | `rolling_scalar`, `rolling_simd`, `chunked_scalar`, `chunked_simd`, `reextract_scalar` | `rolling_scalar`, `rolling_simd`, `chunked_scalar`, `chunked_simd` |
 | `ascii_unchecked` | `chunked_scalar`, `chunked_simd` | `chunked_scalar`, `chunked_simd` |
-| `packed_checked` | `bytewise_scalar`, `rolling_scalar`, `bytewise_simd` | `bytewise_scalar`, `bytewise_simd` |
-| `packed_unchecked` | `bytewise_scalar`, `rolling_scalar`, `bytewise_simd` | `bytewise_scalar`, `bytewise_simd` |
+| `packed_checked` | `rolling_scalar`, `bytewise_scalar`, `bytewise_simd` | `bytewise_scalar`, `bytewise_simd` |
+| `packed_unchecked` | `rolling_scalar`, `bytewise_scalar`, `bytewise_simd` | `bytewise_scalar`, `bytewise_simd` |
 
 A spaced k-mer mask is a string such as `"1101101"`, of the positions of a window of `span` nucleotides that the spaced k-mer keeps. Its weight, the number of kept positions, is at most 32. The `bytewise` and `chunked` functions take spans up to a maximum that is set at compile time, 64 by default, and can be raised, see the [library reference](include/fisk/README.md#spaced-k-mer-masks).
 
-**Bit extraction.** Extracting a spaced k-mer gathers the 2-bit codes of the kept positions from the window of the sequence, and packs them densely: a bit extraction. PEXT, an instruction of BMI2 on x86-64, does this in one step, but is slow on AMD CPUs before Zen 3, which `pext_likely_fast()` checks for. Without a fast PEXT, `for_each_spaced_kmer()` uses the butterfly network, which gathers the bits in a fixed number of shift and mask steps, and which also runs on all lanes of a SIMD vector at once. fisk has more algorithms, such as the block shift, with one step per block of consecutive kept positions. The spaced k-mer functions take their masks in the form of a bit extraction algorithm, see the [library reference](include/fisk/README.md#spaced-k-mer-masks), which also shows how to call them.
+**Bit extraction.** Extracting a spaced k-mer gathers the 2-bit codes of the kept positions from the window of the sequence, and packs them densely: a bit extraction. PEXT, an instruction of BMI2 on x86-64, does this in one step, but is slow on AMD CPUs before Zen 3, which `pext_likely_fast()` checks for. Without a fast PEXT, `for_each_spaced_kmer()` uses the butterfly network algorithm, which gathers the bits in a fixed number of shift and mask steps, and which also runs on all lanes of a SIMD vector at once. fisk has more algorithms for bit extraction, such as the block shift, with one step per block of consecutive kept positions. The spaced k-mer functions take their masks in the form of a bit extraction algorithm, see the [library reference](include/fisk/README.md#spaced-k-mer-masks), which also shows how to call them.
 
 
 ## Performance and build options
@@ -171,11 +174,11 @@ The ARM target is Apple Silicon; other ARM platforms are untested.
 
 ## Example, benchmarks, and tests
 
- - [`example/`](example/README.md): A program that extracts the k-mers and spaced k-mers of a FASTA file, and a script that runs it on the human genome.
+ - [`example/`](example/README.md): A program that extracts the k-mers and spaced k-mers of a FASTA file, exemplified on the human genome.
  - [`benchmarks/`](benchmarks/README.md): The benchmark suite of the manuscript, and how to reproduce its results.
  - [`results/`](results/README.md): The results of the benchmarks, for each CPU and compiler that we tested.
  - [`tests/`](tests/README.md): The test suite, and how to build and run it.
- - [`include/fisk/`](include/fisk/README.md): The library reference: its headers, the spaced k-mer masks, and how to call an algorithm directly.
+ - [`include/fisk/`](include/fisk/README.md): The library reference: its headers, with an overview of the public API.
 
 
 ## Sources
