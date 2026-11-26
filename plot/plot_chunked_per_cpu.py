@@ -13,10 +13,10 @@ each, in ns per position:
  - packed: the fastest variant of sequence_pack_unchecked or sequence_pack_checked, plus the
    fastest one of the extraction from packed sequences, that is, packing the whole sequence
    first, and then extracting from it, timed separately.
-Each variant is first averaged over the cases of its table: the values of k, the masks, and the
-layouts, with the ACGT encoding only, and without the external references of the packing. The
-spaced tables are restricted to MSB, see
-normalize_spaced_layout(). The SIMD variants of the extraction count with their single k-mers
+Each variant is first taken at the FIXED_POINT of plot_common.py (k = 31, ACGT, MSB, for the fields
+its table has), and averaged over the cases left, which are the masks of the spaced tables; the
+variants without all of those cases, and the external references of the packing, are left out.
+The SIMD variants of the extraction count with their single k-mers
 (`_scalars`), as the chunked ones only come in that form; those that call back with whole vectors
 are left out.
 
@@ -71,21 +71,19 @@ NOT_DIRECT_PREFIXES = ("chunked_", "pack_then_", "naive", "missh")
 
 def load_means(directory, name):
     """
-    The mean ns per op of each variant of the table `name` in `directory`, over its cases with
-    the ACGT encoding (where the case has one), and for the spaced tables with MSB; None if the
-    table is missing.
+    The mean ns per op of each variant of the table `name` in `directory`, at the FIXED_POINT, over
+    the cases left, see the docstring of this file; None if the table is missing.
     """
     path = os.path.join(directory, name + ".csv")
     if not os.path.isfile(path):
         return None
-    df = parse_case_fields(normalize_spaced_layout(pd.read_csv(path)))
-    if "encoding" in df.columns:
-        df = df[df["encoding"].isna() | (df["encoding"] == "acgt")]
+    df = at_fixed_point(normalize_spaced_layout(pd.read_csv(path)))
     # The SIMD variants that call back with whole vectors: `_vectors` in the spaced suites, and
     # without a suffix in the others, whose single k-mers are `_scalars`.
     simd = df["benchmark"].str.contains("_simd")
     df = df[~simd | df["benchmark"].str.endswith("_scalars")]
     df = df[~df["benchmark"].str.startswith(EXTERNAL_PREFIXES)]
+    df = drop_incomplete_variants(df)
     return df.groupby("benchmark")["ns_per_op"].mean()
 
 

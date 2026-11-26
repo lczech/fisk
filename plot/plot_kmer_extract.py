@@ -2,17 +2,17 @@
 """
 K-mer extraction: one line per variant over k, for one CPU/compiler.
 
-Reads the tables of one or more contiguous k-mer suites of one CPU/compiler directory, such as
-kmer_extract_ascii_checked.csv and kmer_extract_ascii_unchecked.csv, plotted together. By default,
-one panel shows the rows of one encoding and layout (--encoding, --layout); with --layout-panels,
-one panel per layout shows all rows of that layout, with a shared legend below them, as for the
-extraction from packed sequences.
+Reads the tables of one or more contiguous k-mer suites of one CPU/compiler directory, plotted
+together; tables with shared variant names, such as the checked and unchecked suite of a pair, are
+refused, as each of their lines would mix both. Nothing is averaged: each point is one case. By
+default, one panel shows the rows of one encoding and layout (--encoding, --layout); with
+--layout-panels, one panel per layout shows the rows of that layout and of --encoding, with a shared
+legend below them, as for the extraction from packed sequences.
 
 Usage examples:
   python plot/plot_kmer_extract.py \
       results/AMD_EPYC_9684X/Clang_17/sum/kmer_extract_ascii_checked.csv \
-      results/AMD_EPYC_9684X/Clang_17/sum/kmer_extract_ascii_unchecked.csv \
-      --mode supp --out kmer_extract_ascii.png
+      --mode supp --out kmer_extract_ascii_checked.png
 
   python plot/plot_kmer_extract.py --layout-panels --mode main \
       results/AMD_EPYC_9684X/Clang_17/sum/kmer_extract_packed_unchecked.csv
@@ -200,6 +200,7 @@ def main():
     if not csvs:
         raise SystemExit("None of the input CSV files exist")
     df = pd.concat([pd.read_csv(p) for p in csvs], ignore_index=True)
+    require_unique_variants(df)
     cpu = platform_from_csv_path(csvs[0])
     suite = single_suite(df)
 
@@ -215,8 +216,9 @@ def main():
         if field not in df.columns:
             df[field] = default
         df[field] = df[field].fillna(default)
+    df = df[df["encoding"] == args.encoding]
     if not args.layout_panels:
-        df = df[(df["encoding"] == args.encoding) & (df["layout"] == args.layout)]
+        df = df[df["layout"] == args.layout]
 
     df = filter_mode(df, args.mode)
     if df.empty:

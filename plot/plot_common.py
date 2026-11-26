@@ -55,6 +55,7 @@ PLATFORM_ORDER = [
     "M1",
     "M2",
     "M3",
+    "M5",
 ]
 
 COMPILER_ORDER = [
@@ -71,10 +72,11 @@ PLATFORM_COLORS = {
     "Ryzen":      "#fb6516",  # orange
     "Xeon":       "#0874d1",  # blue
     "Core 7":     "#013364",  # dark blue
-    "M1 Pro":     "#979797",  # gray
-    "M1":         "#979797",  # gray
-    "M2":         "#979797",  # gray
-    "M3":         "#979797",  # gray
+    "M1 Pro":     "#5f5f5f",  # dark gray
+    "M1":         "#5f5f5f",  # dark gray
+    "M2":         "#5f5f5f",  # dark gray
+    "M3":         "#5f5f5f",  # dark gray
+    "M5":         "#979797",  # gray
 }
 
 # The hatches of the compilers.
@@ -175,6 +177,72 @@ def normalize_spaced_layout(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # -------------------------------------------------------------------------------------------------
+#     Fixed Point and Coverage
+# -------------------------------------------------------------------------------------------------
+
+# The case at which the plots that average over cases compare their variants, for the fields that a
+# suite has: k = 31, the ACGT encoding, and the MSB layout, which all variants run (the textbook
+# ones only in MSB). The plots average only over the remaining fields, such as the masks of a mask
+# set, or the weights of the bit extract masks.
+FIXED_POINT = {"k": "31", "encoding": "acgt", "layout": "msb"}
+
+
+def at_fixed_point(df: pd.DataFrame, keep=(), fixed: dict | None = None) -> pd.DataFrame:
+    """
+    The rows of `df` at the FIXED_POINT (or `fixed`), for each of its fields that the case of `df`
+    has, except those in `keep`, such as a field that the plot shows on an axis or filters itself.
+    Rows whose case lacks a field, as in result files from before it was recorded, or that has no
+    fields at all, such as the "n/a" of kmer_clark, are kept.
+    """
+    fixed = FIXED_POINT if fixed is None else fixed
+    fields = df["case"].fillna("").astype(str).apply(
+        lambda case: dict(part.split("=", 1) for part in case.split(";") if "=" in part)
+    )
+    keep_rows = pd.Series(True, index=df.index)
+    for field, value in fixed.items():
+        if field in keep:
+            continue
+        keep_rows &= fields.apply(lambda f: f.get(field, value) == value)
+    return df[keep_rows]
+
+
+def drop_incomplete_variants(df: pd.DataFrame, group=()) -> pd.DataFrame:
+    """
+    Leave out, with a warning, the variants that lack some of the cases of the others, so that the
+    mean of each variant is over the same cases: within each group of the `group` columns (such as
+    the CPU and compiler), every variant needs a row for each case that any variant there has.
+    """
+    keep = pd.Series(True, index=df.index)
+    groups = df.groupby(list(group), dropna=False) if group else [((), df)]
+    for key, rows in groups:
+        cases = set(rows["case"].astype(str))
+        for benchmark, b_rows in rows.groupby("benchmark"):
+            missing = cases - set(b_rows["case"].astype(str))
+            if missing:
+                where = f" ({', '.join(map(str, key))})" if group else ""
+                warn(
+                    f"Leaving out {benchmark}{where}: it lacks {len(missing)} of the "
+                    f"{len(cases)} cases of the others, such as {sorted(missing)[0]!r}"
+                )
+                keep[b_rows.index] = False
+    return df[keep]
+
+
+def require_unique_variants(df: pd.DataFrame) -> None:
+    """
+    Stop if a variant name is in more than one suite of `df`, such as the chunked SIMD variants of
+    the checked and the unchecked suite of a pair: plotting them under one name would average them.
+    """
+    suites = df.groupby("benchmark")["suite"].nunique()
+    shared = sorted(suites[suites > 1].index)
+    if shared:
+        raise SystemExit(
+            f"Variants in more than one suite, which would be averaged: {', '.join(shared)}. "
+            "Plot the suites separately."
+        )
+
+
+# -------------------------------------------------------------------------------------------------
 #     Plot Modes
 # -------------------------------------------------------------------------------------------------
 
@@ -245,7 +313,6 @@ BENCHMARKS_SUPP = [
     "rolling_simd_avx512",
     "rolling_simd_neon",
     "chunked_scalar_threadlocal",
-    "chunked_scalar_scratch",
     "chunked_scalar",
     "chunked_simd_scalar",
     "chunked_simd_scalar_scalars",
@@ -333,7 +400,7 @@ BENCHMARKS_MAIN = [
     # Bit extract implementations
     "naive",
     "pext",
-    "rolling_scalar_pext",
+    "chunked_scalar_pext",
     "bytewise_scalar_pext",
     "pext_scalar",
     # "bit_loop",
@@ -356,18 +423,11 @@ BENCHMARKS_MAIN = [
     # "rolling_scalar_block_shift_unrolled8",
     # "bytewise_scalar_block_shift_unrolled8",
     "butterfly",
-    "rolling_scalar_butterfly",
+    "chunked_scalar_butterfly",
     "bytewise_scalar_butterfly",
     # "instlatx",
     # "zp7",
 
-    # simd implementations
-    "compute_spaced_kmer_hash_simd_nt_sse2",
-    "compute_spaced_kmer_hash_simd_bt_sse2",
-    "compute_spaced_kmer_hash_simd_nt_avx2",
-    "compute_spaced_kmer_hash_simd_bt_avx2",
-    "compute_spaced_kmer_hash_simd_nt_scalar",
-    "compute_spaced_kmer_hash_simd_bt_scalar",
 
     # Extract / seq enc
     "reextract_scalar_ascii",
@@ -384,21 +444,21 @@ BENCHMARKS_MAIN = [
 
     # Kmer spaced. Both forms: the vectors, and their single spaced k-mers, as the scalar
     # techniques hand them out.
-    "rolling_simd_butterfly_sse2_vectors",
+    "chunked_simd_butterfly_sse2_vectors",
     "bytewise_simd_butterfly_sse2_vectors",
-    "rolling_simd_butterfly_sse2_scalars",
+    "chunked_simd_butterfly_sse2_scalars",
     "bytewise_simd_butterfly_sse2_scalars",
-    "rolling_simd_butterfly_avx2_vectors",
+    "chunked_simd_butterfly_avx2_vectors",
     "bytewise_simd_butterfly_avx2_vectors",
-    "rolling_simd_butterfly_avx2_scalars",
+    "chunked_simd_butterfly_avx2_scalars",
     "bytewise_simd_butterfly_avx2_scalars",
-    "rolling_simd_butterfly_avx512_vectors",
+    "chunked_simd_butterfly_avx512_vectors",
     "bytewise_simd_butterfly_avx512_vectors",
-    "rolling_simd_butterfly_avx512_scalars",
+    "chunked_simd_butterfly_avx512_scalars",
     "bytewise_simd_butterfly_avx512_scalars",
-    "rolling_simd_butterfly_neon_vectors",
+    "chunked_simd_butterfly_neon_vectors",
     "bytewise_simd_butterfly_neon_vectors",
-    "rolling_simd_butterfly_neon_scalars",
+    "chunked_simd_butterfly_neon_scalars",
     "bytewise_simd_butterfly_neon_scalars",
 ]
 
@@ -616,7 +676,6 @@ BENCHMARK_COLORS = {
     "chunked_simd_neon"           : "#6baed6",
     "chunked_simd_neon_scalars"   : "#62809E",
     "chunked_scalar_threadlocal": "#000000",
-    "chunked_scalar_scratch"    : "#000000",
 
 
     # Kmer spaced, from text and from packed sequences. scalars use a lighter tint of the vectors
@@ -693,8 +752,7 @@ BENCHMARK_LINESTYLES = {
     "reextract_scalar_table"    : "dashed",
     "rolling_scalar_table"      : "solid",
     "pack_then_bytewise_scalar" : "dashed",
-    "chunked_scalar_threadlocal": "solid",
-    "chunked_scalar_scratch"    : "dashed",
+    "chunked_scalar_threadlocal": "dashed",
 }
 
 # Stable line order for plot consistency
@@ -716,7 +774,6 @@ BENCHMARK_ORDER = [
     "rolling_simd_avx512",
     "rolling_simd_neon",
     "chunked_scalar_threadlocal",
-    "chunked_scalar_scratch",
     "chunked_scalar",
     "chunked_simd_scalar",
     "chunked_simd_scalar_scalars",
@@ -982,6 +1039,7 @@ SEQUENCE_PACK_FOCUSED = [
     "cute_mul",
     "cute_movemask",
     "direct_scalar",
+    "pext_scalar",
     "direct_sse2", "direct_double_sse2",
     "direct_avx2", "direct_double_avx2",
     "direct_avx512", "direct_double_avx512",

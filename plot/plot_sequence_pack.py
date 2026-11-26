@@ -147,6 +147,11 @@ def plot_views(files, suite, views, limits, args):
             ]
             if args.sink:
                 argv.extend(["--sink", args.sink])
+            # The external references run in ACTG only; our encoders get a mark at ACGT, which is
+            # as fast for the SIMD ones (their codes come from a lookup table), but not for all of
+            # the scalar ones (some compute the codes from the ASCII bits, which give ACTG).
+            if view == "references":
+                argv.extend(["--mark-other", "encoding=acgt", "--mark-label", "fisk with ACGT"])
             for path in files:
                 argv.extend(["--file", path])
             for name in order:

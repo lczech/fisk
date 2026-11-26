@@ -2,10 +2,11 @@
 set -euo pipefail
 
 # Make all plots of the results:
-#  - the plots of each benchmark run, in its folder results/<CPU>/<Compiler>/<sink>/ (plot_run.sh),
-#  - the plots across CPUs and compilers, for each sink mode, in results/Summaries/
+#  - the plots of each benchmark run results/<CPU>/<Compiler>/<sink>/, in the same folder below
+#    figures/ (plot_run.sh),
+#  - the plots across CPUs and compilers, for each sink mode, in figures/Summaries/
 #    (plot_summaries.sh, which has the list of CPUs to show),
-#  - copies of the plots of the runs, grouped by plot, in results/Collect/ (collect.sh).
+#  - copies of the plots of the runs, grouped by plot, in figures/Collect/ (collect.sh).
 
 # Change to top level of git repo.
 # This ensures that the script can be called from any directory.

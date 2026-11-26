@@ -1,4 +1,16 @@
 #!/usr/bin/env python3
+"""
+Per-variant bars of one result table, with min/max whiskers: one bar per variant, the mean over the
+cases of the table, and the whiskers at the fastest and slowest case.
+
+The variants are compared at the FIXED_POINT of plot_common.py (k = 31, ACGT, MSB, for the fields
+the table has), so the cases left to average over are those that do not change the work, such as
+the masks of the single-mask suites, the mask sets of the multi-mask suites up to span 32 (the sets
+above take more pieces per k-mer, see plot_bars_per_cpu.py --marker-case), and the weights or
+blocks of the bit extract suites. Variants without all of these cases are left out with a warning,
+so that every bar is the mean over the same cases. Tables of several suites with shared variant
+names are refused, as their rows would be averaged together.
+"""
 import argparse
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -67,6 +79,9 @@ def make_impl_summary_plot(
         # If filtering removed everything, fall back to full set
         if not df_filtered.empty:
             df = df_filtered
+
+    # Every bar over the same cases, see the docstring of this file.
+    df = drop_incomplete_variants(df)
 
     # Aggregate per benchmark across all cases, in ns/op space -- converting to the display unit
     # happens below, on the aggregated scalars only. Converting each row to throughput first and
@@ -188,6 +203,15 @@ def make_impl_summary_plot(
         plt.show()
 
 
+def without_spans_above(df: pd.DataFrame, span: int) -> pd.DataFrame:
+    """The rows of `df` whose case has no span field, or one of at most `span`."""
+    fields = parse_case_fields(df.assign(case=df["case"].fillna("").astype(str)))
+    if "span" not in fields.columns:
+        return df
+    spans = pd.to_numeric(fields["span"], errors="coerce")
+    return df[spans.isna() | (spans <= span)]
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Per-implementation bar plot with min/max whiskers."
@@ -213,6 +237,10 @@ def main():
     args = ap.parse_args()
 
     df = normalize_spaced_layout(pd.read_csv(args.csv))
+    require_unique_variants(df)
+    # Tables without case fields, such as kmer_clark ("n/a"), have nothing to fix.
+    if df["case"].astype(str).str.contains("=").all():
+        df = without_spans_above(at_fixed_point(df), 32)
 
     cpu = platform_from_csv_path(args.csv).replace("_", " ")
     suite = args.suite

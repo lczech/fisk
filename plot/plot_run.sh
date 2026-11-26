@@ -2,9 +2,12 @@
 set -euo pipefail
 
 # Make all plots of one benchmark run, i.e., one CPU, compiler and sink mode, such as
-# results/Intel_Core_7_240H/GCC_15/sum/, into that folder, as PNG, SVG and PDF. When the folder is
-# named after its sink mode, as scripts/run_benchmarks.sh names them, the plot names contain it,
-# e.g. kmer_extract_ascii_supp_sum_ops_log.png. Without a folder, this plots every run in results/.
+# results/Intel_Core_7_240H/GCC_15/sum/, as PNG, SVG and PDF (the formats are in PLOT_FORMATS, if
+# set, such as "png"), into the same folder below figures/, such as
+# figures/Intel_Core_7_240H/GCC_15/sum/; for a folder outside results/, into that folder. When the
+# folder is named after its sink mode, as scripts/run_benchmarks.sh names them, the plot names
+# contain it, e.g. kmer_extract_ascii_checked_supp_sum_ops_log.png. Without a folder, this plots
+# every run in results/.
 
 # Change to top level of git repo.
 # This ensures that the script can be called from any directory.
@@ -35,6 +38,9 @@ fi
 
 DIR="${1%/}"
 [[ -d "$DIR" ]] || { error "Not a directory: $DIR"; exit 1; }
+OUT="$DIR"
+[[ "$DIR" == results/* ]] && OUT="figures/${DIR#results/}"
+mkdir -p "$OUT"
 
 # The sink mode, if the folder is named after it.
 SINK_ARGS=()
@@ -50,8 +56,8 @@ esac
 # --------------------------------------------------------------------
 
 COMBOS=(
-  "ops:log"       # default, giga-scale hero plots
-  "ns:linear"     # legacy comparison
+  "ops:log"       # throughput, the unit of all plots
+  # "ns:linear"   # time per operation, as in the preprint
   # "ops:linear"
   # "ns:log"
 )
@@ -102,7 +108,7 @@ plot_modes() {
   done
 }
 
-for EXT in png svg ; do
+for EXT in ${PLOT_FORMATS:-png svg}; do
   for combo in "${COMBOS[@]}"; do
     UNIT="${combo%%:*}"
     SCALE="${combo##*:}"
@@ -113,7 +119,7 @@ for EXT in png svg ; do
 
     for SUITE in bit_extract_weights bit_extract_blocks; do
       CSV="${DIR}/${SUITE}.csv"
-      plot_modes "$CSV" supp,full "${DIR}/${SUITE}" \
+      plot_modes "$CSV" supp,full "${OUT}/${SUITE}" \
         python "./plot/plot_${SUITE}.py" "$CSV" "${US[@]}"
     done
 
@@ -122,7 +128,7 @@ for EXT in png svg ; do
 
     for SUITE in char_encoder kmer_clark; do
       CSV="${DIR}/${SUITE}.csv"
-      plot_modes "$CSV" full "${DIR}/${SUITE}_bars" \
+      plot_modes "$CSV" full "${OUT}/${SUITE}_bars" \
         python ./plot/plot_case_summary.py "$CSV" "${US[@]}"
     done
 
@@ -133,20 +139,23 @@ for EXT in png svg ; do
       CSV="${DIR}/${SUITE}.csv"
       run_plot "$CSV" python ./plot/plot_sequence_pack.py \
         "$CSV" "${US[@]}" --format "$EXT" --mode full \
-        --out-dir "$DIR"
-      plot_modes "$CSV" full "${DIR}/${SUITE}_bars" \
+        --out-dir "$OUT"
+      plot_modes "$CSV" full "${OUT}/${SUITE}_bars" \
         python ./plot/plot_case_summary.py "$CSV" "${US[@]}"
     done
 
 
-    # Kmer Extract, from ASCII: the checked and the unchecked suite in one plot
+    # Kmer Extract, from ASCII: the checked and the unchecked suite each on its own, as they share
+    # variant names
 
-    CSV="${DIR}/kmer_extract_ascii_checked.csv"
-    plot_modes "$CSV" supp,full "${DIR}/kmer_extract_ascii" \
-      python ./plot/plot_kmer_extract.py "$CSV" "${DIR}/kmer_extract_ascii_unchecked.csv" "${US[@]}"
     for SUITE in kmer_extract_ascii_checked kmer_extract_ascii_unchecked; do
       CSV="${DIR}/${SUITE}.csv"
-      plot_modes "$CSV" full "${DIR}/${SUITE}_bars" \
+      plot_modes "$CSV" supp,full "${OUT}/${SUITE}" \
+        python ./plot/plot_kmer_extract.py "$CSV" "${US[@]}"
+    done
+    for SUITE in kmer_extract_ascii_checked kmer_extract_ascii_unchecked; do
+      CSV="${DIR}/${SUITE}.csv"
+      plot_modes "$CSV" full "${OUT}/${SUITE}_bars" \
         python ./plot/plot_case_summary.py "$CSV" "${US[@]}"
     done
 
@@ -163,17 +172,17 @@ for EXT in png svg ; do
     [[ "$UNIT" == "ns" ]] && PACKED_Y_MAX="0.7"
     for SUITE in kmer_extract_packed_unchecked kmer_extract_packed_checked; do
       CSV="${DIR}/${SUITE}.csv"
-      plot_modes "$CSV" main "${DIR}/${SUITE}" \
+      plot_modes "$CSV" main "${OUT}/${SUITE}" \
         python ./plot/plot_kmer_extract.py "$CSV" --layout-panels "${US[@]}" \
         --y-max "$PACKED_Y_MAX"
-      plot_modes "$CSV" full "${DIR}/${SUITE}" \
+      plot_modes "$CSV" full "${OUT}/${SUITE}" \
         python ./plot/plot_kmer_extract.py "$CSV" --layout-panels "${US[@]}"
 
       # The vectors and single k-mers of the SIMD extraction. The cross-CPU plots are in
       # plot_summaries.sh.
-      plot_modes "$CSV" full "${DIR}/${SUITE}_vectors_scalars" \
+      plot_modes "$CSV" full "${OUT}/${SUITE}_vectors_scalars" \
         python ./plot/plot_vectors_scalars_per_cpu.py --file "$CSV" "${US[@]}"
-      plot_modes "$CSV" full "${DIR}/${SUITE}_bars" \
+      plot_modes "$CSV" full "${OUT}/${SUITE}_bars" \
         python ./plot/plot_case_summary.py "$CSV" "${US[@]}"
     done
 
@@ -187,11 +196,11 @@ for EXT in png svg ; do
       spaced_kmer_extract_packed_checked_single spaced_kmer_extract_packed_checked_multi
     do
       CSV="${DIR}/${SUITE}.csv"
-      plot_modes "$CSV" supp,full "${DIR}/${SUITE}" \
+      plot_modes "$CSV" supp,full "${OUT}/${SUITE}" \
         python ./plot/plot_spaced_kmer_extract.py "$CSV" "${US[@]}"
-      plot_modes "$CSV" full "${DIR}/${SUITE}_vectors_scalars" \
+      plot_modes "$CSV" full "${OUT}/${SUITE}_vectors_scalars" \
         python ./plot/plot_vectors_scalars_per_cpu.py --file "$CSV" "${US[@]}"
-      plot_modes "$CSV" main,supp,full "${DIR}/${SUITE}_bars" \
+      plot_modes "$CSV" main,supp,full "${OUT}/${SUITE}_bars" \
         python ./plot/plot_case_summary.py "$CSV" "${US[@]}"
     done
 
@@ -203,7 +212,7 @@ for EXT in png svg ; do
       spaced_kmer_extract_packed_unchecked_spans spaced_kmer_extract_packed_checked_spans
     do
       CSV="${DIR}/${SUITE}.csv"
-      plot_modes "$CSV" supp,full "${DIR}/${SUITE}" \
+      plot_modes "$CSV" supp,full "${OUT}/${SUITE}" \
         python ./plot/plot_spaced_spans.py --file "$CSV" "${US[@]}"
     done
 
@@ -218,11 +227,14 @@ for EXT in png svg ; do
       "spaced_kmer_extract_packed_single spaced_kmer_extract_packed_unchecked_single.csv" \
       "spaced_kmer_extract_packed_multi spaced_kmer_extract_packed_unchecked_multi.csv" \
       "kmer_extract_packed kmer_extract_packed_unchecked.csv" \
+      "kmer_extract_ascii kmer_extract_ascii_unchecked.csv" \
+      "spaced_kmer_extract_ascii_single spaced_kmer_extract_ascii_unchecked_single.csv" \
+      "spaced_kmer_extract_ascii_multi spaced_kmer_extract_ascii_unchecked_multi.csv" \
       "sequence_pack sequence_pack_unchecked.csv"
     do
       read -r name unchecked <<< "$pair"
       checked="${unchecked/_unchecked/_checked}"
-      plot_modes "${DIR}/${unchecked}" supp,full "${DIR}/${name}_checked_vs_unchecked" \
+      plot_modes "${DIR}/${unchecked}" supp,full "${OUT}/${name}_checked_vs_unchecked" \
         python ./plot/plot_checked_vs_unchecked_per_cpu.py \
         --dir "$DIR" --unchecked "$unchecked" --checked "$checked" "${US[@]}"
     done
@@ -232,7 +244,7 @@ for EXT in png svg ; do
 
     CSV="${DIR}/for_each_scaling.csv"
     run_plot "$CSV" python ./plot/plot_scaling.py --file "$CSV" "${US[@]}" \
-      --out "${DIR}/for_each_scaling.${EXT}"
+      --out "${OUT}/for_each_scaling.${EXT}"
 
   done
 done
@@ -250,7 +262,7 @@ if ! command -v inkscape > /dev/null 2>&1; then
 fi
 echo "Converting SVG to PDF"
 for combo in "${COMBOS[@]}"; do
-  for svg in "$DIR"/*"_${combo%%:*}_${combo##*:}.svg"; do
+  for svg in "$OUT"/*"_${combo%%:*}_${combo##*:}.svg"; do
     [[ -e "$svg" ]] || continue
     inkscape "$svg" --export-filename="${svg%.svg}.pdf"
   done

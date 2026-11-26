@@ -57,11 +57,7 @@ fisk.zip
 results/_archive/
 
 # Plots, which plot/plot_all.sh makes from the result CSVs, see plot/README.md
-results/**/*.png
-results/**/*.svg
-results/**/*.pdf
-results/Summaries/
-results/Collect/
+figures/
 
 # Plotting related
 plot/__pycache__/

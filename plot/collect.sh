@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Group matching plots by filename, naming copies after their CPU and compiler, so that one plot
 # can be compared across all of them.
-# Example: results/Intel_Core_7_240H/GCC_15/sum/kmer_extract_ascii_supp_sum_ops_log.png ->
-# results/Collect/kmer_extract_ascii_supp_sum_ops_log/Intel_Core_7_240H_GCC_15.png.
+# Example: figures/Intel_Core_7_240H/GCC_15/sum/kmer_extract_ascii_checked_supp_sum_ops_log.png ->
+# figures/Collect/kmer_extract_ascii_checked_supp_sum_ops_log/Intel_Core_7_240H_GCC_15.png.
 cd "$(git rev-parse --show-toplevel)"
 source plot/log.sh
 
@@ -28,23 +28,27 @@ if [[ "$selection" != "--all" ]]; then
     esac
 fi
 
+# The runs are those of results/, and their plots are in the same folders below figures/.
 indir="results"
-outdir="${indir}/Collect"
+plotdir="figures"
+outdir="${plotdir}/Collect"
 shopt -s nullglob
 
 # --------------------------------------------------------------------
 # Discover sources
 # --------------------------------------------------------------------
 
-# The runs, results/<CPU>/<Compiler>/<sink>/, and their labels <CPU>_<Compiler>. The plots of the
-# sinks of one CPU and compiler have the sink in their names, so they share the label.
+# The runs, results/<CPU>/<Compiler>/<sink>/, with their plots in figures/<CPU>/<Compiler>/<sink>/,
+# and their labels <CPU>_<Compiler>. The plots of the sinks of one CPU and compiler have the sink in
+# their names, so they share the label.
 sources=()
 destinations=()
 run_dirs=()
 run_labels=()
 
 for info in "$indir"/*/*/*/sys_info.txt; do
-    run_dir="${info%/sys_info.txt}"
+    run_dir="${plotdir}/${info#"${indir}/"}"
+    run_dir="${run_dir%/sys_info.txt}"
     compiler_dir="${run_dir%/*}"
     label="${compiler_dir#"${indir}/"}"
     label="${label/\//_}"

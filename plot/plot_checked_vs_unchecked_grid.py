@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""
+Checked vs. unchecked, for one input (ASCII or packed), as a grid: one row per extraction (k-mers,
+spaced k-mers with a single mask, with multiple masks), one column per CPU. Each panel has the main
+techniques on the x-axis, with the callback of one k-mer at a time: the scalar loop (from ASCII the
+chunked one, from packed sequences the bytewise one; for spaced k-mers with PEXT and with the
+butterfly network), and the SIMD loop of each arch. Each technique has up to four bars: the
+unchecked (light) and checked (dark) form, for each compiler (Clang plain, GCC hatched), in the
+color of the CPU.
+
+The values are those of plot_checked_vs_unchecked_per_cpu.py: at the fixed point of k, encoding
+and layout, averaged over the masks or the mask sets (up to span 32) that both forms have, see
+load_pair_pivot() there. The CPU and compiler come from the result folders, see
+platform_from_csv_path() in plot_common.py; the compilers of a CPU share its column, and are told
+apart by their family only. Rows share their y-range, so that the CPUs of a row compare directly.
+
+Usage example:
+  python plot/plot_checked_vs_unchecked_grid.py --input ascii \\
+      --dir results/AMD_EPYC_9655/Clang_21/barrier --dir results/AMD_EPYC_9655/GCC_15/barrier \\
+      --dir results/Apple_M5/Apple_Clang_21/barrier \\
+      --sink barrier --out figures/Summaries/checked_vs_unchecked_ascii_grid.png
+
+If --out is omitted, shows interactively.
+"""
+
+import argparse
+import os
+import sys
+
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+# Such a cheat to import stuff in python...
+# See https://stackoverflow.com/a/22956038
+sys.path.insert(0, '.')
+from plot_common import *
+from plot_checked_vs_unchecked_per_cpu import FORMS, SIMD_ARCHS, load_pair_pivot
+
+mpl.rcParams["hatch.linewidth"] = 0.7
+
+# The rows: the extraction, and the unchecked table of each input, whose checked table has
+# "_checked" for "_unchecked".
+ROWS = {
+    "K-mers": {
+        "ascii":  "kmer_extract_ascii_unchecked.csv",
+        "packed": "kmer_extract_packed_unchecked.csv",
+    },
+    "Spaced k-mers, single mask": {
+        "ascii":  "spaced_kmer_extract_ascii_unchecked_single.csv",
+        "packed": "spaced_kmer_extract_packed_unchecked_single.csv",
+    },
+    "Spaced k-mers, multiple masks": {
+        "ascii":  "spaced_kmer_extract_ascii_unchecked_multi.csv",
+        "packed": "spaced_kmer_extract_packed_unchecked_multi.csv",
+    },
+}
+
+# The techniques of each row and input, in plot order; each CPU has those of its archs.
+LOOP = {"ascii": "chunked", "packed": "bytewise"}
+
+
+def techniques(row: str, loop: str) -> list[str]:
+    if row == "K-mers":
+        return [f"{loop}_scalar"] + [f"{loop}_simd_{arch}_scalars" for arch in SIMD_ARCHS]
+    return [f"{loop}_scalar_pext", f"{loop}_scalar_butterfly"] + [
+        f"{loop}_simd_butterfly_{arch}_scalars" for arch in SIMD_ARCHS
+    ]
+
+
+def tick_label(name: str) -> str:
+    """The label of a technique without what all of a panel share: the loop and the callback."""
+    return (
+        benchmark_label(name).removeprefix("Chunked ").removeprefix("Bytewise ")
+        .removesuffix(" (scalars)")
+    )
+
+
+def lighter(color: str, amount: float = 0.55) -> tuple:
+    """`color` mixed with white by `amount`, for the unchecked form."""
+    rgb = np.array(mpl.colors.to_rgb(color))
+    return tuple(rgb + (1.0 - rgb) * amount)
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description="Checked vs. unchecked: one row per extraction, one column per CPU."
+    )
+    ap.add_argument(
+        "--dir", action="append", default=[],
+        help="CPU/compiler directory with the tables, e.g. results/<CPU>/<Compiler>/barrier "
+             "(repeatable).",
+    )
+    ap.add_argument("--input", choices=["ascii", "packed"], required=True, help="The input.")
+    ap.add_argument("--title", default=None, help="Figure title override.")
+    ap.add_argument(
+        "--out", default=None, help="Output image path (if omitted, show interactively)."
+    )
+    add_unit_scale_args(ap)
+    args = ap.parse_args()
+    if not args.dir:
+        raise SystemExit("No input directories. Provide --dir ...")
+
+    # The directories by CPU, in the order of the other plots across CPUs, and within each CPU by
+    # compiler family.
+    by_cpu = {}
+    for d in sorted(args.dir, key=lambda d: platform_compiler_sort_key(platform_from_csv_path(
+        os.path.join(d, "x.csv")
+    ))):
+        cpu, _, compiler = platform_from_csv_path(os.path.join(d, "x.csv")).rpartition(", ")
+        by_cpu.setdefault(cpu, []).append((infer_compiler(compiler), d))
+    cpus = list(by_cpu)
+    compilers = [c for c in COMPILER_ORDER if any(c == f for e in by_cpu.values() for f, _ in e)]
+
+    # pivots[row][cpu][compiler] = pivot of technique x form, in the display unit.
+    pivots = {}
+    for row, files in ROWS.items():
+        unchecked = files[args.input]
+        checked = unchecked.replace("_unchecked", "_checked")
+        pivots[row] = {}
+        for cpu, entries in by_cpu.items():
+            for compiler, d in entries:
+                paths = [os.path.join(d, f) for f in (unchecked, checked)]
+                if not all(os.path.isfile(p) for p in paths):
+                    warn(f"Skipping {d} in {row}: missing {unchecked} or {checked}")
+                    continue
+                _, pivot = load_pair_pivot(*paths, args.unit, "full")
+                pivots[row].setdefault(cpu, {})[compiler] = pivot
+
+    fig, axes = plt.subplots(
+        len(ROWS), len(cpus), figsize=(4.6 * len(cpus), 4.6 * len(ROWS)), squeeze=False,
+        layout="constrained",
+    )
+    loop = LOOP[args.input]
+    for r, row in enumerate(ROWS):
+        order = techniques(row, loop)
+        values = [
+            v for cpu in pivots[row].values() for p in cpu.values()
+            for v in p.reindex(index=[t for t in order if t in p.index]).values.ravel()
+        ]
+        y_min, y_max = compute_axis_limits(np.array(values, dtype=float), args.scale)
+        for c, cpu in enumerate(cpus):
+            ax = axes[r][c]
+            apply_yscale(ax, args.scale)
+            per_compiler = pivots[row].get(cpu, {})
+            shown = [t for t in order if any(t in p.index for p in per_compiler.values())]
+            bars = [(compiler, form) for compiler in compilers if compiler in per_compiler
+                    for form in FORMS]
+            width = 0.8 / len(bars)
+            color = color_for_platform(infer_platform(cpu))
+            for i, (compiler, form) in enumerate(bars):
+                pivot = per_compiler.get(compiler)
+                if pivot is None:
+                    continue
+                vals = pivot.reindex(index=shown)[form].values
+                ax.bar(
+                    np.arange(len(shown)) - 0.4 + width * (i + 0.5), vals, width=width,
+                    color=lighter(color) if form == "unchecked" else color,
+                    hatch=hatch_for_compiler(compiler), edgecolor="white", linewidth=0,
+                    zorder=3,
+                )
+            ax.set_xticks(range(len(shown)), [tick_label(t) for t in shown], rotation=45,
+                          ha="right")
+            ax.set_xlim(-0.6, len(shown) - 0.4)
+            ax.set_ylim(
+                args.y_min if args.y_min is not None else y_min,
+                args.y_max if args.y_max is not None else y_max,
+            )
+            ax.grid(True, axis="y", which="major", linestyle="--", alpha=0.5, zorder=0)
+            if r == 0:
+                ax.set_title(infer_platform(cpu) if infer_platform(cpu) != "Other" else cpu)
+            if c == 0:
+                suite = os.path.splitext(ROWS[row][args.input])[0]
+                ax.set_ylabel(f"{row}\n{ylabel_for_unit(args.unit, suite)}")
+
+    # The forms by shade and the compilers by hatch, in gray, as the colors are those of the CPUs.
+    handles = [
+        mpl.patches.Patch(facecolor=lighter("#707070"), label="unchecked (light)"),
+        mpl.patches.Patch(facecolor="#707070", label="checked (dark)"),
+    ] + [
+        mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(c), edgecolor="white",
+                          linewidth=0, label=c)
+        for c in compilers
+    ]
+    fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False)
+    input_name = {"ascii": "from ASCII", "packed": "from packed sequences"}[args.input]
+    fig.suptitle(args.title or f"Checked vs. unchecked, {input_name}")
+
+    out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
+    if out:
+        os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+        fig.savefig(out, dpi=300)
+        print(f"Wrote {out}")
+    else:
+        plt.show()
+
+
+if __name__ == "__main__":
+    main()

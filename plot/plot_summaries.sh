@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Make the plots across CPUs and compilers, for the results of one sink mode, into
-# results/Summaries/, with the sink in their names, e.g.
-# kmer_extract_ascii_per_cpu_supp_sum_ops_log.png. plot_all.sh runs this for each sink mode.
+# figures/Summaries/, with the sink in their names, e.g.
+# kmer_extract_ascii_checked_per_cpu_supp_sum_ops_log.png, as PNG, SVG and PDF (the formats are in
+# PLOT_FORMATS, if set, such as "png"). plot_all.sh runs this for each sink mode.
 
 # Change to top level of git repo.
 # This ensures that the script can be called from any directory.
@@ -34,7 +35,8 @@ CPUS=(
   "AMD_Ryzen_7_Pro_4750U"
   "Intel_Xeon_Platinum_8568Y"
   # "Intel_Core_7_240H"
-  "Apple_M1_Pro"
+  # "Apple_M1_Pro"
+  "Apple_M5"
 )
 
 # The folder of the results in each of the RUNS. Empty for those that do not depend on the sink.
@@ -64,7 +66,7 @@ if ((${#RUNS[@]} == 0)); then
   exit 1
 fi
 
-OUT="${ROOT}/Summaries"
+OUT="figures/Summaries"
 mkdir -p "$OUT"
 
 # ------------------------------------------------------------
@@ -75,8 +77,8 @@ mkdir -p "$OUT"
 # ------------------------------------------------------------
 
 COMBOS=(
-  "ops:log"       # default, giga-scale hero plots
-  "ns:linear"     # legacy comparison
+  "ops:log"       # throughput, the unit of all plots
+  # "ns:linear"   # time per operation, as in the preprint
   # "ops:linear"
   # "ns:log"
 )
@@ -140,10 +142,7 @@ build_file_args() {
 
 # Which output formats do we want to produce?
 # For now, just png, which svg optional if needed to refine figures later.
-FORMATS=(
-  "png"
-  "svg"
-)
+FORMATS=( ${PLOT_FORMATS:-png svg} )
 
 # inkscape converts the SVGs to PDF. Without it, there are only the PNG and SVG plots.
 HAVE_INKSCAPE=true
@@ -152,9 +151,9 @@ if ! command -v inkscape > /dev/null 2>&1; then
   HAVE_INKSCAPE=false
 fi
 
-# Convert one SVG to PDF, next to it, if inkscape is there.
+# Convert one SVG to PDF, next to it, if inkscape and the SVG are there.
 svg_to_pdf() {
-  "$HAVE_INKSCAPE" || return 0
+  "$HAVE_INKSCAPE" && [[ -f "$1" ]] || return 0
   inkscape "$1" --export-filename="${1%.svg}.pdf"
 }
 
@@ -201,7 +200,8 @@ SUMMARIES=(
   "bit_extract_weights supp,full bit_extract_weights.csv"
   "bit_extract_blocks supp,full bit_extract_blocks.csv"
   "char_encoder full char_encoder.csv"
-  "kmer_extract_ascii supp,full kmer_extract_ascii_checked.csv kmer_extract_ascii_unchecked.csv"
+  "kmer_extract_ascii_checked supp,full"
+  "kmer_extract_ascii_unchecked supp,full"
   "spaced_kmer_extract_ascii_checked_multi supp,full spaced_kmer_extract_ascii_checked_multi.csv"
   "spaced_kmer_extract_ascii_checked_single supp,full spaced_kmer_extract_ascii_checked_single.csv"
   "spaced_kmer_extract_ascii_unchecked_multi supp,full"
@@ -221,20 +221,16 @@ for entry in "${SUMMARIES[@]}"; do
   # shellcheck disable=SC2086 # csvs is a list of names
   build_file_args $csvs || continue
 
-  # Some techniques of the extraction from ASCII are run for several encodings and layouts;
-  # compare all of them like-for-like at ACGT/MSB here (see the per-combination plot below).
-  # Older result files lack these case fields, and are ACGT/MSB.
-  case_args=()
-  if [[ "$name" == "kmer_extract_ascii" ]]; then
-    case_args=(
-      --case-default "encoding=acgt" --case-default "layout=msb"
-      --case-filter "encoding=acgt" --case-filter "layout=msb"
-    )
+  # The bars are at the fixed point of plot_common.py (k = 31, ACGT, MSB); the extraction suites
+  # also mark the LSB layout on each bar. The mask sets of the multi-mask suites with spans above
+  # 32 take more pieces, and hence more time; they are markers on the bars, which are the means
+  # over the other sets.
+  case_args=( --legend-outside )
+  if [[ "$name" == kmer_extract_* || "$name" == spaced_kmer_extract_* ]]; then
+    case_args+=( --mark-other "layout=lsb" --mark-label "LSB layout" )
   fi
-  # The mask sets of the multi-mask suites with spans above 32 take more pieces, and hence more
-  # time; they are markers on the bars, which are the means over the other sets.
   if [[ "$name" == spaced_kmer_extract_*_multi ]]; then
-    case_args=( --marker-case "span>32" --marker-label "mask sets with span > 32" )
+    case_args+=( --marker-case "span>32" --marker-label "mask sets with span > 32" )
   fi
 
   plot_modes "$modes" "${OUT}/${name}_per_cpu" \
@@ -328,6 +324,9 @@ CHECKED_PAIRS=(
   "spaced_kmer_extract_packed_single spaced_kmer_extract_packed_unchecked_single.csv"
   "spaced_kmer_extract_packed_multi spaced_kmer_extract_packed_unchecked_multi.csv"
   "kmer_extract_packed kmer_extract_packed_unchecked.csv"
+  "kmer_extract_ascii kmer_extract_ascii_unchecked.csv"
+  "spaced_kmer_extract_ascii_single spaced_kmer_extract_ascii_unchecked_single.csv"
+  "spaced_kmer_extract_ascii_multi spaced_kmer_extract_ascii_unchecked_multi.csv"
   "sequence_pack sequence_pack_unchecked.csv"
 )
 
@@ -345,6 +344,19 @@ for pair in "${CHECKED_PAIRS[@]}"; do
     --unchecked "$unchecked" --checked "$checked"
 done
 
+# The same as a grid per input, ASCII and packed: the rows are the k-mers and the spaced k-mers
+# with one and with several masks, the columns the CPUs.
+for input in ascii packed; do
+  for ext in "${FORMATS[@]}"; do
+    for combo in "${COMBOS[@]}"; do
+      run_job python ./plot/plot_checked_vs_unchecked_grid.py "${dir_args[@]}" --input "$input" \
+        --unit "${combo%%:*}" --scale "${combo##*:}" --sink "$SINK" \
+        --out "${OUT}/checked_vs_unchecked_${input}_grid.${ext}"
+    done
+  done
+done
+wait
+
 echo "Plotting chunked extraction from ASCII"
 plot_modes main "${OUT}/chunked_per_cpu" \
   python ./plot/plot_chunked_per_cpu.py "${dir_args[@]}"
@@ -358,7 +370,8 @@ plot_modes main "${OUT}/chunked_per_cpu" \
 # than one of them, for the suites with several, as "<name> <csv>...", as for SUMMARIES. Not
 # produced for the tables without such techniques.
 CONVENTIONS=(
-  "kmer_extract_ascii kmer_extract_ascii_checked.csv kmer_extract_ascii_unchecked.csv"
+  "kmer_extract_ascii_checked"
+  "kmer_extract_ascii_unchecked"
   "kmer_extract_packed_unchecked"
   "kmer_extract_packed_checked"
   "spaced_kmer_extract_ascii_checked_single"
@@ -395,8 +408,8 @@ done
 # throughput/ns_per_op across all current platforms (--unit ops and --unit ns need separate
 # constants: they're not a fixed ratio of each other since every series inverts by a different
 # amount). The full plots, with every variant, are scaled to their data.
-YLIM_PACKED_MAIN_OPS="16"
-YLIM_PACKED_SUPP_OPS="16"
+YLIM_PACKED_MAIN_OPS=""  # empty: scaled to the data
+YLIM_PACKED_SUPP_OPS=""
 YLIM_PACKED_MAIN_NS="0.75"
 YLIM_PACKED_SUPP_NS="1.2"
 
@@ -418,15 +431,18 @@ for suite in "kmer_extract_packed_unchecked" "kmer_extract_packed_checked"; do
     # Main: the scalar baseline and each ISA's dispatcher only, matching the per-CPU line plots'
     # main mode and the narrow-width/full-width tier plots below -- a summary, not full detail.
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
-      --mode main --unit "$UNIT" --scale "$SCALE" --sink "$SINK" --y-max "$YLIM_PACKED_MAIN" \
+      --mode main --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_MAIN:+--y-max "$YLIM_PACKED_MAIN"} \
+      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
       --out "${OUT}/${suite}_per_cpu_main.png"
     # Supplement: every variant of the family, including narrow-width/full-width/rolling, for
     # internal checking.
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
-      --mode supp --unit "$UNIT" --scale "$SCALE" --sink "$SINK" --y-max "$YLIM_PACKED_SUPP" \
+      --mode supp --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_SUPP:+--y-max "$YLIM_PACKED_SUPP"} \
+      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
       --out "${OUT}/${suite}_per_cpu_supp.png"
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
       --mode full --unit "$UNIT" --scale "$SCALE" --sink "$SINK" \
+      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
       --out "${OUT}/${suite}_per_cpu_full.png"
   done
   wait
@@ -448,7 +464,7 @@ for suite in "kmer_extract_packed_unchecked" "kmer_extract_packed_checked"; do
       for tier in "narrow_width:k<=29" "full_width:k>=30"; do
         run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
           --case-filter "layout=${layout}" --case-filter "${tier#*:}" --case-filter "k<=32" \
-          --mode main --unit "$UNIT" --scale "$SCALE" --sink "$SINK" --y-max "$YLIM_PACKED_MAIN" \
+          --mode main --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_MAIN:+--y-max "$YLIM_PACKED_MAIN"} \
           --out "${OUT}/${suite}_per_cpu_${layout}_${tier%%:*}_main.png"
         run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
           --case-filter "layout=${layout}" --case-filter "${tier#*:}" --case-filter "k<=32" \
@@ -486,7 +502,7 @@ wait
 # Same y-max for both figures, so they stay directly comparable -- see the note on
 # YLIM_PACKED_MAIN_OPS/_NS above for why --unit ops and --unit ns need separate constants. These
 # are plots of the main mode, named after their figure.
-Y_LIM_OPS="1.8"
+Y_LIM_OPS=""  # empty: scaled to the data
 Y_LIM_NS="6.0"
 
 if build_file_args "spaced_kmer_extract_ascii_checked_single.csv" \
@@ -494,26 +510,31 @@ if build_file_args "spaced_kmer_extract_ascii_checked_single.csv" \
   && build_file_args "spaced_kmer_extract_ascii_checked_multi.csv" \
   && args_multi=("${args[@]}"); then
 
-  for combo in "${COMBOS[@]}"; do
-    UNIT="${combo%%:*}"
-    SCALE="${combo##*:}"
-    Y_LIM="$Y_LIM_OPS"
-    [[ "$UNIT" == "ns" ]] && Y_LIM="$Y_LIM_NS"
+  for ext in "${FORMATS[@]}"; do
+    for combo in "${COMBOS[@]}"; do
+      UNIT="${combo%%:*}"
+      SCALE="${combo##*:}"
+      Y_LIM="$Y_LIM_OPS"
+      [[ "$UNIT" == "ns" ]] && Y_LIM="$Y_LIM_NS"
 
-    # Single mask spaced kmers
-    run_job python ./plot/plot_bars_per_cpu.py "${args_single[@]}" \
-      --mode main \
-      --unit "$UNIT" --scale "$SCALE" --sink "$SINK" --y-max "$Y_LIM" \
-      --no-legend \
-      --title "(a) Extraction from sequence to spaced k-mers with a single mask" \
-      --out "${OUT}/Fig2a.svg"
+      # Single mask spaced kmers
+      run_job python ./plot/plot_bars_per_cpu.py "${args_single[@]}" \
+        --mode main \
+        --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${Y_LIM:+--y-max "$Y_LIM"} \
+        --mark-other "layout=lsb" --mark-label "LSB layout" \
+        --no-legend \
+        --title "(a) Extraction from sequence to spaced k-mers with a single mask" \
+        --out "${OUT}/Fig2a.${ext}"
 
-    # Multi mask spaced kmers
-    run_job python ./plot/plot_bars_per_cpu.py "${args_multi[@]}" \
-      --mode main \
-      --unit "$UNIT" --scale "$SCALE" --sink "$SINK" --y-max "$Y_LIM" \
-      --title "(b) Extraction from sequence to spaced k-mers with multiple masks" \
-      --out "${OUT}/Fig2b.svg"
+      # Multi mask spaced kmers
+      run_job python ./plot/plot_bars_per_cpu.py "${args_multi[@]}" \
+        --mode main \
+        --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${Y_LIM:+--y-max "$Y_LIM"} \
+        --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
+        --marker-case "span>32" --marker-label "mask sets with span > 32" \
+        --title "(b) Extraction from sequence to spaced k-mers with multiple masks" \
+        --out "${OUT}/Fig2b.${ext}"
+    done
   done
   wait
 
@@ -547,45 +568,64 @@ if build_file_args "for_each_scaling.csv"; then
   done
 fi
 
-DUOHASH_YLIM_OPS="0.3"
-DUOHASH_YLIM_NS="25"
+# ------------------------------------------------------------
+# Genome sweep: for_each() vs. the best direct call, on the genome
+# ------------------------------------------------------------
+
+# The ratio of each CPU and compiler, and the throughput of for_each() with a mark at the best
+# direct call, both in four panels (k-mers and spaced k-mers, from ASCII and from packed input);
+# and all of it as one table.
+echo "Plotting the genome sweep"
+if build_file_args "genome_sweep.csv"; then
+  python ./plot/plot_genome_sweep.py "${args[@]}" --csv "${OUT}/genome_sweep_${SINK}.csv"
+  for ext in "${FORMATS[@]}"; do
+    for plot in ratio absolute; do
+      run_job python ./plot/plot_genome_sweep.py "${args[@]}" --plot "$plot" --sink "$SINK" \
+        --out "${OUT}/genome_sweep_${plot}_per_cpu.${ext}"
+    done
+  done
+  wait
+fi
+
 DUOHASH_SUITES=(
   "single"
   "multi"
 )
 
+# The CPUs of the DuoHash plots: those of CPUS, but with the Apple M1 Pro for the M5, which has no
+# DuoHash run.
+DUOHASH_CPUS=( "${CPUS[@]/Apple_M5/Apple_M1_Pro}" )
+
 # DuoHash is an external benchmark, independent of the sink mode, with one DuoHash.csv per CPU and
-# compiler next to the sink folders; plotted once, with the sum mode.
-RUN_SUBDIR=""
-if [[ "$SINK" == "sum" ]] && build_file_args "DuoHash.csv"; then
-  args_duohash=("${args[@]}")
-
+# compiler next to the sink folders; plotted once, with the barrier mode, the main one.
+args_duohash=()
+for cpu in "${DUOHASH_CPUS[@]}"; do
+  for f in "${ROOT}/${cpu}"/*/DuoHash.csv; do
+    [[ -f "$f" ]] && args_duohash+=( --file "$f" )
+  done
+done
+if [[ "$SINK" == "barrier" ]] && ((${#args_duohash[@]} > 0)); then
+  echo "Plotting DuoHash"
   for suite in "${DUOHASH_SUITES[@]}"; do
-    for combo in "${COMBOS[@]}"; do
-      UNIT="${combo%%:*}"
-      SCALE="${combo##*:}"
-      DUOHASH_YLIM="$DUOHASH_YLIM_OPS"
-      [[ "$UNIT" == "ns" ]] && DUOHASH_YLIM="$DUOHASH_YLIM_NS"
-
-      # DuoHash
-      for mode in supp full; do
-        run_job python ./plot/plot_bars_per_cpu.py "${args_duohash[@]}" \
-          --mode "$mode" --unit "$UNIT" --scale "$SCALE" --y-max "$DUOHASH_YLIM" \
-          --suite "${suite}" \
-          --untight \
-          --title "Spaced k-mer extraction, existing implementations, ${suite}" \
-          --out "${OUT}/DuoHash_${suite}_${mode}.svg"
+    for ext in "${FORMATS[@]}"; do
+      for combo in "${COMBOS[@]}"; do
+        for mode in supp full; do
+          run_job python ./plot/plot_bars_per_cpu.py "${args_duohash[@]}" \
+            --mode "$mode" --unit "${combo%%:*}" --scale "${combo##*:}" \
+            --suite "${suite}" --legend-outside \
+            --title "Spaced k-mer extraction, existing implementations, ${suite}" \
+            --out "${OUT}/DuoHash_${suite}_${mode}.${ext}"
+        done
       done
     done
   done
   wait
 
+  # Without the mode in their names, as they do not depend on it.
   for suite in "${DUOHASH_SUITES[@]}"; do
-    for combo in "${COMBOS[@]}"; do
-      UNIT="${combo%%:*}"
-      SCALE="${combo##*:}"
-      for mode in supp full; do
-        svg_to_pdf "${OUT}/DuoHash_${suite}_${mode}_${UNIT}_${SCALE}.svg"
+    for mode in supp full; do
+      for combo in "${COMBOS[@]}"; do
+        svg_to_pdf "${OUT}/DuoHash_${suite}_${mode}_${combo%%:*}_${combo##*:}.svg"
       done
     done
   done
@@ -596,9 +636,11 @@ fi
 # ------------------------------------------------------------
 
 # One human_genome.csv per CPU and compiler, next to the sink folders, see
-# example/run_human_genome.sh; plotted once, with the sum mode, as DuoHash, and written as one
+# example/run_human_genome.sh. The example has no sink mode, as its callback counts and sums the
+# k-mers itself, so it is plotted once, with the barrier mode, the main one, and written as one
 # table.
-if [[ "$SINK" == "sum" ]] && build_file_args "human_genome.csv"; then
+RUN_SUBDIR=""
+if [[ "$SINK" == "barrier" ]] && build_file_args "human_genome.csv"; then
   echo "Plotting the example on the human genome"
   python ./plot/plot_human_genome.py "${args[@]}" --csv "${OUT}/human_genome.csv"
   for ext in "${FORMATS[@]}"; do

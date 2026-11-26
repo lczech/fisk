@@ -3,11 +3,13 @@
 Conventions: each (encoding, layout) combination of a variant side by side, one panel per
 CPU/compiler.
 
-Reads the tables of one suite, or of the checked and unchecked suite of a pair (such as
-kmer_extract_ascii_checked.csv and kmer_extract_ascii_unchecked.csv), of one or more CPU/compiler
-directories, the tables of a directory together. Averages over the other case fields (k, masks),
-and draws a grid of grouped bar charts: x-axis = technique, one bar per combination of the
-conventions that the suite varies, which are the encoding and the layout, or one of them. Only
+Reads the table of one suite, such as kmer_extract_ascii_checked.csv, of one or more CPU/compiler
+directories; tables of several suites with shared variant names, such as the checked and unchecked
+suite of a pair, are refused. Takes k at its FIXED_POINT of plot_common.py (31), and the multi-mask
+sets up to span 32 (the sets above take more pieces per k-mer); averages over the masks or mask
+sets left, with each variant of a combination over the same cases (the others are left out with a
+warning); and draws a grid of grouped bar charts: x-axis = technique, one bar per combination of
+the conventions that the suite varies, which are the encoding and the layout, or one of them. Only
 techniques benchmarked with at least two combinations are shown, as the others have nothing to
 compare here; directories without any such technique (e.g. results from before the encoding and
 layout were recorded) are skipped. The spaced suites keep both layouts here, unlike in the other
@@ -76,7 +78,11 @@ def load_tables(csv_paths, mode):
     """The rows of the tables of one directory, of the variants of `mode`, with their case split
     into columns, and the convention fields that they vary."""
     df = pd.concat([pd.read_csv(p) for p in csv_paths], ignore_index=True)
+    require_unique_variants(df)
+    df = at_fixed_point(df, keep=("encoding", "layout"))
     df = filter_mode(parse_case_fields(df), mode)
+    if "span" in df.columns:
+        df = df[pd.to_numeric(df["span"], errors="coerce").fillna(0) <= 32]
     fields = [f for f in FIELDS if f in df.columns and df[f].nunique() > 1]
     for field, values in FIELDS.items():
         if field not in df.columns:
@@ -98,6 +104,7 @@ def load_technique_combo_pivot(csv_paths, unit, mode, fields):
         raise ValueError(f"Expected the tables of one suite in {csv_paths}")
 
     df["combo"] = df[fields].agg("_".join, axis=1) if fields else ""
+    df = drop_incomplete_variants(df, group=("combo",))
     pivot = df.pivot_table(index="benchmark", columns="combo", values="ns_per_op", aggfunc="mean")
     pivot = pivot[pivot.notna().sum(axis=1) >= 2]
     pivot = convert_for_display(pivot, unit)

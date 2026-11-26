@@ -2,13 +2,14 @@
 """
 K-mer extraction: the variants of one suite across CPUs/compilers, at a few cases each.
 
-Reads the tables of one k-mer suite, or of the checked and unchecked suite of a pair, of one or
-more CPU/compiler directories, and draws per case point a grouped bar chart (one group per
-platform/compiler, one bar per variant), optionally a heatmap relative to the fastest variant of
-each platform, and one summary of the best variant per platform. The case points are the
-combinations of the case fields, such as the layout, with k at the values of --k, by default the
-two tiers of the extraction from packed sequences, 29 (narrow-width) and 32 (full-width), and every
-mask of the spaced suites.
+Reads the tables of one k-mer suite of one or more CPU/compiler directories, and draws per case
+point a grouped bar chart (one group per platform/compiler, one bar per variant), optionally a
+heatmap relative to the fastest variant of each platform, and one summary of the best variant per
+platform. The case points are k at the values of --k, by default the two tiers of the extraction
+from packed sequences, 29 (narrow-width) and 32 (full-width), and every mask of the spaced suites;
+the encoding and layout are those of the FIXED_POINT of plot_common.py (ACGT, MSB). Nothing is
+averaged: each bar is one case of one variant. The tables of several suites with shared variant
+names, such as the checked and unchecked suite of a pair, are refused.
 
 Usage example:
   python plot/plot_kmer_extract_compare_per_cpu.py \
@@ -30,14 +31,20 @@ sys.path.insert(0, '.')
 from plot_common import (
     BENCHMARK_COLORS,
     BENCHMARK_ORDER,
-    SINKS,
     add_mode_arg,
+    add_unit_scale_args,
+    apply_unit_scale_suffix,
+    apply_yscale,
+    at_fixed_point,
+    convert_for_display,
     filter_mode,
     label_for_mode,
     parse_case_fields,
     platform_compiler_sort_key,
     platform_from_csv_path,
+    require_unique_variants,
     warn,
+    ylabel_for_unit,
 )
 
 # Order and colors come from plot_common.py, shared with the other plots, so a given variant's
@@ -58,7 +65,7 @@ def load_all(csv_paths: List[str], ks: List[int]) -> pd.DataFrame:
     plot_summaries.sh's curated CPUS array via --file, same as plot_bars_per_cpu.py) rather than
     globbing a results directory itself, so the set of platforms shown here always matches the rest
     of the cross-CPU plots -- not a second, independently-curated selection. Keeps the rows with k
-    in `ks`.
+    in `ks`, at the encoding and layout of the FIXED_POINT.
     """
     frames = []
     for csv_path in csv_paths:
@@ -67,7 +74,9 @@ def load_all(csv_paths: List[str], ks: List[int]) -> pd.DataFrame:
         frames.append(df)
     if not frames:
         raise ValueError("No input files. Provide --file ... or --glob ...")
-    df = parse_case_fields(pd.concat(frames, ignore_index=True))
+    df = pd.concat(frames, ignore_index=True)
+    require_unique_variants(df)
+    df = parse_case_fields(at_fixed_point(df, keep=("k",)))
     if "k" in df.columns:
         df = df[df["k"].astype(int).isin(ks)].copy()
     return df
@@ -131,10 +140,10 @@ def platform_order_for(df: pd.DataFrame) -> List[str]:
     return sorted(df["platform"].unique(), key=platform_compiler_sort_key)
 
 
-def plot_heatmap(df: pd.DataFrame, point: tuple, out_path: str, mode: str) -> None:
+def plot_heatmap(df: pd.DataFrame, point: tuple, out_path: str, mode: str, unit: str) -> None:
     """
     Rows = variant, columns = platform/compiler, color = ns_per_op relative to that column's own
-    fastest variant (1.0 = winner on that platform). Normalizing per column (not globally) is
+    fastest variant (1.0 = winner on that platform); each cell also shows the value in `unit`. Normalizing per column (not globally) is
     what makes this a "which algorithm wins where" chart rather than a "which machine is fastest"
     chart -- raw clock-speed differences between platforms would otherwise dominate the color
     scale and hide the thing this chart is for.
@@ -161,12 +170,12 @@ def plot_heatmap(df: pd.DataFrame, point: tuple, out_path: str, mode: str) -> No
             r = ratio.values[i, j]
             if pd.isna(ns):
                 continue
-            label = f"{ns:.3f}\n({r:.2f}x)"
+            label = f"{convert_for_display(ns, unit):.3g}\n({r:.2f}x)"
             color = "black" if r < 1.5 else "white"
             ax.text(j, i, label, ha="center", va="center", fontsize=8, color=color)
 
     cbar = fig.colorbar(im, ax=ax, shrink=0.8)
-    cbar.set_label("ns/op, relative to fastest\non that platform", fontsize=9)
+    cbar.set_label("time, relative to fastest\non that platform", fontsize=9)
 
     ax.set_title(
         f"{point_label(df, point)} -- relative performance\n"
@@ -179,7 +188,9 @@ def plot_heatmap(df: pd.DataFrame, point: tuple, out_path: str, mode: str) -> No
     print(f"Wrote {out_path}")
 
 
-def plot_grouped_bars(df: pd.DataFrame, point: tuple, out_path: str, mode: str) -> None:
+def plot_grouped_bars(
+    df: pd.DataFrame, point: tuple, out_path: str, mode: str, unit: str, scale: str
+) -> None:
     """
     One group of bars per platform/compiler, one bar per variant within each group (same variant
     order/color as the heatmap), so bars for variants run on the same platform sit next to each
@@ -191,7 +202,7 @@ def plot_grouped_bars(df: pd.DataFrame, point: tuple, out_path: str, mode: str) 
     colors = variant_colors(variants)
 
     pivot = sub.pivot_table(index="platform", columns="benchmark", values="ns_per_op")
-    pivot = pivot.reindex(index=platforms, columns=variants)
+    pivot = convert_for_display(pivot.reindex(index=platforms, columns=variants), unit)
 
     n_variants = len(variants)
     group_width = 0.82
@@ -208,7 +219,8 @@ def plot_grouped_bars(df: pd.DataFrame, point: tuple, out_path: str, mode: str) 
 
     ax.set_xticks(list(x))
     ax.set_xticklabels(platforms, rotation=30, ha="right")
-    ax.set_ylabel("ns/op")
+    ax.set_ylabel(ylabel_for_unit(unit, sub["suite"].iloc[0]))
+    apply_yscale(ax, scale)
     ax.set_title(f"{point_label(df, point)} -- all variants, grouped by platform/compiler")
     ax.grid(True, axis="y", linestyle="--", alpha=0.5)
 
@@ -224,10 +236,10 @@ def plot_grouped_bars(df: pd.DataFrame, point: tuple, out_path: str, mode: str) 
     print(f"Wrote {out_path}")
 
 
-def plot_platform_summary(df: pd.DataFrame, out_path: str) -> None:
+def plot_platform_summary(df: pd.DataFrame, out_path: str, unit: str, scale: str) -> None:
     """
     One chart, separate from the per-variant comparisons above: for each platform/compiler, the
-    best achievable ns/op (min across all variants), grouped into the case points. Answers
+    best achievable time (min across all variants, shown in `unit`), grouped into the case points. Answers
     "how do the machines/compilers compare to each other", deliberately kept apart from "which
     algorithm wins" so the two questions don't get conflated in one overloaded chart.
     """
@@ -241,7 +253,9 @@ def plot_platform_summary(df: pd.DataFrame, out_path: str) -> None:
     combo_colors = plt.get_cmap("tab10").colors
     for ci, point in enumerate(points):
         sub = point_rows(df, point)
-        best = sub.groupby("platform")["ns_per_op"].min().reindex(platforms)
+        best = convert_for_display(
+            sub.groupby("platform")["ns_per_op"].min().reindex(platforms), unit
+        )
         offsets = [xi - group_width / 2 + ci * bar_width + bar_width / 2 for xi in x]
         ax.bar(
             offsets, best.values, width=bar_width, color=combo_colors[ci % len(combo_colors)],
@@ -250,7 +264,8 @@ def plot_platform_summary(df: pd.DataFrame, out_path: str) -> None:
 
     ax.set_xticks(list(x))
     ax.set_xticklabels(platforms, rotation=20, ha="right")
-    ax.set_ylabel("best ns/op across all variants")
+    ax.set_ylabel("best of all variants: " + ylabel_for_unit(unit, df["suite"].iloc[0]))
+    apply_yscale(ax, scale)
     ax.set_title("Best achievable performance per platform/compiler (any variant)")
     ax.grid(True, axis="y", linestyle="--", alpha=0.5)
     ax.legend()
@@ -288,11 +303,7 @@ def main():
         help="The values of k of the case points, for the suites with k (default: 29 32)",
     )
     add_mode_arg(parser)
-    parser.add_argument(
-        "--sink", choices=SINKS, default=None,
-        help="Benchmark sink mode of the results, added to the end of the output file names "
-             "(default: none).",
-    )
+    add_unit_scale_args(parser)
     parser.add_argument(
         "--show-heatmaps",
         action="store_true",
@@ -315,18 +326,18 @@ def main():
         warn(f"Nothing to plot: no rows with k in {args.k} of mode {args.mode} in {files}")
         return
 
-    end = f"{args.mode}_{args.sink}" if args.sink else args.mode
+    # <name>_<plot>_<point>_<mode>_<sink>_<unit>_<scale>.png, as the other scripts name theirs.
+    def out(plot):
+        path = os.path.join(out_dir, f"{args.name}_{plot}_{args.mode}.png")
+        return apply_unit_scale_suffix(path, args.unit, args.scale, args.sink)
+
     for point in case_points(df):
         tag = point_label(df, point, sep="_").replace("=", "")
         if args.show_heatmaps:
-            out = os.path.join(out_dir, f"{args.name}_heatmap_{tag}_{end}.png")
-            plot_heatmap(df, point, out, args.mode)
-        plot_grouped_bars(
-            df, point, os.path.join(out_dir, f"{args.name}_bars_{tag}_{end}.png"), args.mode
-        )
+            plot_heatmap(df, point, out(f"heatmap_{tag}"), args.mode, args.unit)
+        plot_grouped_bars(df, point, out(f"bars_{tag}"), args.mode, args.unit, args.scale)
 
-    plot_platform_summary(df, os.path.join(out_dir, f"{args.name}_platform_summary_{end}.png"))
-
+    plot_platform_summary(df, out("platform_summary"), args.unit, args.scale)
 
 if __name__ == "__main__":
     main()

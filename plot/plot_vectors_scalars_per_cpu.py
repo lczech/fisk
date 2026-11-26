@@ -5,8 +5,10 @@ vectors one at a time, side by side, one panel per CPU/compiler.
 
 Reads one or more CSV files of one suite (one per CPU/compiler directory), such as
 spaced_kmer_extract_ascii_checked_single.csv or kmer_extract_packed_checked.csv, keeps the SIMD
-rows that come in both forms, averages over cases (masks, mask sets, k, layouts), and draws a grid
-of grouped bar charts: x-axis = technique, two bars per technique = its two forms. The single
+rows that come in both forms, at the FIXED_POINT of plot_common.py (k = 31, ACGT, MSB, for the
+fields the suite has) and with the multi-mask sets up to span 32 (the sets above take more pieces
+per k-mer), averages over the masks or mask sets left, each variant over the same cases (the others
+are left out with a warning), and draws a grid of grouped bar charts: x-axis = technique, two bars per technique = its two forms. The single
 k-mers are the rows with the "_scalars" suffix; the vectors are those with the "_vectors" suffix,
 or, where a suite names them without a suffix (such as "bytewise_simd_avx2" in
 kmer_extract_packed_checked), the same name without "_scalars". Techniques with only one of the two
@@ -95,7 +97,11 @@ def load_technique_form_pivot(csv_path, unit, mode):
     """
     df = load_csv(csv_path, mode)
     forms = _technique_forms(df["benchmark"])
-    df = df[df["benchmark"].isin(forms.keys())].copy()
+    df = df[df["benchmark"].isin(forms.keys())]
+    df = parse_case_fields(at_fixed_point(df))
+    if "span" in df.columns:
+        df = df[pd.to_numeric(df["span"], errors="coerce").fillna(0) <= 32]
+    df = drop_incomplete_variants(df).copy()
     if df.empty:
         raise ValueError(f"No techniques with both vectors and scalars in {csv_path}")
 

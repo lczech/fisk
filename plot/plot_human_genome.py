@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Plot the example on the human genome across CPUs and compilers: the throughput of for_each_kmer()
 and for_each_spaced_kmer(), one panel for the k-mers and one for the spaced k-mers, with the CPUs on
-the x-axis and a bar per compiler, colored by CPU and hatched by compiler, as in
-plot_bars_per_cpu.py. Each bar is labeled with the algorithm of the estimate. The time to read the
+the x-axis and a bar per compiler family (Clang, GCC; their versions are not told apart), colored
+by CPU and hatched by compiler, as in plot_bars_per_cpu.py. Each bar is labeled with the algorithm of the estimate. The time to read the
 genome is not shown.
 
 Reads the human_genome.csv of each CPU and compiler, which scripts/run_benchmarks.sh writes next to
@@ -134,7 +134,7 @@ def main():
             known.index(family(n)) if family(n) in known else len(known), n
         ))
     cpus = order(df["cpu"].unique(), infer_platform, PLATFORM_ORDER)
-    compilers = order(df["compiler"].unique(), infer_compiler, COMPILER_ORDER)
+    compilers = order(df["compiler_family"].unique(), infer_compiler, COMPILER_ORDER)
 
     fig, axes = plt.subplots(
         1, len(EXTRACTIONS), figsize=(max(8, 2.2 * len(cpus) * len(EXTRACTIONS)), 6), sharey=True
@@ -145,7 +145,7 @@ def main():
         part = df[df["extraction"] == extraction]
         for i, cpu in enumerate(cpus):
             for j, compiler in enumerate(compilers):
-                row = part[(part["cpu"] == cpu) & (part["compiler"] == compiler)]
+                row = part[(part["cpu"] == cpu) & (part["compiler_family"] == compiler)]
                 if row.empty:
                     continue
                 row = row.iloc[0]
@@ -172,7 +172,7 @@ def main():
 
     # The compilers by their hatch, in gray, as the colors are those of the CPUs.
     handles = [
-        mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(infer_compiler(c)),
+        mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(c),
                           edgecolor="white", linewidth=0, label=c)
         for c in compilers
     ]

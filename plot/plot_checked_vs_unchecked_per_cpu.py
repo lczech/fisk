@@ -4,21 +4,24 @@ Checked vs. unchecked: the cost of the validity, per technique, side by side, on
 CPU/compiler.
 
 Reads a pair of tables from each CPU/compiler directory: the unchecked suite, and its checked
-counterpart with the same techniques, such as kmer_extract_packed_unchecked.csv and
-kmer_extract_packed_checked.csv, or sequence_pack_unchecked.csv and sequence_pack_checked.csv. It
-keeps the techniques of TECHNIQUES that both tables have, averages each over the cases that both
-tables have (masks, k, layouts), and draws a grid of grouped bar charts: x-axis = technique, two
-bars per technique = unchecked and checked. The spaced suites are restricted to MSB, see
-normalize_spaced_layout(). Directories without both tables are left out.
+counterpart, such as kmer_extract_packed_unchecked.csv and kmer_extract_packed_checked.csv,
+kmer_extract_ascii_unchecked.csv and kmer_extract_ascii_checked.csv, or sequence_pack_unchecked.csv
+and sequence_pack_checked.csv. It keeps the techniques of TECHNIQUES that both tables have (from
+ASCII, the chunked ones), at the fixed point of k, encoding and layout (see at_fixed_point() in
+plot_common.py; the spaced suites are MSB, see normalize_spaced_layout()), and without the mask sets
+of the multi-mask suites with a span above 32. Each technique is averaged over the remaining cases
+that both tables have (the masks, or the mask sets), the same for all techniques, see
+drop_incomplete_variants(). It draws a grid of grouped bar charts: x-axis = technique, two bars per
+technique = unchecked and checked. Directories without both tables are left out.
 
 The panel label is the CPU and compiler of each directory, e.g. "AMD EPYC 9684X, Clang 17" for
 "results/AMD_EPYC_9684X/Clang_17/sum", see platform_from_csv_path() in plot_common.py.
 
 Usage example:
   python plot/plot_checked_vs_unchecked_per_cpu.py \
-      --dir results/AMD_EPYC_9684X/Clang_17/sum --dir results/AMD_Ryzen_7_Pro_4750U/GCC_14/sum \
-      --unchecked kmer_extract_packed_unchecked.csv --checked kmer_extract_packed_checked.csv \
-      --out results/Summaries/kmer_extract_packed_checked_vs_unchecked_per_cpu.png
+      --dir results/AMD_EPYC_9655/Clang_21/barrier --dir results/AMD_EPYC_9655/GCC_15/barrier \
+      --unchecked kmer_extract_ascii_unchecked.csv --checked kmer_extract_ascii_checked.csv \
+      --out figures/Summaries/kmer_extract_ascii_checked_vs_unchecked_per_cpu.png
 
 If --out is omitted, shows interactively.
 """
@@ -50,12 +53,24 @@ FORM_COLORS = {
 SIMD_ARCHS = ["sse2", "avx2", "avx512", "neon"]
 
 # The techniques to compare, in plot order, across all pairs of suites; each pair has some of them.
-# Spaced k-mers from packed sequences: the scalar loops, then the SIMD kernels, in both forms.
-# Contiguous k-mers from packed sequences: the bytewise scalar loop, then the SIMD dispatchers,
-# whose vectors have no suffix. Sequence packing: fisk's own encoders, without the external
-# references.
+# From ASCII, the chunked loops, which both forms have: spaced k-mers with the scalar loops, then
+# the SIMD kernels (also on the scalar arch), in both forms; contiguous k-mers with the scalar loop,
+# then the SIMD loops, whose vectors have no suffix. Spaced k-mers from packed sequences: the scalar
+# loops, then the SIMD kernels, in both forms. Contiguous k-mers from packed sequences: the bytewise
+# scalar loop, then the SIMD dispatchers. Sequence packing: fisk's own encoders, without the
+# external references.
 TECHNIQUES = (
-    [
+    ["chunked_scalar_pext", "chunked_scalar_butterfly"]
+    + [
+        f"chunked_simd_butterfly_{arch}_{form}"
+        for arch in ["scalar"] + SIMD_ARCHS for form in ["vectors", "scalars"]
+    ]
+    + ["chunked_scalar"]
+    + [
+        name for arch in ["scalar"] + SIMD_ARCHS
+        for name in [f"chunked_simd_{arch}", f"chunked_simd_{arch}_scalars"]
+    ]
+    + [
         "bytewise_scalar_pext", "bytewise_scalar_butterfly",
         "bytewise_simd_pext_vectors", "bytewise_simd_pext_scalars",
     ]
@@ -75,13 +90,17 @@ TECHNIQUES = (
 
 def load_table(csv_path, mode):
     """
-    Load one CSV, with the spaced suites restricted to MSB, see normalize_spaced_layout(), and
-    return (suite, rows of the techniques of `mode`). TECHNIQUES are those of the supplement.
+    Load one CSV at the fixed point, with the spaced suites restricted to MSB, see
+    normalize_spaced_layout(), and without the mask sets of a span above 32, and return (suite,
+    rows of the techniques of `mode`). TECHNIQUES are those of the supplement.
     """
-    df = normalize_spaced_layout(pd.read_csv(csv_path))
+    df = at_fixed_point(normalize_spaced_layout(pd.read_csv(csv_path)))
     suites = df["suite"].unique()
     if len(suites) != 1:
         raise ValueError(f"Expected exactly one suite in {csv_path}, found {list(suites)}")
+    fields = parse_case_fields(df.assign(case=df["case"].fillna("").astype(str)))
+    if "span" in fields.columns:
+        df = df[~(pd.to_numeric(fields["span"]) > 32)]
     return suites[0], filter_mode(df, mode, supp=TECHNIQUES)
 
 
@@ -98,7 +117,7 @@ def load_pair_pivot(unchecked_path, checked_path, unit, mode):
         [unchecked.assign(form="unchecked"), checked.assign(form="checked")], ignore_index=True
     )
     forms_per_row = df.groupby(["benchmark", "case"])["form"].transform("nunique")
-    df = df[forms_per_row == len(FORMS)]
+    df = drop_incomplete_variants(df[forms_per_row == len(FORMS)], group=["form"])
 
     pivot = df.pivot_table(index="benchmark", columns="form", values="ns_per_op", aggfunc="mean")
     pivot = convert_for_display(pivot, unit)
