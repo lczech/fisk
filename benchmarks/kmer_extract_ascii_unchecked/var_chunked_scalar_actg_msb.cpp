@@ -8,7 +8,7 @@
 
 using namespace fisk;
 
-std::uint64_t run_var_chunked_scalar_scratch_actg_msb(
+std::uint64_t run_var_chunked_scalar_actg_msb(
     InputSequence const& seq,
     std::size_t k,
     PackedActgMsb& scratch,

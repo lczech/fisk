@@ -8,15 +8,15 @@
 
 using namespace fisk;
 
-std::uint64_t run_var_chunked_scalar_scratch_acgt_msb(
+std::uint64_t run_var_chunked_scalar_actg_lsb(
     InputSequence const& seq,
     std::size_t k,
-    PackedAcgtMsb& scratch,
+    PackedActgLsb& scratch,
     SinkBuffer& sink_buffer
 ) {
     auto sink = make_sink(sink_buffer);
     for_each_kmer_ascii_unchecked_chunked_scalar(
-        seq, k, ChunkedWordEncoder<Encoding::kACGT, Layout::kMSB>{}, scratch,
+        seq, k, ChunkedWordEncoder<Encoding::kACTG, Layout::kLSB>{}, scratch,
         [&](auto kmer) FISK_ALWAYS_INLINE_LAMBDA { sink.consume(kmer_value(kmer)); }
     );
     return sink.finalize();

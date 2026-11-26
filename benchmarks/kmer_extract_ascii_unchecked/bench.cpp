@@ -125,9 +125,9 @@ void bench_kmer_extract_ascii_unchecked(
                 }
             ),
             bench(
-                "chunked_scalar_scratch",
+                "chunked_scalar",
                 [k, &chunked_scratch_acgt_msb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_scalar_scratch_acgt_msb(
+                    return run_var_chunked_scalar_acgt_msb(
                         seq, k, chunked_scratch_acgt_msb, sink_buffer
                     );
                 }
@@ -250,9 +250,9 @@ void bench_kmer_extract_ascii_unchecked(
                 }
             ),
             bench(
-                "chunked_scalar_scratch",
+                "chunked_scalar",
                 [k, &chunked_scratch_acgt_lsb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_scalar_scratch_acgt_lsb(
+                    return run_var_chunked_scalar_acgt_lsb(
                         seq, k, chunked_scratch_acgt_lsb, sink_buffer
                     );
                 }
@@ -375,9 +375,9 @@ void bench_kmer_extract_ascii_unchecked(
                 }
             ),
             bench(
-                "chunked_scalar_scratch",
+                "chunked_scalar",
                 [k, &chunked_scratch_actg_msb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_scalar_scratch_actg_msb(
+                    return run_var_chunked_scalar_actg_msb(
                         seq, k, chunked_scratch_actg_msb, sink_buffer
                     );
                 }
@@ -404,9 +404,9 @@ void bench_kmer_extract_ascii_unchecked(
                 }
             ),
             bench(
-                "chunked_scalar_scratch",
+                "chunked_scalar",
                 [k, &chunked_scratch_actg_lsb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_scalar_scratch_actg_lsb(
+                    return run_var_chunked_scalar_actg_lsb(
                         seq, k, chunked_scratch_actg_lsb, sink_buffer
                     );
                 }

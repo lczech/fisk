@@ -45,8 +45,9 @@ void bench_kmer_extract_ascii_unchecked(
 // accumulation can still auto-vectorize the way plain `hash += kmer_value(kmer)` did before -- see
 // the matching comment in bit_extract_weights/bench.hpp for why a Sink built elsewhere and passed
 // in by reference would defeat that.
-// The scratch-buffer variants take caller-owned PackedSequence storage,
-// so it is reused across calls rather than reallocated each time.
+// chunked_scalar takes caller-owned PackedSequence storage as its scratch, so that it is reused
+// across calls, as all chunked variants of the suites do; chunked_scalar_threadlocal uses the
+// thread-local buffer of the overload without a scratch, which for_each_kmer() calls.
 std::uint64_t run_var_chunked_scalar_threadlocal_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
@@ -67,25 +68,25 @@ std::uint64_t run_var_chunked_scalar_threadlocal_actg_lsb(
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_chunked_scalar_scratch_acgt_msb(
+std::uint64_t run_var_chunked_scalar_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtMsb& scratch,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_chunked_scalar_scratch_acgt_lsb(
+std::uint64_t run_var_chunked_scalar_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtLsb& scratch,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_chunked_scalar_scratch_actg_msb(
+std::uint64_t run_var_chunked_scalar_actg_msb(
     InputSequence const& seq,
     std::size_t k,
     PackedActgMsb& scratch,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_chunked_scalar_scratch_actg_lsb(
+std::uint64_t run_var_chunked_scalar_actg_lsb(
     InputSequence const& seq,
     std::size_t k,
     PackedActgLsb& scratch,
