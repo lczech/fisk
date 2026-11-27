@@ -14,7 +14,7 @@ from plot_common import *
 
 def make_grouped_bar_plot_impl_first(
     df, suite, title, outpath,
-    unit: str = "ops", scale: str = "log",
+    unit: str = "ops", scale: str = "linear",
     y_min: float | None = None, y_max: float | None = None,
     mode: str = "full",
 ):

@@ -8,12 +8,20 @@ unchecked), and dashed lines at the sizes of the data caches, from the sys_info.
 The input is ASCII, so its length in nucleotides is its size in bytes. With several CSVs, the plot
 of one series across CPUs and compilers, see --series, with a line per CSV.
 
+With --grid, several CSVs give one figure of several series instead, a panel per series: the four
+series as 2x2 (--grid all), or the checked ones side by side (--grid checked). Each panel has a
+line per CPU and compiler, colored by CPU, solid for Clang and dashed for GCC; the callback of one
+k-mer at a time is drawn bold with markers, the one with vectors thin and light.
+
 Usage examples:
   python plot/plot_scaling.py --file results/Intel_Core_7_240H/GCC_15/sum/for_each_scaling.csv \\
       --sink sum --out for_each_scaling.png
 
   python plot/plot_scaling.py --glob "results/*/*/sum/for_each_scaling.csv" \\
       --series kmer_checked --sink sum --out for_each_scaling_kmer_checked_per_cpu.png
+
+  python plot/plot_scaling.py --glob "results/*/*/barrier/for_each_scaling.csv" \\
+      --grid all --min-length 64 --sink barrier --out for_each_scaling_grid_per_cpu.png
 
 If --out is omitted, shows interactively.
 """
@@ -30,6 +38,9 @@ import pandas as pd
 sys.path.insert(0, '.')
 from plot_common import (
     add_unit_scale_args,
+    color_for_platform,
+    infer_compiler,
+    infer_platform,
     apply_unit_scale_suffix,
     apply_yscale,
     compute_axis_limits,
@@ -91,6 +102,62 @@ def length_label(length: int) -> str:
     return str(length)
 
 
+def plot_grid(df, keys, args):
+    """One panel per series of `keys`, with a line per CPU and compiler and callback, see --grid."""
+    ncols = 2
+    nrows = (len(keys) + ncols - 1) // ncols
+    fig, axes = plt.subplots(
+        nrows, ncols, figsize=(14, 5 * nrows), sharex=True, sharey=True, squeeze=False
+    )
+    platforms = sorted(df["platform"].unique(), key=platform_compiler_sort_key)
+    for ax, key in zip(axes.flat, keys):
+        part = df[df["series"] == key]
+        for platform in platforms:
+            cpu, compiler = infer_platform(platform), infer_compiler(platform)
+            for callback in CALLBACKS:
+                rows = part[(part["platform"] == platform) & (part["callback"] == callback)]
+                if rows.empty:
+                    continue
+                rows = rows.sort_values("length")
+                single = callback == "single"
+                ax.plot(
+                    rows["length"], rows["display_value"], color=color_for_platform(cpu),
+                    linestyle="--" if compiler == "GCC" else "-", linewidth=2 if single else 1,
+                    alpha=1.0 if single else 0.45, marker="." if single else None,
+                    label=f"{cpu} / {compiler}" if single else None,
+                )
+        ax.set_xscale("log", base=2)
+        ticks = [
+            1 << s for s in range(6, 33, 2)
+            if df["length"].min() <= (1 << s) <= df["length"].max()
+        ][::2]
+        ax.set_xticks(ticks, [length_label(t) for t in ticks])
+        ax.set_title(SERIES[key][0])
+        ax.grid(True, which="major", linestyle="--", alpha=0.5)
+    for ax in axes.flat[len(keys):]:
+        ax.set_visible(False)
+    for ax in axes[-1]:
+        ax.set_xlabel("Input length [nucleotides]")
+    for row in axes:
+        row[0].set_ylabel(ylabel_for_unit(args.unit, "for_each_scaling"))
+    apply_yscale(axes[0][0], args.scale)
+    y_min, y_max = compute_axis_limits(df["display_value"], args.scale)
+    axes[0][0].set_ylim(args.y_min if args.y_min is not None else y_min,
+                        args.y_max if args.y_max is not None else y_max)
+
+    # The CPUs and compilers, and the two callbacks, in one legend below the panels.
+    handles, labels = axes.flat[0].get_legend_handles_labels()
+    handles += [
+        plt.Line2D([], [], color="0.3", linewidth=2, marker="."),
+        plt.Line2D([], [], color="0.3", linewidth=1, alpha=0.45),
+    ]
+    labels += ["one k-mer at a time", "with vectors"]
+    fig.legend(handles, labels, loc="lower center", ncol=5, fontsize=11)
+    fig.suptitle("for_each() over the input length")
+    fig.tight_layout(rect=(0, 0.06 + 0.04 / nrows, 1, 1))
+    return fig
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Plot the for_each scaling over the input length"
@@ -104,6 +171,11 @@ def main():
     parser.add_argument(
         "--series", choices=list(SERIES), default=None,
         help="The series to plot across several CSVs (required for several)",
+    )
+    parser.add_argument(
+        "--grid", choices=["all", "checked"], default=None,
+        help="With several CSVs: one figure with a panel per series, all four (2x2), or the checked "
+             "ones (1x2), see above",
     )
     parser.add_argument(
         "--min-length", type=int, default=1024,
@@ -123,8 +195,8 @@ def main():
         warn("No CSV files given, nothing to plot")
         return
     across = len(files) > 1
-    if across and args.series is None:
-        parser.error("--series is required for several CSVs")
+    if across and args.series is None and args.grid is None:
+        parser.error("--series or --grid is required for several CSVs")
 
     df = pd.concat([load(f) for f in files], ignore_index=True)
     if args.series is not None:
@@ -135,6 +207,17 @@ def main():
         warn(f"Nothing to plot in {files}")
         return
     df["display_value"] = convert_for_display(df["ns_per_op"], args.unit)
+
+    if args.grid is not None:
+        keys = [k for k in SERIES if args.grid == "all" or k.endswith("_checked")]
+        fig = plot_grid(df, keys, args)
+        out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
+        if out:
+            fig.savefig(out, dpi=300)
+            print(f"Wrote {out}")
+        else:
+            plt.show()
+        return
 
     fig, axes = plt.subplots(1, len(CALLBACKS), figsize=(14, 5.5), sharey=True)
     platforms = sorted(df["platform"].unique(), key=platform_compiler_sort_key)

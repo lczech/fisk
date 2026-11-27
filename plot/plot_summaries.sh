@@ -77,9 +77,9 @@ mkdir -p "$OUT"
 # ------------------------------------------------------------
 
 COMBOS=(
-  "ops:log"       # throughput, the unit of all plots
+  "ops:linear"    # throughput, the unit and scale of all plots
+  # "ops:log"
   # "ns:linear"   # time per operation, as in the preprint
-  # "ops:linear"
   # "ns:log"
 )
 
@@ -200,7 +200,7 @@ SUMMARIES=(
   "bit_extract_weights supp,full bit_extract_weights.csv"
   "bit_extract_blocks supp,full bit_extract_blocks.csv"
   "char_encoder full char_encoder.csv"
-  "kmer_extract_ascii_checked supp,full"
+  "kmer_extract_ascii_checked main,supp,full"
   "kmer_extract_ascii_unchecked supp,full"
   "spaced_kmer_extract_ascii_checked_multi supp,full spaced_kmer_extract_ascii_checked_multi.csv"
   "spaced_kmer_extract_ascii_checked_single supp,full spaced_kmer_extract_ascii_checked_single.csv"
@@ -227,7 +227,7 @@ for entry in "${SUMMARIES[@]}"; do
   # over the other sets.
   case_args=( --legend-outside )
   if [[ "$name" == kmer_extract_* || "$name" == spaced_kmer_extract_* ]]; then
-    case_args+=( --mark-other "layout=lsb" --mark-label "LSB layout" )
+    case_args+=( --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick )
   fi
   if [[ "$name" == spaced_kmer_extract_*_multi ]]; then
     case_args+=( --marker-case "span>32" --marker-label "mask sets with span > 32" )
@@ -242,6 +242,18 @@ done
 #     --file "results/AMD_EPYC_9684X/GCC_15/sum/kmer_extract_ascii_checked.csv" \
 #     --file "results/Apple_M1/Clang_21/sum/kmer_extract_ascii_checked.csv" \
 #     --file "results/Intel_Xeon_Platinum_8568Y/GCC_15/sum/kmer_extract_ascii_checked.csv"
+
+# ------------------------------------------------------------
+# Spaced k-mers, one panel per CPU
+# ------------------------------------------------------------
+
+# The variants of each CPU with both compilers, mean over the masks or mask sets with min/max.
+echo "Plotting spaced k-mers per CPU"
+for suite in spaced_kmer_extract_ascii_checked_single spaced_kmer_extract_ascii_checked_multi; do
+  build_file_args "${suite}.csv" || continue
+  plot_modes main,supp "${OUT}/${suite}_bars_per_cpu" \
+    python ./plot/plot_case_summary.py "${args[@]}"
+done
 
 # ------------------------------------------------------------
 # Sequence packing: separate encoding/layout views
@@ -291,6 +303,14 @@ do
   plot_modes supp,full "${OUT}/${suite}_per_cpu" \
     python ./plot/plot_spaced_spans.py "${args[@]}"
 done
+# One panel across the CPUs, with the variant that for_each_spaced_kmer() picks on each of them.
+if build_file_args "spaced_kmer_extract_ascii_checked_spans.csv"; then
+  for ext in "${FORMATS[@]}"; do
+    run_job python ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus --sink "$SINK" \
+      --out "${OUT}/spaced_kmer_extract_ascii_checked_spans_across_cpus.${ext}"
+  done
+  wait
+fi
 
 # ------------------------------------------------------------
 # Vectors vs. scalars, one panel per CPU
@@ -352,6 +372,25 @@ for input in ascii packed; do
       run_job python ./plot/plot_checked_vs_unchecked_grid.py "${dir_args[@]}" --input "$input" \
         --unit "${combo%%:*}" --scale "${combo##*:}" --sink "$SINK" \
         --out "${OUT}/checked_vs_unchecked_${input}_grid.${ext}"
+    done
+  done
+done
+wait
+
+# ------------------------------------------------------------
+# Lines over k, the weight, or the blocks, one panel per CPU
+# ------------------------------------------------------------
+
+# Both compilers in each panel, as "<suite> <mode>".
+echo "Plotting lines per CPU"
+for spec in "kmer_extract_ascii_checked supp" "kmer_extract_ascii_checked main" \
+            "kmer_extract_packed_checked main" "bit_extract_weights supp" "bit_extract_blocks supp"; do
+  read -r suite mode <<< "$spec"
+  for ext in "${FORMATS[@]}"; do
+    for combo in "${COMBOS[@]}"; do
+      run_job python ./plot/plot_lines_per_cpu.py "${dir_args[@]}" --suite "$suite" --mode "$mode" \
+        --unit "${combo%%:*}" --scale "${combo##*:}" --sink "$SINK" \
+        --out "${OUT}/${suite}_lines_per_cpu_${mode}.${ext}"
     done
   done
 done
@@ -432,17 +471,17 @@ for suite in "kmer_extract_packed_unchecked" "kmer_extract_packed_checked"; do
     # main mode and the narrow-width/full-width tier plots below -- a summary, not full detail.
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
       --mode main --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_MAIN:+--y-max "$YLIM_PACKED_MAIN"} \
-      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
+      --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick --legend-outside \
       --out "${OUT}/${suite}_per_cpu_main.png"
     # Supplement: every variant of the family, including narrow-width/full-width/rolling, for
     # internal checking.
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
       --mode supp --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_SUPP:+--y-max "$YLIM_PACKED_SUPP"} \
-      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
+      --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick --legend-outside \
       --out "${OUT}/${suite}_per_cpu_supp.png"
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
       --mode full --unit "$UNIT" --scale "$SCALE" --sink "$SINK" \
-      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
+      --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick --legend-outside \
       --out "${OUT}/${suite}_per_cpu_full.png"
   done
   wait
@@ -521,7 +560,7 @@ if build_file_args "spaced_kmer_extract_ascii_checked_single.csv" \
       run_job python ./plot/plot_bars_per_cpu.py "${args_single[@]}" \
         --mode main \
         --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${Y_LIM:+--y-max "$Y_LIM"} \
-        --mark-other "layout=lsb" --mark-label "LSB layout" \
+        --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick \
         --no-legend \
         --title "(a) Extraction from sequence to spaced k-mers with a single mask" \
         --out "${OUT}/Fig2a.${ext}"
@@ -530,7 +569,7 @@ if build_file_args "spaced_kmer_extract_ascii_checked_single.csv" \
       run_job python ./plot/plot_bars_per_cpu.py "${args_multi[@]}" \
         --mode main \
         --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${Y_LIM:+--y-max "$Y_LIM"} \
-        --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
+        --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick --legend-outside \
         --marker-case "span>32" --marker-label "mask sets with span > 32" \
         --title "(b) Extraction from sequence to spaced k-mers with multiple masks" \
         --out "${OUT}/Fig2b.${ext}"
@@ -563,10 +602,36 @@ if build_file_args "for_each_scaling.csv"; then
     done
   done
   wait
-  for series in kmer_checked kmer_unchecked spaced_kmer_checked spaced_kmer_unchecked; do
+  for ext in "${FORMATS[@]}"; do
+    run_job python ./plot/plot_scaling.py "${args[@]}" --grid all --min-length 64 --sink "$SINK" \
+      --out "${OUT}/for_each_scaling_grid_per_cpu.${ext}"
+  done
+  wait
+  for series in kmer_checked kmer_unchecked spaced_kmer_checked spaced_kmer_unchecked grid; do
     svgs_to_pdf "${OUT}/for_each_scaling_${series}_per_cpu"
   done
 fi
+
+# ------------------------------------------------------------
+# Modes and the fastest algorithms
+# ------------------------------------------------------------
+
+# The modes compared to the barrier mode, from all three mode folders, once, in the barrier pass;
+# and the fastest variant of each CPU and compiler, with the choice of for_each(), as a table.
+if [[ "$SINK" == "barrier" ]]; then
+  echo "Plotting the modes"
+  mode_dirs=()
+  for run in "${RUNS[@]}"; do
+    mode_dirs+=( --dir "${ROOT}/${run}" )
+  done
+  for ext in "${FORMATS[@]}"; do
+    python ./plot/plot_sink_modes.py "${mode_dirs[@]}" --csv "${OUT}/sink_modes.csv" \
+      --out "${OUT}/sink_modes_per_cpu.${ext}"
+  done
+fi
+echo "Writing the table of the fastest algorithms"
+python ./plot/table_fastest.py "${dir_args[@]}" --csv "${OUT}/fastest_${SINK}.csv" \
+  --md "${OUT}/fastest_${SINK}.md" --tex "${OUT}/fastest_${SINK}.tex"
 
 # ------------------------------------------------------------
 # Genome sweep: for_each() vs. the best direct call, on the genome

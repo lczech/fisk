@@ -228,6 +228,36 @@ def drop_incomplete_variants(df: pd.DataFrame, group=()) -> pd.DataFrame:
     return df[keep]
 
 
+def for_each_picks(csv_path: str, suite: str) -> tuple[str, str] | None:
+    """
+    The variants of `suite` that for_each_kmer() or for_each_spaced_kmer() runs on the CPU and
+    compiler of `csv_path`, as (with a callback of one k-mer at a time, with a callback that takes
+    vectors), or None if that run does not record them. The choice is in the variant names of
+    for_each_scaling.csv next to it, for ASCII input, and in the cases of genome_sweep.csv, for
+    packed input; it depends on the CPU, not on the check, so the packed one serves both checks.
+    """
+    folder = Path(csv_path).parent
+    kind = "spaced_kmer" if suite.startswith("spaced_kmer") else "kmer"
+    if "_ascii_" in suite:
+        path, column, prefix = folder / "for_each_scaling.csv", "benchmark", "ascii"
+    elif "_packed_" in suite:
+        path, column, prefix = folder / "genome_sweep.csv", "case", "packed"
+    else:
+        return None
+    if not path.is_file():
+        return None
+    names = pd.read_csv(path)[column].astype(str)
+    found = names.str.extract(rf"for_each_{kind}_{prefix}_(?:un)?checked_([a-z0-9_]+)")[0].dropna()
+    if found.empty:
+        return None
+    algorithm = found.iloc[0]
+    if "_simd" not in algorithm:
+        return algorithm, algorithm
+    # The SIMD variants of the suites: `_scalars` with single k-mers; with vectors, `_vectors` in
+    # the spaced suites and no suffix in the k-mer suites.
+    return f"{algorithm}_scalars", (f"{algorithm}_vectors" if kind == "spaced_kmer" else algorithm)
+
+
 def require_unique_variants(df: pd.DataFrame) -> None:
     """
     Stop if a variant name is in more than one suite of `df`, such as the chunked SIMD variants of
@@ -430,17 +460,20 @@ BENCHMARKS_MAIN = [
 
 
     # Extract / seq enc
-    "reextract_scalar_ascii",
-    "rolling_scalar_ascii",
-    "reextract_scalar_ifs",
-    "rolling_scalar_ifs",
-    "reextract_scalar_switch",
-    "rolling_scalar_switch",
+    # k-mers from ASCII: the textbook loops (with the table encoder), and the chunked loops, which
+    # for_each_kmer() runs
     "reextract_scalar_table",
     "rolling_scalar_table",
+    "chunked_scalar",
+    "chunked_simd_sse2_scalars",
+    "chunked_simd_sse2",
+    "chunked_simd_avx2_scalars",
+    "chunked_simd_avx2",
+    "chunked_simd_avx512_scalars",
+    "chunked_simd_avx512",
+    "chunked_simd_neon_scalars",
+    "chunked_simd_neon",
     # "pack_then_bytewise_scalar",
-    "rolling_simd_avx2",
-    "rolling_simd_neon",
 
     # Kmer spaced. Both forms: the vectors, and their single spaced k-mers, as the scalar
     # techniques hand them out.
@@ -785,6 +818,9 @@ BENCHMARK_ORDER = [
     "chunked_simd_avx512_scalars",
     "chunked_simd_neon",
     "chunked_simd_neon_scalars",
+    # The baselines of the spaced k-mers first, also of the bit extraction
+    "naive",
+    "missh",
     "chunked_scalar_pext",
     "chunked_scalar_butterfly",
     "chunked_simd_butterfly_sse2_scalars",
@@ -805,7 +841,6 @@ BENCHMARK_ORDER = [
     "table",
 
     # Kmer spaced, also used for bit extract order
-    "naive",
     "pext",
     "rolling_scalar_pext",
     "bytewise_scalar_pext",
@@ -1249,8 +1284,8 @@ def add_unit_scale_args(parser: argparse.ArgumentParser) -> None:
         help='Display unit: "ops" for throughput (default), "ns" for legacy time-per-operation.',
     )
     parser.add_argument(
-        "--scale", choices=["log", "linear"], default="log",
-        help="Y-axis scale (default: log).",
+        "--scale", choices=["log", "linear"], default="linear",
+        help="Y-axis scale (default: linear).",
     )
     parser.add_argument(
         "--y-max", type=float, default=None,

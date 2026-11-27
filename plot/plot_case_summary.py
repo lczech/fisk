@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
 Per-variant bars of one result table, with min/max whiskers: one bar per variant, the mean over the
-cases of the table, and the whiskers at the fastest and slowest case.
+cases of the table, and the whiskers at the fastest and slowest case. Given the tables of several
+CPUs and compilers (one suite), one panel per CPU instead, with a bar per variant and compiler
+family: Clang plain, GCC hatched; all panels share their axes.
 
 The variants are compared at the FIXED_POINT of plot_common.py (k = 31, ACGT, MSB, for the fields
 the table has), so the cases left to average over are those that do not change the work, such as
@@ -13,6 +15,7 @@ names are refused, as their rows would be averaged together.
 """
 import argparse
 import pandas as pd
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 from typing import Dict, List, Optional
 import os, sys
@@ -62,7 +65,7 @@ def make_impl_summary_plot(
     benchmark_order: Optional[List[str]] = None,
     benchmark_colors: Optional[Dict[str, str]] = None,
     unit: str = "ops",
-    scale: str = "log",
+    scale: str = "linear",
     y_min: Optional[float] = None,
     y_max: Optional[float] = None,
     show_range: bool = True,
@@ -203,6 +206,111 @@ def make_impl_summary_plot(
         plt.show()
 
 
+def make_per_cpu_plot(
+    frames: List[pd.DataFrame],
+    title: str,
+    outpath: Optional[str],
+    benchmarks_keep: Optional[List[str]],
+    unit: str = "ops",
+    scale: str = "linear",
+    y_min: Optional[float] = None,
+    y_max: Optional[float] = None,
+):
+    """One panel per CPU of `frames` (one table per CPU and compiler, with columns "cpu" and
+    "compiler" added), with one bar per variant and compiler family, as in
+    make_impl_summary_plot(): the mean over the cases, with whiskers at the fastest and slowest.
+    The variants share one x-axis across the panels, so that a variant has the same place in each;
+    those that a CPU does not run leave a gap."""
+    import numpy as np
+
+    df = pd.concat(frames, ignore_index=True)
+    if benchmarks_keep is not None and df["benchmark"].isin(benchmarks_keep).any():
+        df = df[df["benchmark"].isin(benchmarks_keep)]
+    # Every bar of a CPU and compiler over the same cases, see the docstring of this file.
+    df = drop_incomplete_variants(df, group=("cpu", "compiler"))
+    label_suite = single_suite(df)
+
+    stats = df.groupby(["cpu", "compiler", "benchmark"])["ns_per_op"].agg(["mean", "min", "max"])
+    impls = _apply_order(
+        pd.DataFrame({"benchmark": df["benchmark"].unique()}), BENCHMARK_ORDER
+    )["benchmark"].tolist()
+    colors = dict(zip(impls, _colors_for_benchmarks(impls, BENCHMARK_COLORS)))
+    cpus = sorted(df["cpu"].unique(), key=platform_compiler_sort_key)
+
+    # Throughput inverts the ordering, so the slowest case gives the lower whisker there.
+    def display(column):
+        return convert_for_display(stats[column], unit)
+    means = display("mean")
+    lo, hi = (display("min"), display("max")) if unit == "ns" else (display("max"), display("min"))
+    axis_y_min, axis_y_max = compute_axis_limits(np.concatenate([lo.values, hi.values]), scale)
+    axis_y_min = y_min if y_min is not None else axis_y_min
+    axis_y_max = y_max if y_max is not None else axis_y_max
+
+    # The panels stacked, at full width, so that a variant lines up across the CPUs and its label
+    # is written once; two columns only for a few variants, where the labels stay short.
+    ncols = 2 if len(cpus) > 1 and len(impls) <= 6 else 1
+    nrows = -(-len(cpus) // ncols)
+    width = 16 if ncols == 2 else max(12, 0.45 * len(impls) + 3)
+    fig, axes = plt.subplots(
+        nrows, ncols, figsize=(width, 3.0 * nrows + 3.2), sharex=True, sharey=True, squeeze=False
+    )
+    x = np.arange(len(impls))
+    group_width = 0.8
+    for ax, cpu in zip(axes.flat, cpus):
+        compilers = sorted(
+            stats.loc[cpu].index.get_level_values("compiler").unique(),
+            key=lambda c: COMPILER_ORDER.index(c) if c in COMPILER_ORDER else len(COMPILER_ORDER),
+        )
+        bar_w = group_width / len(compilers)
+        for j, compiler in enumerate(compilers):
+            rows = pd.DataFrame({
+                "mean": means.loc[(cpu, compiler)], "lo": lo.loc[(cpu, compiler)],
+                "hi": hi.loc[(cpu, compiler)],
+            }).reindex(impls)
+            xpos = x + (j - (len(compilers) - 1) / 2) * bar_w
+            ax.bar(
+                xpos, rows["mean"], width=bar_w, color=[colors[b] for b in impls],
+                hatch=hatch_for_compiler(compiler), edgecolor="white", linewidth=0, zorder=3,
+            )
+            ax.errorbar(
+                xpos, rows["mean"], yerr=[rows["mean"] - rows["lo"], rows["hi"] - rows["mean"]],
+                fmt="none", ecolor="black", elinewidth=0.8, capsize=2, zorder=4,
+            )
+        ax.set_title(cpu)
+        ax.grid(axis="y", linestyle="--", alpha=0.3, zorder=0)
+    for ax in axes.flat[len(cpus):]:
+        ax.set_visible(False)
+
+    apply_yscale(axes[0][0], scale)
+    axes[0][0].set_ylim(axis_y_min, axis_y_max)
+    fig.supylabel(ylabel_for_unit(unit, label_suite))
+    # The labels of the variants under the lowest panel of each column only (shared x-axis).
+    for col in range(ncols):
+        visible = [axes[r][col] for r in range(nrows) if axes[r][col].get_visible()]
+        visible[-1].set_xticks(x)
+        visible[-1].set_xticklabels([benchmark_label(b) for b in impls], rotation=45, ha="right")
+        visible[-1].tick_params(axis="x", labelbottom=True)
+
+    handles = [
+        mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(c), edgecolor="white",
+                          linewidth=0, label=c)
+        for c in COMPILER_ORDER if c in df["compiler"].unique()
+    ]
+    handles.append(mpl.lines.Line2D([], [], color="black", linewidth=0.8, label="min/max"))
+    # The legend under the title, above the panels.
+    fig.suptitle(title)
+    top = 1 - 1.0 / fig.get_figheight()
+    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, top + 0.1 / fig.get_figheight()),
+               ncol=len(handles), frameon=False)
+    fig.tight_layout(rect=(0, 0, 1, top))
+
+    if outpath:
+        fig.savefig(outpath, dpi=200)
+        print(f"Wrote {outpath}")
+    else:
+        plt.show()
+
+
 def without_spans_above(df: pd.DataFrame, span: int) -> pd.DataFrame:
     """The rows of `df` whose case has no span field, or one of at most `span`."""
     fields = parse_case_fields(df.assign(case=df["case"].fillna("").astype(str)))
@@ -216,7 +324,14 @@ def main():
     ap = argparse.ArgumentParser(
         description="Per-implementation bar plot with min/max whiskers."
     )
-    ap.add_argument("csv", help="Input results CSV (suite,case,benchmark,ns_per_op)")
+    ap.add_argument(
+        "csv", nargs="*",
+        help="Input results CSV (suite,case,benchmark,ns_per_op); several make one panel per CPU",
+    )
+    ap.add_argument(
+        "--file", action="append", default=[],
+        help="Input results CSV, as the positional ones (repeatable)",
+    )
     ap.add_argument(
         "--suite",
         default=None,
@@ -236,18 +351,40 @@ def main():
     add_unit_scale_args(ap)
     args = ap.parse_args()
 
-    df = normalize_spaced_layout(pd.read_csv(args.csv))
-    require_unique_variants(df)
-    # Tables without case fields, such as kmer_clark ("n/a"), have nothing to fix.
-    if df["case"].astype(str).str.contains("=").all():
-        df = without_spans_above(at_fixed_point(df), 32)
+    files = args.csv + args.file
+    if not files:
+        ap.error("Provide a CSV")
 
-    cpu = platform_from_csv_path(args.csv).replace("_", " ")
-    suite = args.suite
-    title = args.title or (suite if suite else cpu)
+    def load(path):
+        df = normalize_spaced_layout(pd.read_csv(path))
+        if args.suite is not None:
+            df = df[df["suite"] == args.suite]
+        require_unique_variants(df)
+        # Tables without case fields, such as kmer_clark ("n/a"), have nothing to fix.
+        if df["case"].astype(str).str.contains("=").all():
+            df = without_spans_above(at_fixed_point(df), 32)
+        return df
 
     outpath = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     benchmarks_keep = benchmarks_for_mode(args.mode)
+    if len(files) > 1:
+        frames = []
+        for path in files:
+            cpu, _, compiler = platform_from_csv_path(path).rpartition(", ")
+            frames.append(load(path).assign(cpu=cpu, compiler=infer_compiler(compiler)))
+        suites = {s for f in frames for s in f["suite"].unique()}
+        if len(suites) > 1:
+            ap.error(f"Tables of several suites: {sorted(suites)}")
+        make_per_cpu_plot(
+            frames, args.title or suites.pop(), outpath, benchmarks_keep,
+            unit=args.unit, scale=args.scale, y_min=args.y_min, y_max=args.y_max,
+        )
+        return
+
+    df = load(files[0])
+    cpu = platform_from_csv_path(files[0]).replace("_", " ")
+    suite = args.suite
+    title = args.title or (suite if suite else cpu)
 
     make_impl_summary_plot(
         df=df,

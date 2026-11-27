@@ -279,6 +279,12 @@ def main(argv=None) -> None:
              "on each bar, with the cases of the bar otherwise.",
     )
     ap.add_argument(
+        "--mark-pick", action="store_true",
+        help="Mark the variant that for_each_kmer() or for_each_spaced_kmer() runs on each CPU and "
+             "compiler, with a callback of one k-mer at a time, with a star; see for_each_picks() "
+             "in plot_common.py.",
+    )
+    ap.add_argument(
         "--mark-label", default=None,
         help="Legend label of the --mark-other lines (default: the --mark-other value).",
     )
@@ -400,6 +406,9 @@ def main(argv=None) -> None:
         return agg.pivot(index="benchmark", columns="series", values="display_value")
 
     pivot = aggregate(df)
+    # The result file of each series, for the choice of for_each() on its CPU and compiler.
+    sources = (df.assign(series=df["platform"] + " | " + df["compiler"])
+                 .groupby("series")[["source", "suite"]].first())
 
     # Stable benchmark order
     order = args.benchmark or BENCHMARK_ORDER
@@ -500,6 +509,19 @@ def main(argv=None) -> None:
                 xpos, [min(v, YMAX) for v in markers[s].values], marker="D", s=18,
                 color=color_for_platform(platform), edgecolor="black", linewidth=0.6, zorder=6,
             )
+        if args.mark_pick and s in sources.index:
+            # Only the pick with one k-mer per call: the one with vectors is for power users, and
+            # stays out of the figures.
+            picks = for_each_picks(sources.loc[s, "source"], sources.loc[s, "suite"])
+            pick = picks[0] if picks else None
+            if pick in benchmarks and pd.notna(vals[benchmarks.index(pick)]):
+                i = benchmarks.index(pick)
+                ax.scatter(
+                    [xpos[i]], [min(vals[i], YMAX)], marker="*", s=90,
+                    color=color_for_platform(platform), edgecolor="black", linewidth=0.6,
+                    zorder=7, clip_on=False,
+                    transform=mpl.transforms.offset_copy(ax.transData, fig=fig, y=7, units="points"),
+                )
         if others is not None:
             ax.hlines(
                 [min(v, YMAX) for v in others[s].values], xpos - 0.45 * bar_w, xpos + 0.45 * bar_w,
@@ -631,6 +653,10 @@ def main(argv=None) -> None:
             markeredgecolor="black", markeredgewidth=0.6,
         ))
         leg_labels.append(args.marker_label or args.marker_case)
+    if args.mark_pick:
+        handles.append(Line2D([], [], linestyle="none", marker="*", markersize=10,
+                              color="0.7", markeredgecolor="black", markeredgewidth=0.6))
+        leg_labels.append("for_each()")
     if others is not None:
         handles.append(Line2D([], [], color="black", linewidth=1.6))
         leg_labels.append(args.mark_label or args.mark_other)
@@ -638,8 +664,12 @@ def main(argv=None) -> None:
         columns = 2 if len(leg_labels) > 5 else 3
         placement = {"loc": "upper right"}
         if args.legend_outside:
-            placement = {"loc": "lower center", "bbox_to_anchor": (0.5, 1.02)}
+            # Above the axes, in up to five columns, with the figure taller by the legend, so that
+            # the axes keep their height.
+            columns = min(len(leg_labels), 5)
             rows = math.ceil(len(leg_labels) / columns)
+            fig.set_size_inches(fig.get_figwidth(), fig.get_figheight() + 0.45 * rows + 0.6)
+            placement = {"loc": "lower center", "bbox_to_anchor": (0.5, 1.02)}
             ax.set_title(title, pad=56 + 20 * rows)
         ax.legend(
             handles,

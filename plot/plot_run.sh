@@ -56,9 +56,9 @@ esac
 # --------------------------------------------------------------------
 
 COMBOS=(
-  "ops:log"       # throughput, the unit of all plots
+  "ops:linear"    # throughput, the unit and scale of all plots
+  # "ops:log"
   # "ns:linear"   # time per operation, as in the preprint
-  # "ops:linear"
   # "ns:log"
 )
 

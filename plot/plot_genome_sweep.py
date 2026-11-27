@@ -6,9 +6,9 @@ the x-axis, colored by CPU, as in plot_human_genome.py.
 
 Two plots, by --plot:
  - ratio: the time of the estimate over that of the best direct algorithm of the same callback
-   kind, on a log scale with a line at 1; marker by compiler (circle Clang, triangle GCC), filled
-   for the callback of one k-mer at a time, hollow for the one that also takes vectors. Points
-   above 1.1 are labeled with the best direct algorithm.
+   kind, on a log scale with a line at 1; marker by compiler (circle Clang, triangle GCC), for the
+   callback of one k-mer at a time, and with --vectors also hollow for the one that also takes
+   vectors. Points above 1.1 are labeled with the best direct algorithm.
  - absolute: the throughput of the estimate with the single-k-mer callback, a bar per compiler
    (hatched for GCC), and a short black line on each bar at that of the best direct algorithm.
 
@@ -142,6 +142,10 @@ def main():
         "--out", default=None, help="Output image file; if omitted, shows interactively, unless "
         "--csv is given"
     )
+    parser.add_argument(
+        "--vectors", action="store_true",
+        help="With --plot ratio: also show the callback that takes vectors, as hollow markers."
+    )
     add_unit_scale_args(parser)
     args = parser.parse_args()
 
@@ -180,14 +184,15 @@ def main():
                 x = i - 0.4 + width * (j + 0.5)
                 rows = part[(part["cpu"] == cpu) & (part["family"] == family)]
                 color = color_for_platform(infer_platform(cpu))
-                for callback in ("single", "vectors"):
+                for callback in ("single", "vectors") if args.vectors else ("single",):
                     row = rows[rows["callback"] == callback]
                     if row.empty:
                         continue
                     row = row.iloc[0]
                     if args.plot == "ratio":
                         # Single and vector callbacks side by side within the compiler's slot.
-                        xc = x + (-0.12 if callback == "single" else 0.12) * width * len(families)
+                        xc = x + ((-0.12 if callback == "single" else 0.12) * width * len(families)
+                                  if args.vectors else 0)
                         ax.scatter(
                             xc, row["ratio"], s=60, marker=COMPILER_MARKERS.get(family, "s"),
                             color=color if callback == "single" else "white",
@@ -229,13 +234,13 @@ def main():
         handles = [
             mpl.lines.Line2D([], [], linestyle="none", marker=COMPILER_MARKERS.get(f, "s"),
                              color="#979797", markersize=8, label=f) for f in families
-        ] + [
+        ] + ([
             mpl.lines.Line2D([], [], linestyle="none", marker="o", color="#979797",
                              markersize=8, label="one k-mer per call"),
             mpl.lines.Line2D([], [], linestyle="none", marker="o", color="white",
                              markeredgecolor="#979797", markeredgewidth=1.6, markersize=8,
                              label="vectors"),
-        ]
+        ] if args.vectors else [])
         fig.suptitle("Genome sweep: for_each() vs. the best algorithm called directly")
     else:
         apply_yscale(axes[0, 0], args.scale)
