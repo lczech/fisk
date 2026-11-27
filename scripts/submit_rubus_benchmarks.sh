@@ -16,7 +16,10 @@ set -uo pipefail
 #   with exactly the source tree to build - either a fresh `git clone`, or an
 #   unzipped copy made by scripts/make_fisk_zip.sh.
 #
-#     ./fisk/scripts/submit_rubus_benchmarks.sh [--shared]
+#     ./fisk/scripts/submit_rubus_benchmarks.sh [--shared] [-- <run_benchmarks.sh options>]
+#
+# Everything after -- goes to run_benchmarks.sh in each job, e.g. to run only some suites:
+#     -- --skip-genome -- --suites bit_extract_weights,bit_extract_blocks
 #
 # By default, each job has its node to itself (--exclusive). With --shared, each job takes
 # SHARED_CORES whole cores (both threads of each) of a node that is idle when the script starts,
@@ -55,10 +58,13 @@ SHARED_MEM="64G"
 SHARED_TIME_LIMIT="6:00:00"
 
 SHARED=0
-for arg in "$@"; do
-  case "$arg" in
-    --shared) SHARED=1 ;;
-    *) echo "Error: unknown argument '${arg}'." >&2; exit 1 ;;
+# The options after --, quoted for the shell command of the jobs.
+RUN_ARGS=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --shared) SHARED=1; shift ;;
+    --) shift; RUN_ARGS="$(printf ' %q' "$@")"; break ;;
+    *) echo "Error: unknown argument '$1'." >&2; exit 1 ;;
   esac
 done
 
@@ -233,7 +239,7 @@ run_combo() {
       ${compiler_path:+export PATH=\"${compiler_path}:\$PATH\"}
       cd '${workdir}'
       scripts/run_benchmarks.sh --compilers '${compiler}' --cpu-label '${cpu_label}' \
-        --jobs ${build_jobs} --results-dir '${RESULTS_ROOT}' ${genome_arg}
+        --jobs ${build_jobs} --results-dir '${RESULTS_ROOT}' ${genome_arg}${RUN_ARGS}
     " >> "$logfile" 2>&1
   local rc=$?
 

@@ -11,7 +11,7 @@ set -euo pipefail
 # each copy of a new fisk.zip there, run it from there, in tmux or screen, as the submission waits
 # for its jobs:
 #
-#     ./rubus_launch.sh [--shared]
+#     ./rubus_launch.sh [--shared] [-- <run_benchmarks.sh options>]
 #
 # It replaces fisk/ with the contents of fisk.zip, gets the human genome into genome/ once (see
 # example/run_human_genome.sh), and runs the submit_rubus_benchmarks.sh of the new zip with it,
