@@ -14,10 +14,13 @@ std::uint64_t run_var_bit_loop(
     SinkBuffer& sink_buffer
 ) {
     auto sink = make_sink(sink_buffer);
+    std::uint64_t const* const values = batch.values.data();
+    BitExtractMask const* const masks = batch.masks.data();
+    std::size_t const size = batch.values.size();
     for (std::size_t r = 0; r < rounds; ++r) {
-        detail::clobber_memory(batch.values.data());
-        for (std::size_t i = 0; i < batch.values.size(); ++i) {
-            sink.consume(bit_extract_bit_loop(batch.values[i], batch.masks[i]));
+        detail::clobber_memory(values);
+        for (std::size_t i = 0; i < size; ++i) {
+            sink.consume(bit_extract_bit_loop(values[i], masks[i]));
         }
     }
     return sink.finalize();

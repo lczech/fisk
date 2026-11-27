@@ -48,6 +48,10 @@ void bench_bit_extract_blocks(std::ostream& csv_os);
 // rounds, so without it the compiler is free to keep the first round's loads and results and hand
 // them back for the rest.
 //
+// Each one reads the batch through data pointers and a size in local constants, taken before the
+// loops: through the vectors themselves, Clang reloads their pointers from memory on every element,
+// around the asm statement of the Barrier sink.
+//
 // Each one constructs its own local Sink (see sink.hpp) via make_sink(sink_buffer), rather than
 // receiving one built elsewhere: a Sink held only through a local variable is what lets Sum's
 // accumulation still auto-vectorize the way plain `hash += ...` did before -- passing an already-
