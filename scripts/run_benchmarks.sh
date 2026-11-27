@@ -48,7 +48,9 @@ Options:
   --skip-genome       Do not run the genome sweep and the example on the human genome.
   -h, --help          Show this help.
 
-Everything after -- is passed to fisk_benchmarks, e.g. -- -k 31 --sample-ms 5.
+Everything after -- is passed to fisk_benchmarks, e.g. -- -k 31 --sample-ms 5, or
+-- --suites bit_extract_weights,bit_extract_blocks to run only those suites; as the previous
+results of each mode are moved to the archive first, use --results-dir and --skip-genome for that.
 See bin/fisk_benchmarks --help for those options.
 EOF
 }

@@ -18,9 +18,13 @@
 // See sink.hpp for the separate (complementary) per-call measurement strategy (Sum/Barrier/Write)
 // that every run_var_*() reduces its result through.
 
+#include <algorithm>
+#include <functional>
 #include <iostream>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <optional>
 #include <stdexcept>
@@ -93,6 +97,9 @@ struct Options
 
     // Output directory for benchmark results
     std::string output_dir = "results";
+
+    // Comma-separated names of the suites to run, all if empty
+    std::string suites;
 
     // Run only the genome sweep on the --input-fasta, see bench_genome_sweep()
     bool genome_sweep = false;
@@ -176,6 +183,13 @@ int main(int argc, char **argv)
         opts.output_dir
     );
 
+    parser.add_option(
+        "--suites", "",
+        "Comma-separated names of the suites to run, as in the suite column and the names of the "
+        "CSV files, e.g. bit_extract_weights,bit_extract_blocks (default: all)",
+        opts.suites
+    );
+
     parser.add_flag(
         "--genome-sweep", "",
         "Run only the genome sweep on the --input-fasta, such as a genome: the algorithms of "
@@ -193,6 +207,10 @@ int main(int argc, char **argv)
     } catch (std::exception const& e) {
         std::cerr << "Error: " << e.what() << "\n";
         std::cerr << "Use --help for usage.\n";
+        return 1;
+    }
+    if (opts.genome_sweep && !opts.suites.empty()) {
+        std::cerr << "Error: --suites does not apply to --genome-sweep.\n";
         return 1;
     }
 
@@ -341,6 +359,116 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    // ------------------------------------------------------------------------
+    //     Suites
+    // ------------------------------------------------------------------------
+
+    // All suites, in the order in which they run, by their name, which is that of their CSV file
+    // and of their suite column. The k-mer extraction runs either the given k, or all of them. The
+    // for_each scaling runs last, as its input takes the most memory.
+    std::vector<std::pair<std::string, std::function<void(std::ostream&)>>> const suites = {
+        { "bit_extract_weights", [](std::ostream& os) { bench_bit_extract_weights(os); } },
+        { "bit_extract_blocks", [](std::ostream& os) { bench_bit_extract_blocks(os); } },
+        { "char_encoder", [&](std::ostream& os) { bench_char_encoder(sequences, os); } },
+        { "sequence_pack_unchecked", [&](std::ostream& os) {
+            bench_sequence_pack_unchecked(sequences, os);
+        } },
+        { "sequence_pack_checked", [&](std::ostream& os) {
+            bench_sequence_pack_checked(sequences, os);
+        } },
+        { "kmer_extract_ascii_checked", [&](std::ostream& os) {
+            if (k == 0) {
+                bench_kmer_extract_ascii_checked(sequences, os);
+            } else {
+                bench_kmer_extract_ascii_checked(sequences, k, k, os);
+            }
+        } },
+        { "kmer_extract_ascii_unchecked", [&](std::ostream& os) {
+            if (k == 0) {
+                bench_kmer_extract_ascii_unchecked(sequences, os);
+            } else {
+                bench_kmer_extract_ascii_unchecked(sequences, k, k, os);
+            }
+        } },
+        { "kmer_extract_packed_unchecked", [&](std::ostream& os) {
+            if (k == 0) {
+                bench_kmer_extract_packed_unchecked(sequences, os);
+            } else {
+                bench_kmer_extract_packed_unchecked(sequences, k, k, os);
+            }
+        } },
+        { "kmer_extract_packed_checked", [&](std::ostream& os) {
+            if (k == 0) {
+                bench_kmer_extract_packed_checked(sequences, os);
+            } else {
+                bench_kmer_extract_packed_checked(sequences, k, k, os);
+            }
+        } },
+        { "spaced_kmer_extract_ascii_checked_single", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_ascii_checked_single(sequences, single_masks, os);
+        } },
+        { "spaced_kmer_extract_ascii_checked_multi", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_ascii_checked_multi(sequences, multi_masks, os);
+        } },
+        { "spaced_kmer_extract_ascii_unchecked_single", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_ascii_unchecked_single(sequences, single_masks, os);
+        } },
+        { "spaced_kmer_extract_ascii_unchecked_multi", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_ascii_unchecked_multi(sequences, multi_masks, os);
+        } },
+        { "spaced_kmer_extract_packed_unchecked_single", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_packed_unchecked_single(sequences, single_masks, os);
+        } },
+        { "spaced_kmer_extract_packed_unchecked_multi", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_packed_unchecked_multi(sequences, multi_masks, os);
+        } },
+        { "spaced_kmer_extract_packed_checked_single", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_packed_checked_single(sequences, single_masks, os);
+        } },
+        { "spaced_kmer_extract_packed_checked_multi", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_packed_checked_multi(sequences, multi_masks, os);
+        } },
+        { "spaced_kmer_extract_packed_unchecked_spans", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_packed_unchecked_spans(sequences, os);
+        } },
+        { "spaced_kmer_extract_packed_checked_spans", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_packed_checked_spans(sequences, os);
+        } },
+        { "spaced_kmer_extract_ascii_unchecked_spans", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_ascii_unchecked_spans(sequences, os);
+        } },
+        { "spaced_kmer_extract_ascii_checked_spans", [&](std::ostream& os) {
+            bench_spaced_kmer_extract_ascii_checked_spans(sequences, os);
+        } },
+        { "kmer_clark", [&](std::ostream& os) { bench_kmer_clark(sequences, os); } },
+        { "for_each_scaling", [&](std::ostream& os) {
+            bench_for_each_scaling(
+                std::stoull(opts.scaling_max_length), std::stod(opts.n_prob),
+                std::stoull(opts.seed), os
+            );
+        } },
+    };
+
+    // The names of --suites, each of which has to be one of the suites above.
+    std::set<std::string> selected;
+    for (std::size_t begin = 0; begin < opts.suites.size();) {
+        auto const end = std::min(opts.suites.find(',', begin), opts.suites.size());
+        selected.insert(opts.suites.substr(begin, end - begin));
+        begin = end + 1;
+    }
+    for (auto const& name : selected) {
+        auto const known = std::any_of(suites.begin(), suites.end(), [&](auto const& suite) {
+            return suite.first == name;
+        });
+        if (!known) {
+            std::cerr << "Error: unknown suite '" << name << "' in --suites. The suites are:\n";
+            for (auto const& suite : suites) {
+                std::cerr << "  " << suite.first << "\n";
+            }
+            return 1;
+        }
+    }
+
     // User output of system information
     {
         auto os_info = get_ofstream(out_dir, "sys_info.txt" );
@@ -357,165 +485,11 @@ int main(int argc, char **argv)
     }
 
     // Run the benchmarks
-
-    // Bit Extract Weights
-    {
-        auto os = get_ofstream(out_dir, "bit_extract_weights.csv" );
-        bench_bit_extract_weights( os );
-    }
-
-    // Bit Extract Blocks
-    {
-        auto os = get_ofstream(out_dir, "bit_extract_blocks.csv" );
-        bench_bit_extract_blocks( os );
-    }
-
-    // Per-character encoding
-    {
-        auto os = get_ofstream(out_dir, "char_encoder.csv" );
-        bench_char_encoder( sequences, os );
-    }
-
-    // Sequence packing (whole-sequence ASCII to 2-bit)
-    {
-        auto os = get_ofstream(out_dir, "sequence_pack_unchecked.csv" );
-        bench_sequence_pack_unchecked( sequences, os );
-    }
-
-    // Sequence packing with validity (as above, also recording which characters are valid)
-    {
-        auto os = get_ofstream(out_dir, "sequence_pack_checked.csv" );
-        bench_sequence_pack_checked( sequences, os );
-    }
-
-    // K-mer extraction: test either the given size of k, or the full range if no k provided.
-
-    // K-mers from ASCII, checked
-    {
-        auto os = get_ofstream(out_dir, "kmer_extract_ascii_checked.csv" );
-        if( k == 0 ) {
-            bench_kmer_extract_ascii_checked( sequences, os );
-        } else {
-            bench_kmer_extract_ascii_checked( sequences, k, k, os );
+    for (auto const& [name, run] : suites) {
+        if (selected.empty() || selected.count(name)) {
+            auto os = get_ofstream(out_dir, name + ".csv");
+            run(os);
         }
-    }
-
-    // K-mers from ASCII, unchecked
-    {
-        auto os = get_ofstream(out_dir, "kmer_extract_ascii_unchecked.csv" );
-        if( k == 0 ) {
-            bench_kmer_extract_ascii_unchecked( sequences, os );
-        } else {
-            bench_kmer_extract_ascii_unchecked( sequences, k, k, os );
-        }
-    }
-
-    // K-mers from a PackedSequence
-    {
-        auto os = get_ofstream(out_dir, "kmer_extract_packed_unchecked.csv" );
-        if( k == 0 ) {
-            bench_kmer_extract_packed_unchecked( sequences, os );
-        } else {
-            bench_kmer_extract_packed_unchecked( sequences, k, k, os );
-        }
-    }
-
-    // K-mers from a PackedSequenceWithValidity, emitting the valid k-mers only
-    {
-        auto os = get_ofstream(out_dir, "kmer_extract_packed_checked.csv" );
-        if( k == 0 ) {
-            bench_kmer_extract_packed_checked( sequences, os );
-        } else {
-            bench_kmer_extract_packed_checked( sequences, k, k, os );
-        }
-    }
-
-    // Spaced k-mers from ASCII, single mask
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_ascii_checked_single.csv" );
-        bench_spaced_kmer_extract_ascii_checked_single( sequences, single_masks, os );
-    }
-
-    // Spaced k-mers from ASCII, multi masks
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_ascii_checked_multi.csv" );
-        bench_spaced_kmer_extract_ascii_checked_multi( sequences, multi_masks, os );
-    }
-
-    // Spaced k-mers from ASCII, unchecked, single mask
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_ascii_unchecked_single.csv" );
-        bench_spaced_kmer_extract_ascii_unchecked_single( sequences, single_masks, os );
-    }
-
-    // Spaced k-mers from ASCII, unchecked, multi masks
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_ascii_unchecked_multi.csv" );
-        bench_spaced_kmer_extract_ascii_unchecked_multi( sequences, multi_masks, os );
-    }
-
-    // Spaced k-mers from a PackedSequence, single mask
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_packed_unchecked_single.csv" );
-        bench_spaced_kmer_extract_packed_unchecked_single( sequences, single_masks, os );
-    }
-
-    // Spaced k-mers from a PackedSequence, multi masks
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_packed_unchecked_multi.csv" );
-        bench_spaced_kmer_extract_packed_unchecked_multi( sequences, multi_masks, os );
-    }
-
-    // Spaced k-mers from a PackedSequenceWithValidity, single mask
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_packed_checked_single.csv" );
-        bench_spaced_kmer_extract_packed_checked_single( sequences, single_masks, os );
-    }
-
-    // Spaced k-mers from a PackedSequenceWithValidity, multi masks
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_packed_checked_multi.csv" );
-        bench_spaced_kmer_extract_packed_checked_multi( sequences, multi_masks, os );
-    }
-
-    // Spaced k-mers from a PackedSequence, one mask per span
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_packed_unchecked_spans.csv" );
-        bench_spaced_kmer_extract_packed_unchecked_spans( sequences, os );
-    }
-
-    // Spaced k-mers from a PackedSequenceWithValidity, one mask per span
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_packed_checked_spans.csv" );
-        bench_spaced_kmer_extract_packed_checked_spans( sequences, os );
-    }
-
-    // Spaced k-mers from ASCII without checks, chunked, one mask per span
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_ascii_unchecked_spans.csv" );
-        bench_spaced_kmer_extract_ascii_unchecked_spans( sequences, os );
-    }
-
-    // Spaced k-mers from ASCII with checks, chunked, one mask per span
-    {
-        auto os = get_ofstream(out_dir, "spaced_kmer_extract_ascii_checked_spans.csv" );
-        bench_spaced_kmer_extract_ascii_checked_spans( sequences, os );
-    }
-
-    // Clark
-    {
-        auto os = get_ofstream(out_dir, "kmer_clark.csv" );
-        bench_kmer_clark( sequences, os );
-    }
-
-    // for_each_kmer() and for_each_spaced_kmer() over the input length, last, as its input takes
-    // the most memory
-    {
-        auto os = get_ofstream(out_dir, "for_each_scaling.csv" );
-        bench_for_each_scaling(
-            std::stoull(opts.scaling_max_length), std::stod(opts.n_prob), std::stoull(opts.seed),
-            os
-        );
     }
 
     return 0;

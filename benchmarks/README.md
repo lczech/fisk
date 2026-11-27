@@ -16,7 +16,7 @@ This needs CMake (3.20 or later) and a C++20 compiler; on macOS, the Xcode comma
  - runs the genome sweep (see [Suites](#suites)) in each mode, and the [example](../example/README.md) with each compiler, on the human genome, which it downloads once into `example/data/`; this needs curl, and about 5 GB of disk space and 4 GB of memory;
  - writes the results to `results/<CPU>/<Compiler>_<version>/`, see [results/README.md](../results/README.md).
 
-Its main options are `--compilers` (e.g., `gcc,clang`) and `--modes` (e.g., `sum,write`) to run only some of them, `--skip-genome` to leave out the genome sweep and the example, and `--genome-file` to use an existing copy of the human genome instead of the download; everything after `--` is passed on to the program, e.g., `-- -k 31 --sample-ms 5`. `scripts/run_benchmarks.sh --help` lists all options. The plots are not in git; to make them from the results, see [plot/README.md](../plot/README.md).
+Its main options are `--compilers` (e.g., `gcc,clang`) and `--modes` (e.g., `sum,write`) to run only some of them, `--skip-genome` to leave out the genome sweep and the example, and `--genome-file` to use an existing copy of the human genome instead of the download; everything after `--` is passed on to the program, e.g., `-- -k 31 --sample-ms 5`, or `-- --suites <list>` to run only some suites (see below). As the script first moves the previous results of each mode to `results/_archive/`, a run of a few suites goes best with `--results-dir` and `--skip-genome`. `scripts/run_benchmarks.sh --help` lists all options. The plots are not in git; to make them from the results, see [plot/README.md](../plot/README.md).
 
 ### Running the program directly
 
@@ -26,7 +26,7 @@ Its main options are `--compilers` (e.g., `gcc,clang`) and `--modes` (e.g., `sum
 taskset -c 2 ./bin/fisk_benchmarks
 ```
 
-`./bin/fisk_benchmarks --help` lists its options, such as the input (`--input-fasta`, `--input-length`), the value of k (`-k`), the masks (`--masks-file`), and the timing (`--sample-ms`, `--repeats`). Without `--masks-file`, the program reads its masks from `masks/` in the repository, next to `bin/`. `--scaling-max-length 0` skips `for_each_scaling`, which takes the most memory, see [Suites](#suites).
+`./bin/fisk_benchmarks --help` lists its options, such as the input (`--input-fasta`, `--input-length`), the value of k (`-k`), the masks (`--masks-file`), and the timing (`--sample-ms`, `--repeats`). `--suites` runs only the given suites, by the names of their CSV files, such as `--suites bit_extract_weights,bit_extract_blocks`; an unknown name stops the program with the list of suites. Without `--masks-file`, the program reads its masks from `masks/` in the repository, next to `bin/`. `--scaling-max-length 0` skips `for_each_scaling`, which takes the most memory, see [Suites](#suites).
 
 ## Measurements
 
