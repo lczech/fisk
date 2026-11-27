@@ -55,7 +55,7 @@ SIMD_ARCHS = ["sse2", "avx2", "avx512", "neon"]
 # The techniques to compare, in plot order, across all pairs of suites; each pair has some of them.
 # From ASCII, the chunked loops, which both forms have: spaced k-mers with the scalar loops, then
 # the SIMD kernels (also on the scalar arch), in both forms; contiguous k-mers with the scalar loop,
-# then the SIMD loops, whose vectors have no suffix. Spaced k-mers from packed sequences: the scalar
+# then the SIMD loops, in both forms. Spaced k-mers from packed sequences: the scalar
 # loops, then the SIMD kernels, in both forms. Contiguous k-mers from packed sequences: the bytewise
 # scalar loop, then the SIMD dispatchers. Sequence packing: fisk's own encoders, without the
 # external references.
@@ -68,7 +68,7 @@ TECHNIQUES = (
     + ["chunked_scalar"]
     + [
         name for arch in ["scalar"] + SIMD_ARCHS
-        for name in [f"chunked_simd_{arch}", f"chunked_simd_{arch}_scalars"]
+        for name in [f"chunked_simd_{arch}_vectors", f"chunked_simd_{arch}_scalars"]
     ]
     + [
         "bytewise_scalar_pext", "bytewise_scalar_butterfly",
@@ -81,7 +81,7 @@ TECHNIQUES = (
     + ["bytewise_scalar"]
     + [
         name for arch in SIMD_ARCHS
-        for name in [f"bytewise_simd_{arch}", f"bytewise_simd_{arch}_scalars"]
+        for name in [f"bytewise_simd_{arch}_vectors", f"bytewise_simd_{arch}_scalars"]
     ]
     + ["direct_scalar"]
     + [name for arch in SIMD_ARCHS for name in [f"direct_{arch}", f"direct_double_{arch}"]]

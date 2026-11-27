@@ -78,17 +78,17 @@ std::uint64_t run_var_unchecked_rolling_scalar_lsb(
 );
 
 #if defined(FISK_HAS_SSE2)
-std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_sse2_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_sse2_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_full_width_sse2_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_full_width_sse2_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_sse2_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_sse2_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
@@ -98,17 +98,17 @@ std::uint64_t run_var_unchecked_bytewise_simd_sse2_scalars_msb(
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_sse2_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_sse2_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_full_width_sse2_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_full_width_sse2_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_sse2_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_sse2_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
@@ -121,17 +121,17 @@ std::uint64_t run_var_unchecked_bytewise_simd_sse2_scalars_lsb(
 #endif
 
 #if defined(FISK_HAS_AVX2)
-std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_avx2_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_avx2_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_full_width_avx2_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_full_width_avx2_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_avx2_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_avx2_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
@@ -141,17 +141,17 @@ std::uint64_t run_var_unchecked_bytewise_simd_avx2_scalars_msb(
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_avx2_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_avx2_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_full_width_avx2_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_full_width_avx2_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_avx2_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_avx2_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
@@ -164,17 +164,17 @@ std::uint64_t run_var_unchecked_bytewise_simd_avx2_scalars_lsb(
 #endif
 
 #if defined(FISK_HAS_AVX512)
-std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_avx512_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_avx512_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_full_width_avx512_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_full_width_avx512_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_avx512_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_avx512_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
@@ -184,17 +184,17 @@ std::uint64_t run_var_unchecked_bytewise_simd_avx512_scalars_msb(
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_avx512_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_avx512_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_full_width_avx512_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_full_width_avx512_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_avx512_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_avx512_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
@@ -207,17 +207,17 @@ std::uint64_t run_var_unchecked_bytewise_simd_avx512_scalars_lsb(
 #endif
 
 #if defined(FISK_HAS_NEON)
-std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_neon_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_neon_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_full_width_neon_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_full_width_neon_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_neon_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_neon_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
@@ -227,17 +227,17 @@ std::uint64_t run_var_unchecked_bytewise_simd_neon_scalars_msb(
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_neon_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_neon_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_full_width_neon_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_full_width_neon_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_neon_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_neon_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
@@ -249,17 +249,17 @@ std::uint64_t run_var_unchecked_bytewise_simd_neon_scalars_lsb(
 );
 #endif
 
-std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_scalar_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_scalar_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_full_width_scalar_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_full_width_scalar_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_scalar_msb(
+std::uint64_t run_var_unchecked_bytewise_simd_scalar_vectors_msb(
     PackedMsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
@@ -269,17 +269,17 @@ std::uint64_t run_var_unchecked_bytewise_simd_scalar_scalars_msb(
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_scalar_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_narrow_width_scalar_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_full_width_scalar_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_full_width_scalar_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_unchecked_bytewise_simd_scalar_lsb(
+std::uint64_t run_var_unchecked_bytewise_simd_scalar_vectors_lsb(
     PackedLsb const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer

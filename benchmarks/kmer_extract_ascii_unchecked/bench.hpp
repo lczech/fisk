@@ -24,8 +24,8 @@ using PackedActgLsb = fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::
  * Encodings and both Layouts, and pack with the word encoder of chunked.hpp. The Encoding
  * only affects the packing step, not the extraction from the packed sequence. For ACGT, also
  * for_each_kmer_ascii_unchecked_chunked_simd() with the SIMD archs of the build: the `_scalars`
- * variants take the k-mers out of the vectors with for_each_valid_lane(), the others sum their
- * valid lanes with consume_valid_lanes() (sink.hpp), so that both sums match.
+ * variants take the k-mers out of the vectors with for_each_valid_lane(), the `_vectors` variants
+ * sum their valid lanes with consume_valid_lanes() (sink.hpp), so that both sums match.
  */
 void bench_kmer_extract_ascii_unchecked(
     std::vector<InputSequence> const& sequences,
@@ -160,14 +160,14 @@ std::uint64_t run_var_chunked_simd_sse2_scalars_acgt_msb(
     SinkBuffer& sink_buffer
 );
 #endif // FISK_HAS_SSE2
-std::uint64_t run_var_chunked_simd_scalar_acgt_msb(
+std::uint64_t run_var_chunked_simd_scalar_vectors_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtMsb& scratch,
     SinkBuffer& sink_buffer
 );
 #if defined(FISK_HAS_SSE2)
-std::uint64_t run_var_chunked_simd_sse2_acgt_msb(
+std::uint64_t run_var_chunked_simd_sse2_vectors_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtMsb& scratch,
@@ -175,7 +175,7 @@ std::uint64_t run_var_chunked_simd_sse2_acgt_msb(
 );
 #endif // FISK_HAS_SSE2
 #if defined(FISK_HAS_AVX2)
-std::uint64_t run_var_chunked_simd_avx2_acgt_msb(
+std::uint64_t run_var_chunked_simd_avx2_vectors_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtMsb& scratch,
@@ -183,7 +183,7 @@ std::uint64_t run_var_chunked_simd_avx2_acgt_msb(
 );
 #endif // FISK_HAS_AVX2
 #if defined(FISK_HAS_AVX512)
-std::uint64_t run_var_chunked_simd_avx512_acgt_msb(
+std::uint64_t run_var_chunked_simd_avx512_vectors_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtMsb& scratch,
@@ -191,7 +191,7 @@ std::uint64_t run_var_chunked_simd_avx512_acgt_msb(
 );
 #endif // FISK_HAS_AVX512
 #if defined(FISK_HAS_NEON)
-std::uint64_t run_var_chunked_simd_neon_acgt_msb(
+std::uint64_t run_var_chunked_simd_neon_vectors_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtMsb& scratch,
@@ -206,14 +206,14 @@ std::uint64_t run_var_chunked_simd_sse2_scalars_acgt_lsb(
     SinkBuffer& sink_buffer
 );
 #endif // FISK_HAS_SSE2
-std::uint64_t run_var_chunked_simd_scalar_acgt_lsb(
+std::uint64_t run_var_chunked_simd_scalar_vectors_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtLsb& scratch,
     SinkBuffer& sink_buffer
 );
 #if defined(FISK_HAS_SSE2)
-std::uint64_t run_var_chunked_simd_sse2_acgt_lsb(
+std::uint64_t run_var_chunked_simd_sse2_vectors_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtLsb& scratch,
@@ -221,7 +221,7 @@ std::uint64_t run_var_chunked_simd_sse2_acgt_lsb(
 );
 #endif // FISK_HAS_SSE2
 #if defined(FISK_HAS_AVX2)
-std::uint64_t run_var_chunked_simd_avx2_acgt_lsb(
+std::uint64_t run_var_chunked_simd_avx2_vectors_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtLsb& scratch,
@@ -229,7 +229,7 @@ std::uint64_t run_var_chunked_simd_avx2_acgt_lsb(
 );
 #endif // FISK_HAS_AVX2
 #if defined(FISK_HAS_AVX512)
-std::uint64_t run_var_chunked_simd_avx512_acgt_lsb(
+std::uint64_t run_var_chunked_simd_avx512_vectors_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtLsb& scratch,
@@ -237,7 +237,7 @@ std::uint64_t run_var_chunked_simd_avx512_acgt_lsb(
 );
 #endif // FISK_HAS_AVX512
 #if defined(FISK_HAS_NEON)
-std::uint64_t run_var_chunked_simd_neon_acgt_lsb(
+std::uint64_t run_var_chunked_simd_neon_vectors_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     PackedAcgtLsb& scratch,

@@ -101,7 +101,7 @@ void bench_genome_sweep(
         auto results = suite.run(
             sequences,
             bench(
-                "for_each_kmer",
+                "for_each_kmer_scalars",
                 [&](InputSequence const& seq) { return run_var_kmer_checked(seq, sink_buffer); }
             ),
             bench(
@@ -118,9 +118,11 @@ void bench_genome_sweep(
             ),
             #if defined(FISK_HAS_SSE2)
             bench(
-                "chunked_simd_sse2",
+                "chunked_simd_sse2_vectors",
                 [&](InputSequence const& seq) {
-                    return run_var_chunked_simd_sse2_acgt_lsb(seq, k, scratch_sse2, sink_buffer);
+                    return run_var_chunked_simd_sse2_vectors_acgt_lsb(
+                        seq, k, scratch_sse2, sink_buffer
+                    );
                 }
             ),
             bench(
@@ -132,17 +134,19 @@ void bench_genome_sweep(
                 }
             ),
             bench(
-                "rolling_simd_sse2",
+                "rolling_simd_sse2_scalars",
                 [&](InputSequence const& seq) {
-                    return run_var_rolling_simd_sse2_acgt_lsb(seq, k, sink_buffer);
+                    return run_var_rolling_simd_sse2_scalars_acgt_lsb(seq, k, sink_buffer);
                 }
             ),
             #endif
             #if defined(FISK_HAS_AVX2)
             bench(
-                "chunked_simd_avx2",
+                "chunked_simd_avx2_vectors",
                 [&](InputSequence const& seq) {
-                    return run_var_chunked_simd_avx2_acgt_lsb(seq, k, scratch_avx2, sink_buffer);
+                    return run_var_chunked_simd_avx2_vectors_acgt_lsb(
+                        seq, k, scratch_avx2, sink_buffer
+                    );
                 }
             ),
             bench(
@@ -154,17 +158,17 @@ void bench_genome_sweep(
                 }
             ),
             bench(
-                "rolling_simd_avx2",
+                "rolling_simd_avx2_scalars",
                 [&](InputSequence const& seq) {
-                    return run_var_rolling_simd_avx2_acgt_lsb(seq, k, sink_buffer);
+                    return run_var_rolling_simd_avx2_scalars_acgt_lsb(seq, k, sink_buffer);
                 }
             ),
             #endif
             #if defined(FISK_HAS_AVX512)
             bench(
-                "chunked_simd_avx512",
+                "chunked_simd_avx512_vectors",
                 [&](InputSequence const& seq) {
-                    return run_var_chunked_simd_avx512_acgt_lsb(
+                    return run_var_chunked_simd_avx512_vectors_acgt_lsb(
                         seq, k, scratch_avx512, sink_buffer
                     );
                 }
@@ -178,17 +182,19 @@ void bench_genome_sweep(
                 }
             ),
             bench(
-                "rolling_simd_avx512",
+                "rolling_simd_avx512_scalars",
                 [&](InputSequence const& seq) {
-                    return run_var_rolling_simd_avx512_acgt_lsb(seq, k, sink_buffer);
+                    return run_var_rolling_simd_avx512_scalars_acgt_lsb(seq, k, sink_buffer);
                 }
             ),
             #endif
             #if defined(FISK_HAS_NEON)
             bench(
-                "chunked_simd_neon",
+                "chunked_simd_neon_vectors",
                 [&](InputSequence const& seq) {
-                    return run_var_chunked_simd_neon_acgt_lsb(seq, k, scratch_neon, sink_buffer);
+                    return run_var_chunked_simd_neon_vectors_acgt_lsb(
+                        seq, k, scratch_neon, sink_buffer
+                    );
                 }
             ),
             bench(
@@ -200,9 +206,9 @@ void bench_genome_sweep(
                 }
             ),
             bench(
-                "rolling_simd_neon",
+                "rolling_simd_neon_scalars",
                 [&](InputSequence const& seq) {
-                    return run_var_rolling_simd_neon_acgt_lsb(seq, k, sink_buffer);
+                    return run_var_rolling_simd_neon_scalars_acgt_lsb(seq, k, sink_buffer);
                 }
             ),
             #endif
@@ -238,7 +244,7 @@ void bench_genome_sweep(
         auto results = suite.run(
             packed,
             bench(
-                "for_each_kmer",
+                "for_each_kmer_scalars",
                 [&](GenomeSweepPacked const& seq) { return run_var_kmer_packed(seq, sink_buffer); }
             ),
             bench(
@@ -255,9 +261,9 @@ void bench_genome_sweep(
             ),
             #if defined(FISK_HAS_SSE2)
             bench(
-                "bytewise_simd_sse2",
+                "bytewise_simd_sse2_vectors",
                 [&](GenomeSweepPacked const& seq) {
-                    return run_var_checked_bytewise_simd_sse2_lsb(seq, k, sink_buffer);
+                    return run_var_checked_bytewise_simd_sse2_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -269,9 +275,9 @@ void bench_genome_sweep(
             #endif
             #if defined(FISK_HAS_AVX2)
             bench(
-                "bytewise_simd_avx2",
+                "bytewise_simd_avx2_vectors",
                 [&](GenomeSweepPacked const& seq) {
-                    return run_var_checked_bytewise_simd_avx2_lsb(seq, k, sink_buffer);
+                    return run_var_checked_bytewise_simd_avx2_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -283,9 +289,9 @@ void bench_genome_sweep(
             #endif
             #if defined(FISK_HAS_AVX512)
             bench(
-                "bytewise_simd_avx512",
+                "bytewise_simd_avx512_vectors",
                 [&](GenomeSweepPacked const& seq) {
-                    return run_var_checked_bytewise_simd_avx512_lsb(seq, k, sink_buffer);
+                    return run_var_checked_bytewise_simd_avx512_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -297,9 +303,9 @@ void bench_genome_sweep(
             #endif
             #if defined(FISK_HAS_NEON)
             bench(
-                "bytewise_simd_neon",
+                "bytewise_simd_neon_vectors",
                 [&](GenomeSweepPacked const& seq) {
-                    return run_var_checked_bytewise_simd_neon_lsb(seq, k, sink_buffer);
+                    return run_var_checked_bytewise_simd_neon_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -385,7 +391,7 @@ void bench_genome_sweep(
         auto results = suite.run(
             sequences,
             bench(
-                "for_each_spaced_kmer",
+                "for_each_spaced_kmer_scalars",
                 [&](InputSequence const& seq) {
                     return run_var_spaced_kmer_checked(seq, mask_forms, sink_buffer);
                 }
@@ -597,7 +603,7 @@ void bench_genome_sweep(
         auto results = suite.run(
             packed,
             bench(
-                "for_each_spaced_kmer",
+                "for_each_spaced_kmer_scalars",
                 [&](GenomeSweepPacked const& seq) {
                     return run_var_spaced_kmer_packed(seq, mask_forms, sink_buffer);
                 }

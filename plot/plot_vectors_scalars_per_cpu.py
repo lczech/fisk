@@ -9,10 +9,8 @@ rows that come in both forms, at the FIXED_POINT of plot_common.py (k = 31, ACGT
 fields the suite has) and with the multi-mask sets up to span 32 (the sets above take more pieces
 per k-mer), averages over the masks or mask sets left, each variant over the same cases (the others
 are left out with a warning), and draws a grid of grouped bar charts: x-axis = technique, two bars per technique = its two forms. The single
-k-mers are the rows with the "_scalars" suffix; the vectors are those with the "_vectors" suffix,
-or, where a suite names them without a suffix (such as "bytewise_simd_avx2" in
-kmer_extract_packed_checked), the same name without "_scalars". Techniques with only one of the two
-forms are dropped.
+k-mers are the rows with the "_scalars" suffix; the vectors are those with the "_vectors" suffix.
+Techniques with only one of the two forms are dropped.
 
 The panel label is the CPU and compiler of each CSV, e.g.
 "results/AMD_EPYC_9684X/Clang_17/sum/spaced_kmer_extract_ascii_checked_multi.csv" ->
@@ -67,14 +65,12 @@ def _technique_forms(benchmarks):
     for name in names:
         if name.endswith("_scalars"):
             technique = name.removesuffix("_scalars")
-            if f"{technique}_vectors" in names or technique in names:
+            if f"{technique}_vectors" in names:
                 result[name] = (technique, "scalars")
         elif name.endswith("_vectors"):
             technique = name.removesuffix("_vectors")
             if f"{technique}_scalars" in names:
                 result[name] = (technique, "vectors")
-        elif f"{name}_scalars" in names:
-            result[name] = (name, "vectors")
     return result
 
 

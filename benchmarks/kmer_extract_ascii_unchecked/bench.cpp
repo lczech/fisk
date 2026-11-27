@@ -53,18 +53,18 @@ void bench_kmer_extract_ascii_unchecked(
     #if defined(FISK_HAS_SSE2)
     PackedAcgtMsb scratch_simd_sse2_scalars_acgt_msb;
     #endif // FISK_HAS_SSE2
-    PackedAcgtMsb scratch_simd_scalar_acgt_msb;
+    PackedAcgtMsb scratch_simd_scalar_vectors_acgt_msb;
     #if defined(FISK_HAS_SSE2)
-    PackedAcgtMsb scratch_simd_sse2_acgt_msb;
+    PackedAcgtMsb scratch_simd_sse2_vectors_acgt_msb;
     #endif // FISK_HAS_SSE2
     #if defined(FISK_HAS_AVX2)
-    PackedAcgtMsb scratch_simd_avx2_acgt_msb;
+    PackedAcgtMsb scratch_simd_avx2_vectors_acgt_msb;
     #endif // FISK_HAS_AVX2
     #if defined(FISK_HAS_AVX512)
-    PackedAcgtMsb scratch_simd_avx512_acgt_msb;
+    PackedAcgtMsb scratch_simd_avx512_vectors_acgt_msb;
     #endif // FISK_HAS_AVX512
     #if defined(FISK_HAS_NEON)
-    PackedAcgtMsb scratch_simd_neon_acgt_msb;
+    PackedAcgtMsb scratch_simd_neon_vectors_acgt_msb;
     #endif // FISK_HAS_NEON
     PackedAcgtLsb scratch_simd_scalar_scalars_acgt_lsb;
     #if defined(FISK_HAS_AVX2)
@@ -79,18 +79,18 @@ void bench_kmer_extract_ascii_unchecked(
     #if defined(FISK_HAS_SSE2)
     PackedAcgtLsb scratch_simd_sse2_scalars_acgt_lsb;
     #endif // FISK_HAS_SSE2
-    PackedAcgtLsb scratch_simd_scalar_acgt_lsb;
+    PackedAcgtLsb scratch_simd_scalar_vectors_acgt_lsb;
     #if defined(FISK_HAS_SSE2)
-    PackedAcgtLsb scratch_simd_sse2_acgt_lsb;
+    PackedAcgtLsb scratch_simd_sse2_vectors_acgt_lsb;
     #endif // FISK_HAS_SSE2
     #if defined(FISK_HAS_AVX2)
-    PackedAcgtLsb scratch_simd_avx2_acgt_lsb;
+    PackedAcgtLsb scratch_simd_avx2_vectors_acgt_lsb;
     #endif // FISK_HAS_AVX2
     #if defined(FISK_HAS_AVX512)
-    PackedAcgtLsb scratch_simd_avx512_acgt_lsb;
+    PackedAcgtLsb scratch_simd_avx512_vectors_acgt_lsb;
     #endif // FISK_HAS_AVX512
     #if defined(FISK_HAS_NEON)
-    PackedAcgtLsb scratch_simd_neon_acgt_lsb;
+    PackedAcgtLsb scratch_simd_neon_vectors_acgt_lsb;
     #endif // FISK_HAS_NEON
     PackedAcgtLsb pack_scratch_acgt_lsb;
     PackedActgMsb pack_scratch_actg_msb;
@@ -181,49 +181,49 @@ void bench_kmer_extract_ascii_unchecked(
             ),
             #endif // FISK_HAS_NEON
             bench(
-                "chunked_simd_scalar",
-                [k, &scratch_simd_scalar_acgt_msb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_simd_scalar_acgt_msb(
-                        seq, k, scratch_simd_scalar_acgt_msb, sink_buffer
+                "chunked_simd_scalar_vectors",
+                [k, &scratch_simd_scalar_vectors_acgt_msb, &sink_buffer](InputSequence const& seq){
+                    return run_var_chunked_simd_scalar_vectors_acgt_msb(
+                        seq, k, scratch_simd_scalar_vectors_acgt_msb, sink_buffer
                     );
                 }
             ),
             #if defined(FISK_HAS_SSE2)
             bench(
-                "chunked_simd_sse2",
-                [k, &scratch_simd_sse2_acgt_msb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_simd_sse2_acgt_msb(
-                        seq, k, scratch_simd_sse2_acgt_msb, sink_buffer
+                "chunked_simd_sse2_vectors",
+                [k, &scratch_simd_sse2_vectors_acgt_msb, &sink_buffer](InputSequence const& seq){
+                    return run_var_chunked_simd_sse2_vectors_acgt_msb(
+                        seq, k, scratch_simd_sse2_vectors_acgt_msb, sink_buffer
                     );
                 }
             ),
             #endif // FISK_HAS_SSE2
             #if defined(FISK_HAS_AVX2)
             bench(
-                "chunked_simd_avx2",
-                [k, &scratch_simd_avx2_acgt_msb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_simd_avx2_acgt_msb(
-                        seq, k, scratch_simd_avx2_acgt_msb, sink_buffer
+                "chunked_simd_avx2_vectors",
+                [k, &scratch_simd_avx2_vectors_acgt_msb, &sink_buffer](InputSequence const& seq){
+                    return run_var_chunked_simd_avx2_vectors_acgt_msb(
+                        seq, k, scratch_simd_avx2_vectors_acgt_msb, sink_buffer
                     );
                 }
             ),
             #endif // FISK_HAS_AVX2
             #if defined(FISK_HAS_AVX512)
             bench(
-                "chunked_simd_avx512",
-                [k, &scratch_simd_avx512_acgt_msb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_simd_avx512_acgt_msb(
-                        seq, k, scratch_simd_avx512_acgt_msb, sink_buffer
+                "chunked_simd_avx512_vectors",
+                [k, &scratch_simd_avx512_vectors_acgt_msb, &sink_buffer](InputSequence const& seq){
+                    return run_var_chunked_simd_avx512_vectors_acgt_msb(
+                        seq, k, scratch_simd_avx512_vectors_acgt_msb, sink_buffer
                     );
                 }
             ),
             #endif // FISK_HAS_AVX512
             #if defined(FISK_HAS_NEON)
             bench(
-                "chunked_simd_neon",
-                [k, &scratch_simd_neon_acgt_msb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_simd_neon_acgt_msb(
-                        seq, k, scratch_simd_neon_acgt_msb, sink_buffer
+                "chunked_simd_neon_vectors",
+                [k, &scratch_simd_neon_vectors_acgt_msb, &sink_buffer](InputSequence const& seq){
+                    return run_var_chunked_simd_neon_vectors_acgt_msb(
+                        seq, k, scratch_simd_neon_vectors_acgt_msb, sink_buffer
                     );
                 }
             ),
@@ -306,49 +306,49 @@ void bench_kmer_extract_ascii_unchecked(
             ),
             #endif // FISK_HAS_NEON
             bench(
-                "chunked_simd_scalar",
-                [k, &scratch_simd_scalar_acgt_lsb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_simd_scalar_acgt_lsb(
-                        seq, k, scratch_simd_scalar_acgt_lsb, sink_buffer
+                "chunked_simd_scalar_vectors",
+                [k, &scratch_simd_scalar_vectors_acgt_lsb, &sink_buffer](InputSequence const& seq){
+                    return run_var_chunked_simd_scalar_vectors_acgt_lsb(
+                        seq, k, scratch_simd_scalar_vectors_acgt_lsb, sink_buffer
                     );
                 }
             ),
             #if defined(FISK_HAS_SSE2)
             bench(
-                "chunked_simd_sse2",
-                [k, &scratch_simd_sse2_acgt_lsb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_simd_sse2_acgt_lsb(
-                        seq, k, scratch_simd_sse2_acgt_lsb, sink_buffer
+                "chunked_simd_sse2_vectors",
+                [k, &scratch_simd_sse2_vectors_acgt_lsb, &sink_buffer](InputSequence const& seq){
+                    return run_var_chunked_simd_sse2_vectors_acgt_lsb(
+                        seq, k, scratch_simd_sse2_vectors_acgt_lsb, sink_buffer
                     );
                 }
             ),
             #endif // FISK_HAS_SSE2
             #if defined(FISK_HAS_AVX2)
             bench(
-                "chunked_simd_avx2",
-                [k, &scratch_simd_avx2_acgt_lsb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_simd_avx2_acgt_lsb(
-                        seq, k, scratch_simd_avx2_acgt_lsb, sink_buffer
+                "chunked_simd_avx2_vectors",
+                [k, &scratch_simd_avx2_vectors_acgt_lsb, &sink_buffer](InputSequence const& seq){
+                    return run_var_chunked_simd_avx2_vectors_acgt_lsb(
+                        seq, k, scratch_simd_avx2_vectors_acgt_lsb, sink_buffer
                     );
                 }
             ),
             #endif // FISK_HAS_AVX2
             #if defined(FISK_HAS_AVX512)
             bench(
-                "chunked_simd_avx512",
-                [k, &scratch_simd_avx512_acgt_lsb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_simd_avx512_acgt_lsb(
-                        seq, k, scratch_simd_avx512_acgt_lsb, sink_buffer
+                "chunked_simd_avx512_vectors",
+                [k, &scratch_simd_avx512_vectors_acgt_lsb, &sink_buffer](InputSequence const& seq){
+                    return run_var_chunked_simd_avx512_vectors_acgt_lsb(
+                        seq, k, scratch_simd_avx512_vectors_acgt_lsb, sink_buffer
                     );
                 }
             ),
             #endif // FISK_HAS_AVX512
             #if defined(FISK_HAS_NEON)
             bench(
-                "chunked_simd_neon",
-                [k, &scratch_simd_neon_acgt_lsb, &sink_buffer](InputSequence const& seq){
-                    return run_var_chunked_simd_neon_acgt_lsb(
-                        seq, k, scratch_simd_neon_acgt_lsb, sink_buffer
+                "chunked_simd_neon_vectors",
+                [k, &scratch_simd_neon_vectors_acgt_lsb, &sink_buffer](InputSequence const& seq){
+                    return run_var_chunked_simd_neon_vectors_acgt_lsb(
+                        seq, k, scratch_simd_neon_vectors_acgt_lsb, sink_buffer
                     );
                 }
             ),

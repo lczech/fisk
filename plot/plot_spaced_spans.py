@@ -66,7 +66,7 @@ def line_style(name):
     """
     for arch in SIMD_ARCHS:
         if name.endswith(f"_simd_butterfly_{arch}_vectors"):
-            return BENCHMARK_COLORS[f"chunked_simd_{arch}"], "solid"
+            return BENCHMARK_COLORS[f"chunked_simd_{arch}_vectors"], "solid"
     if name.endswith("_simd_pext_vectors"):
         return BENCHMARK_COLORS.get(name, "black"), "dashed"
     return BENCHMARK_COLORS.get(name, "black"), "solid"

@@ -78,8 +78,8 @@ def load_means(directory, name):
     if not os.path.isfile(path):
         return None
     df = at_fixed_point(normalize_spaced_layout(pd.read_csv(path)))
-    # The SIMD variants that call back with whole vectors: `_vectors` in the spaced suites, and
-    # without a suffix in the others, whose single k-mers are `_scalars`.
+    # The SIMD variants that call back with whole vectors (`_vectors`) are left out, those with
+    # single k-mers (`_scalars`) stay.
     simd = df["benchmark"].str.contains("_simd")
     df = df[~simd | df["benchmark"].str.endswith("_scalars")]
     df = df[~df["benchmark"].str.startswith(EXTERNAL_PREFIXES)]

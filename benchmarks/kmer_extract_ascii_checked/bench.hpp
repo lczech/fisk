@@ -20,11 +20,12 @@ using CheckedAcgtLsb = fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, f
  * The main differences between functions are how the characters are encoded into two bit encoding
  * (ifs, switch, ascii mangling, lookup table), and full re-extraction of each k-mer (slow) vs
  * rolling between positions. All of them check the characters, and skip the k-mers with an invalid
- * one. The rolling_simd loops encode and check a block of characters at a time with their arch. For
- * ACGT, the chunked loops pack the sequence in chunks with their validity, with the word encoder of
- * chunked.hpp, and extract the valid k-mers from those. The `_scalars` SIMD variants take the
- * valid k-mers out of the vectors with for_each_valid_lane(); the other SIMD variants consume only
- * the valid lanes of the vectors, see consume_valid_lanes() (sink.hpp), so that all sums match.
+ * one. The rolling_simd loops encode and check a block of characters at a time with their arch, and
+ * hand out one k-mer at a time (`_scalars`). For ACGT, the chunked loops pack the sequence in chunks
+ * with their validity, with the word encoder of chunked.hpp, and extract the valid k-mers from
+ * those. Their `_scalars` SIMD variants take the valid k-mers out of the vectors with
+ * for_each_valid_lane(); the `_vectors` variants consume only the valid lanes of the vectors, see
+ * consume_valid_lanes() (sink.hpp), so that all sums match.
  */
 void bench_kmer_extract_ascii_checked(
     std::vector<InputSequence> const& sequences,
@@ -124,14 +125,14 @@ std::uint64_t run_var_chunked_simd_sse2_scalars_acgt_msb(
     SinkBuffer& sink_buffer
 );
 #endif // FISK_HAS_SSE2
-std::uint64_t run_var_chunked_simd_scalar_acgt_msb(
+std::uint64_t run_var_chunked_simd_scalar_vectors_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     CheckedAcgtMsb& scratch,
     SinkBuffer& sink_buffer
 );
 #if defined(FISK_HAS_SSE2)
-std::uint64_t run_var_chunked_simd_sse2_acgt_msb(
+std::uint64_t run_var_chunked_simd_sse2_vectors_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     CheckedAcgtMsb& scratch,
@@ -139,7 +140,7 @@ std::uint64_t run_var_chunked_simd_sse2_acgt_msb(
 );
 #endif // FISK_HAS_SSE2
 #if defined(FISK_HAS_AVX2)
-std::uint64_t run_var_chunked_simd_avx2_acgt_msb(
+std::uint64_t run_var_chunked_simd_avx2_vectors_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     CheckedAcgtMsb& scratch,
@@ -147,7 +148,7 @@ std::uint64_t run_var_chunked_simd_avx2_acgt_msb(
 );
 #endif // FISK_HAS_AVX2
 #if defined(FISK_HAS_AVX512)
-std::uint64_t run_var_chunked_simd_avx512_acgt_msb(
+std::uint64_t run_var_chunked_simd_avx512_vectors_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     CheckedAcgtMsb& scratch,
@@ -155,7 +156,7 @@ std::uint64_t run_var_chunked_simd_avx512_acgt_msb(
 );
 #endif // FISK_HAS_AVX512
 #if defined(FISK_HAS_NEON)
-std::uint64_t run_var_chunked_simd_neon_acgt_msb(
+std::uint64_t run_var_chunked_simd_neon_vectors_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     CheckedAcgtMsb& scratch,
@@ -170,14 +171,14 @@ std::uint64_t run_var_chunked_simd_sse2_scalars_acgt_lsb(
     SinkBuffer& sink_buffer
 );
 #endif // FISK_HAS_SSE2
-std::uint64_t run_var_chunked_simd_scalar_acgt_lsb(
+std::uint64_t run_var_chunked_simd_scalar_vectors_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     CheckedAcgtLsb& scratch,
     SinkBuffer& sink_buffer
 );
 #if defined(FISK_HAS_SSE2)
-std::uint64_t run_var_chunked_simd_sse2_acgt_lsb(
+std::uint64_t run_var_chunked_simd_sse2_vectors_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     CheckedAcgtLsb& scratch,
@@ -185,7 +186,7 @@ std::uint64_t run_var_chunked_simd_sse2_acgt_lsb(
 );
 #endif // FISK_HAS_SSE2
 #if defined(FISK_HAS_AVX2)
-std::uint64_t run_var_chunked_simd_avx2_acgt_lsb(
+std::uint64_t run_var_chunked_simd_avx2_vectors_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     CheckedAcgtLsb& scratch,
@@ -193,7 +194,7 @@ std::uint64_t run_var_chunked_simd_avx2_acgt_lsb(
 );
 #endif // FISK_HAS_AVX2
 #if defined(FISK_HAS_AVX512)
-std::uint64_t run_var_chunked_simd_avx512_acgt_lsb(
+std::uint64_t run_var_chunked_simd_avx512_vectors_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     CheckedAcgtLsb& scratch,
@@ -201,7 +202,7 @@ std::uint64_t run_var_chunked_simd_avx512_acgt_lsb(
 );
 #endif // FISK_HAS_AVX512
 #if defined(FISK_HAS_NEON)
-std::uint64_t run_var_chunked_simd_neon_acgt_lsb(
+std::uint64_t run_var_chunked_simd_neon_vectors_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     CheckedAcgtLsb& scratch,
@@ -248,34 +249,34 @@ std::uint64_t run_var_rolling_scalar_ascii_acgt_msb(
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_rolling_simd_scalar_acgt_msb(
+std::uint64_t run_var_rolling_simd_scalar_scalars_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #if defined(FISK_HAS_SSE2)
-std::uint64_t run_var_rolling_simd_sse2_acgt_msb(
+std::uint64_t run_var_rolling_simd_sse2_scalars_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #endif
 #if defined(FISK_HAS_AVX2)
-std::uint64_t run_var_rolling_simd_avx2_acgt_msb(
+std::uint64_t run_var_rolling_simd_avx2_scalars_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #endif
 #if defined(FISK_HAS_AVX512)
-std::uint64_t run_var_rolling_simd_avx512_acgt_msb(
+std::uint64_t run_var_rolling_simd_avx512_scalars_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #endif
 #if defined(FISK_HAS_NEON)
-std::uint64_t run_var_rolling_simd_neon_acgt_msb(
+std::uint64_t run_var_rolling_simd_neon_scalars_acgt_msb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
@@ -293,34 +294,34 @@ std::uint64_t run_var_rolling_scalar_ascii_acgt_lsb(
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_rolling_simd_scalar_acgt_lsb(
+std::uint64_t run_var_rolling_simd_scalar_scalars_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #if defined(FISK_HAS_SSE2)
-std::uint64_t run_var_rolling_simd_sse2_acgt_lsb(
+std::uint64_t run_var_rolling_simd_sse2_scalars_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #endif
 #if defined(FISK_HAS_AVX2)
-std::uint64_t run_var_rolling_simd_avx2_acgt_lsb(
+std::uint64_t run_var_rolling_simd_avx2_scalars_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #endif
 #if defined(FISK_HAS_AVX512)
-std::uint64_t run_var_rolling_simd_avx512_acgt_lsb(
+std::uint64_t run_var_rolling_simd_avx512_scalars_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #endif
 #if defined(FISK_HAS_NEON)
-std::uint64_t run_var_rolling_simd_neon_acgt_lsb(
+std::uint64_t run_var_rolling_simd_neon_scalars_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
@@ -333,34 +334,34 @@ std::uint64_t run_var_rolling_scalar_ascii_actg_msb(
     std::size_t k,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_rolling_simd_scalar_actg_msb(
+std::uint64_t run_var_rolling_simd_scalar_scalars_actg_msb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #if defined(FISK_HAS_SSE2)
-std::uint64_t run_var_rolling_simd_sse2_actg_msb(
+std::uint64_t run_var_rolling_simd_sse2_scalars_actg_msb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #endif
 #if defined(FISK_HAS_AVX2)
-std::uint64_t run_var_rolling_simd_avx2_actg_msb(
+std::uint64_t run_var_rolling_simd_avx2_scalars_actg_msb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #endif
 #if defined(FISK_HAS_AVX512)
-std::uint64_t run_var_rolling_simd_avx512_actg_msb(
+std::uint64_t run_var_rolling_simd_avx512_scalars_actg_msb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer
 );
 #endif
 #if defined(FISK_HAS_NEON)
-std::uint64_t run_var_rolling_simd_neon_actg_msb(
+std::uint64_t run_var_rolling_simd_neon_scalars_actg_msb(
     InputSequence const& seq,
     std::size_t k,
     SinkBuffer& sink_buffer

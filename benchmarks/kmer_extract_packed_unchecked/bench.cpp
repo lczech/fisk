@@ -62,23 +62,25 @@ void bench_kmer_extract_packed_unchecked(
             packed_msb,
             #if defined(FISK_HAS_SSE2)
             bench(
-                "bytewise_simd_narrow_width_sse2",
+                "bytewise_simd_narrow_width_sse2_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_narrow_width_sse2_msb(
+                    return run_var_unchecked_bytewise_simd_narrow_width_sse2_vectors_msb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_full_width_sse2",
+                "bytewise_simd_full_width_sse2_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_sse2_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_sse2_vectors_msb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_sse2",
+                "bytewise_simd_sse2_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_sse2_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_sse2_vectors_msb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -90,23 +92,25 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_SSE2
             #if defined(FISK_HAS_AVX2)
             bench(
-                "bytewise_simd_narrow_width_avx2",
+                "bytewise_simd_narrow_width_avx2_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_narrow_width_avx2_msb(
+                    return run_var_unchecked_bytewise_simd_narrow_width_avx2_vectors_msb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_full_width_avx2",
+                "bytewise_simd_full_width_avx2_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_avx2_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_avx2_vectors_msb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_avx2",
+                "bytewise_simd_avx2_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_avx2_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_avx2_vectors_msb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -118,25 +122,25 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_AVX2
             #if defined(FISK_HAS_AVX512)
             bench(
-                "bytewise_simd_narrow_width_avx512",
+                "bytewise_simd_narrow_width_avx512_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_narrow_width_avx512_msb(
+                    return run_var_unchecked_bytewise_simd_narrow_width_avx512_vectors_msb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_full_width_avx512",
+                "bytewise_simd_full_width_avx512_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_avx512_msb(
+                    return run_var_unchecked_bytewise_simd_full_width_avx512_vectors_msb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_avx512",
+                "bytewise_simd_avx512_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_avx512_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_avx512_vectors_msb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -148,23 +152,25 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_AVX512
             #if defined(FISK_HAS_NEON)
             bench(
-                "bytewise_simd_narrow_width_neon",
+                "bytewise_simd_narrow_width_neon_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_narrow_width_neon_msb(
+                    return run_var_unchecked_bytewise_simd_narrow_width_neon_vectors_msb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_full_width_neon",
+                "bytewise_simd_full_width_neon_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_neon_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_neon_vectors_msb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_neon",
+                "bytewise_simd_neon_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_neon_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_neon_vectors_msb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -175,25 +181,25 @@ void bench_kmer_extract_packed_unchecked(
             ),
             #endif // FISK_HAS_NEON
             bench(
-                "bytewise_simd_narrow_width_scalar",
+                "bytewise_simd_narrow_width_scalar_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_narrow_width_scalar_msb(
+                    return run_var_unchecked_bytewise_simd_narrow_width_scalar_vectors_msb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_full_width_scalar",
+                "bytewise_simd_full_width_scalar_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_scalar_msb(
+                    return run_var_unchecked_bytewise_simd_full_width_scalar_vectors_msb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_scalar",
+                "bytewise_simd_scalar_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_scalar_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_scalar_vectors_msb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -235,15 +241,17 @@ void bench_kmer_extract_packed_unchecked(
             packed_msb,
             #if defined(FISK_HAS_SSE2)
             bench(
-                "bytewise_simd_full_width_sse2",
+                "bytewise_simd_full_width_sse2_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_sse2_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_sse2_vectors_msb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_sse2",
+                "bytewise_simd_sse2_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_sse2_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_sse2_vectors_msb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -255,15 +263,17 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_SSE2
             #if defined(FISK_HAS_AVX2)
             bench(
-                "bytewise_simd_full_width_avx2",
+                "bytewise_simd_full_width_avx2_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_avx2_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_avx2_vectors_msb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_avx2",
+                "bytewise_simd_avx2_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_avx2_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_avx2_vectors_msb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -275,17 +285,17 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_AVX2
             #if defined(FISK_HAS_AVX512)
             bench(
-                "bytewise_simd_full_width_avx512",
+                "bytewise_simd_full_width_avx512_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_avx512_msb(
+                    return run_var_unchecked_bytewise_simd_full_width_avx512_vectors_msb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_avx512",
+                "bytewise_simd_avx512_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_avx512_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_avx512_vectors_msb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -297,15 +307,17 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_AVX512
             #if defined(FISK_HAS_NEON)
             bench(
-                "bytewise_simd_full_width_neon",
+                "bytewise_simd_full_width_neon_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_neon_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_neon_vectors_msb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_neon",
+                "bytewise_simd_neon_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_neon_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_neon_vectors_msb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -316,17 +328,17 @@ void bench_kmer_extract_packed_unchecked(
             ),
             #endif // FISK_HAS_NEON
             bench(
-                "bytewise_simd_full_width_scalar",
+                "bytewise_simd_full_width_scalar_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_scalar_msb(
+                    return run_var_unchecked_bytewise_simd_full_width_scalar_vectors_msb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_scalar",
+                "bytewise_simd_scalar_vectors",
                 [k, &sink_buffer](PackedMsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_scalar_msb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_scalar_vectors_msb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -368,23 +380,25 @@ void bench_kmer_extract_packed_unchecked(
             packed_lsb,
             #if defined(FISK_HAS_SSE2)
             bench(
-                "bytewise_simd_narrow_width_sse2",
+                "bytewise_simd_narrow_width_sse2_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_narrow_width_sse2_lsb(
+                    return run_var_unchecked_bytewise_simd_narrow_width_sse2_vectors_lsb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_full_width_sse2",
+                "bytewise_simd_full_width_sse2_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_sse2_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_sse2_vectors_lsb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_sse2",
+                "bytewise_simd_sse2_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_sse2_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_sse2_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -396,23 +410,25 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_SSE2
             #if defined(FISK_HAS_AVX2)
             bench(
-                "bytewise_simd_narrow_width_avx2",
+                "bytewise_simd_narrow_width_avx2_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_narrow_width_avx2_lsb(
+                    return run_var_unchecked_bytewise_simd_narrow_width_avx2_vectors_lsb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_full_width_avx2",
+                "bytewise_simd_full_width_avx2_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_avx2_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_avx2_vectors_lsb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_avx2",
+                "bytewise_simd_avx2_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_avx2_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_avx2_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -424,25 +440,25 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_AVX2
             #if defined(FISK_HAS_AVX512)
             bench(
-                "bytewise_simd_narrow_width_avx512",
+                "bytewise_simd_narrow_width_avx512_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_narrow_width_avx512_lsb(
+                    return run_var_unchecked_bytewise_simd_narrow_width_avx512_vectors_lsb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_full_width_avx512",
+                "bytewise_simd_full_width_avx512_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_avx512_lsb(
+                    return run_var_unchecked_bytewise_simd_full_width_avx512_vectors_lsb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_avx512",
+                "bytewise_simd_avx512_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_avx512_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_avx512_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -454,23 +470,25 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_AVX512
             #if defined(FISK_HAS_NEON)
             bench(
-                "bytewise_simd_narrow_width_neon",
+                "bytewise_simd_narrow_width_neon_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_narrow_width_neon_lsb(
+                    return run_var_unchecked_bytewise_simd_narrow_width_neon_vectors_lsb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_full_width_neon",
+                "bytewise_simd_full_width_neon_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_neon_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_neon_vectors_lsb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_neon",
+                "bytewise_simd_neon_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_neon_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_neon_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -481,25 +499,25 @@ void bench_kmer_extract_packed_unchecked(
             ),
             #endif // FISK_HAS_NEON
             bench(
-                "bytewise_simd_narrow_width_scalar",
+                "bytewise_simd_narrow_width_scalar_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_narrow_width_scalar_lsb(
+                    return run_var_unchecked_bytewise_simd_narrow_width_scalar_vectors_lsb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_full_width_scalar",
+                "bytewise_simd_full_width_scalar_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_scalar_lsb(
+                    return run_var_unchecked_bytewise_simd_full_width_scalar_vectors_lsb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_scalar",
+                "bytewise_simd_scalar_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_scalar_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_scalar_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -541,15 +559,17 @@ void bench_kmer_extract_packed_unchecked(
             packed_lsb,
             #if defined(FISK_HAS_SSE2)
             bench(
-                "bytewise_simd_full_width_sse2",
+                "bytewise_simd_full_width_sse2_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_sse2_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_sse2_vectors_lsb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_sse2",
+                "bytewise_simd_sse2_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_sse2_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_sse2_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -561,15 +581,17 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_SSE2
             #if defined(FISK_HAS_AVX2)
             bench(
-                "bytewise_simd_full_width_avx2",
+                "bytewise_simd_full_width_avx2_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_avx2_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_avx2_vectors_lsb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_avx2",
+                "bytewise_simd_avx2_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_avx2_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_avx2_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -581,17 +603,17 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_AVX2
             #if defined(FISK_HAS_AVX512)
             bench(
-                "bytewise_simd_full_width_avx512",
+                "bytewise_simd_full_width_avx512_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_avx512_lsb(
+                    return run_var_unchecked_bytewise_simd_full_width_avx512_vectors_lsb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_avx512",
+                "bytewise_simd_avx512_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_avx512_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_avx512_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -603,15 +625,17 @@ void bench_kmer_extract_packed_unchecked(
             #endif // FISK_HAS_AVX512
             #if defined(FISK_HAS_NEON)
             bench(
-                "bytewise_simd_full_width_neon",
+                "bytewise_simd_full_width_neon_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_neon_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_full_width_neon_vectors_lsb(
+                        seq, k, sink_buffer
+                    );
                 }
             ),
             bench(
-                "bytewise_simd_neon",
+                "bytewise_simd_neon_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_neon_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_neon_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -622,17 +646,17 @@ void bench_kmer_extract_packed_unchecked(
             ),
             #endif // FISK_HAS_NEON
             bench(
-                "bytewise_simd_full_width_scalar",
+                "bytewise_simd_full_width_scalar_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_full_width_scalar_lsb(
+                    return run_var_unchecked_bytewise_simd_full_width_scalar_vectors_lsb(
                         seq, k, sink_buffer
                     );
                 }
             ),
             bench(
-                "bytewise_simd_scalar",
+                "bytewise_simd_scalar_vectors",
                 [k, &sink_buffer](PackedLsb const& seq) {
-                    return run_var_unchecked_bytewise_simd_scalar_lsb(seq, k, sink_buffer);
+                    return run_var_unchecked_bytewise_simd_scalar_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(

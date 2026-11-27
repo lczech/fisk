@@ -14,8 +14,8 @@ Two plots, by --plot:
 
 The callback kinds: one k-mer at a time takes the scalar algorithms and the SIMD ones that hand out
 their k-mers one by one (`_scalars`); the callback that also takes vectors takes the SIMD ones that
-hand out whole vectors (without suffix for the k-mers, `_vectors` for the spaced k-mers), as well as
-the scalar ones, which then call it with single k-mers.
+hand out whole vectors (`_vectors`), as well as the scalar ones, which then call it with single
+k-mers.
 
 Reads the genome_sweep.csv of each CPU and compiler, in its sink folder. Compilers are told apart by
 family only (Clang, GCC), so that versions such as GCC 14 and 15 share a bar position. With --csv,
@@ -70,9 +70,9 @@ PANELS = {
 
 # The estimate of each kind and callback, by its variant name.
 ESTIMATES = {
-    ("kmers", "single")         : "for_each_kmer",
+    ("kmers", "single")         : "for_each_kmer_scalars",
     ("kmers", "vectors")        : "for_each_kmer_vectors",
-    ("spaced_kmers", "single")  : "for_each_spaced_kmer",
+    ("spaced_kmers", "single")  : "for_each_spaced_kmer_scalars",
     ("spaced_kmers", "vectors") : "for_each_spaced_kmer_vectors",
 }
 
