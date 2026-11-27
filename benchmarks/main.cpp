@@ -29,6 +29,7 @@
 #include <optional>
 #include <stdexcept>
 #include <filesystem>
+#include <fstream>
 
 #include "arg_parser.hpp"
 #include "for_each_scaling/bench.hpp"
@@ -482,6 +483,9 @@ int main(int argc, char **argv)
         os_info << "  warm-up    : " << opts.warmup_ms << " ms\n";
         os_info << "  repeats    : " << opts.repeats << "\n";
         os_info << "  scaling    : up to " << opts.scaling_max_length << " nucleotides\n";
+        os_info << "Clock:\n";
+        info_print_clock_max(os_info);
+        info_print_clock(os_info, "before    ");
     }
 
     // Run the benchmarks
@@ -490,6 +494,12 @@ int main(int argc, char **argv)
             auto os = get_ofstream(out_dir, name + ".csv");
             run(os);
         }
+    }
+
+    // The clock again after the last suite, on the same CPU, to show whether it changed.
+    {
+        std::ofstream os_info(out_dir / "sys_info.txt", std::ios::app);
+        info_print_clock(os_info, "after     ");
     }
 
     return 0;

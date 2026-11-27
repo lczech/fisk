@@ -4,7 +4,7 @@ The results of the [benchmarks](../benchmarks/README.md), for each CPU and compi
 
 The results of one CPU and compiler are in `<CPU>/<Compiler>_<version>/`, such as `Intel_Core_7_240H/GCC_15/`:
 
- - `<mode>/`, for each mode of handling the results (`sum`, `barrier`, `write`, see [Measurements](../benchmarks/README.md#measurements)): one CSV per suite, `sys_info.txt` with the system, the build, and the benchmark settings, and `log.txt` with the output; `genome_sweep.csv`, with its own `genome_sweep_sys_info.txt` and `genome_sweep_log.txt`.
+ - `<mode>/`, for each mode of handling the results (`sum`, `barrier`, `write`, see [Measurements](../benchmarks/README.md#measurements)): one CSV per suite, `sys_info.txt` with the system, the build, the benchmark settings, and the clock of the CPU (the maximum that the OS reports, and the one measured before and after the suites), and `log.txt` with the output; `genome_sweep.csv`, with its own `genome_sweep_sys_info.txt` and `genome_sweep_log.txt`.
  - `human_genome.csv`: the output of the [example](../example/README.md) on the human genome.
  - `DuoHash.csv`: the results of the DuoHash benchmark, see below, where we ran it.
 

@@ -1,6 +1,9 @@
 #pragma once
 
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -273,5 +276,83 @@ inline void info_print_power(std::ostream& os)
         }
     #else
         (void)os;
+    #endif
+}
+
+// =================================================================================================
+//     Clock Info
+// =================================================================================================
+
+/**
+ * @brief Print the maximum clock of the CPU that runs the benchmark, as the OS reports it, which is
+ * the max MHz of lscpu on Linux; n/a where the OS does not report it, such as on macOS.
+ */
+inline void info_print_clock_max(std::ostream& os)
+{
+    double mhz = 0.0;
+    #if defined(__linux__)
+        int const cpu = sched_getcpu();
+        std::ifstream in(
+            "/sys/devices/system/cpu/cpu" + std::to_string(cpu < 0 ? 0 : cpu)
+            + "/cpufreq/cpuinfo_max_freq"
+        );
+        double khz = 0.0;
+        if (in >> khz) {
+            mhz = khz / 1000.0;
+        }
+    #endif
+    os << "  max        : ";
+    if (mhz > 0.0) {
+        os << mhz << " MHz (as reported by the OS)\n";
+    } else {
+        os << "n/a\n";
+    }
+}
+
+/**
+ * @brief Measure the effective clock of the CPU that runs the benchmark, and print it, in GHz,
+ * after the @p label.
+ *
+ * The clock is the number of dependent 64-bit integer additions per second: they form one chain
+ * through one register, and each takes one cycle on the CPUs that we benchmark, while the loop
+ * counter and branch run alongside. The additions are inline asm, so that the compiler can neither
+ * fold nor vectorize them, and add a register rather than an immediate, as some CPUs, such as
+ * Intel Raptor Cove, resolve additions of small immediates at register renaming, several per
+ * cycle. The chain runs for 0.2 s, long enough for a stable reading. Other architectures use the
+ * same chain in C++, with an optimization barrier per addition; other compilers print n/a.
+ */
+inline void info_print_clock(std::ostream& os, std::string const& label)
+{
+    os << "  " << label << " : ";
+    #if defined(__GNUC__) || defined(__clang__)
+        using clock = std::chrono::steady_clock;
+        std::size_t const iterations = 10000;
+        std::uint64_t value = 0;
+        std::uint64_t step = 1;
+        asm volatile("" : "+r"(step));
+        std::uint64_t adds = 0;
+        double seconds = 0.0;
+        auto const start = clock::now();
+        do {
+            for (std::size_t i = 0; i < iterations; ++i) {
+                #if defined(__x86_64__)
+                    asm volatile(".rept 100\n\tadd %1, %0\n\t.endr" : "+r"(value) : "r"(step));
+                #elif defined(__aarch64__)
+                    asm volatile(".rept 100\n\tadd %0, %0, %1\n\t.endr" : "+r"(value) : "r"(step));
+                #else
+                    for (std::size_t j = 0; j < 100; ++j) {
+                        value += step;
+                        asm volatile("" : "+r"(value));
+                    }
+                #endif
+            }
+            adds += 100 * iterations;
+            seconds = std::chrono::duration<double>(clock::now() - start).count();
+        } while (seconds < 0.2);
+        char ghz[32];
+        std::snprintf(ghz, sizeof(ghz), "%.3f", static_cast<double>(adds) / seconds / 1e9);
+        os << ghz << " GHz (measured)\n";
+    #else
+        os << "n/a\n";
     #endif
 }
