@@ -59,17 +59,22 @@ static void bench_spaced_kmer_extract_ascii_checked_spans_layout_(
     #endif
     ChunkedCheckedScratch<L> scratch_scalar_bf;
     ChunkedCheckedScratch<L> scratch_simd_bf_scalar;
+    ChunkedCheckedScratch<L> scratch_simd_bf_scalar_scalars;
     #if defined(FISK_HAS_SSE2)
     ChunkedCheckedScratch<L> scratch_simd_bf_sse2;
+    ChunkedCheckedScratch<L> scratch_simd_bf_sse2_scalars;
     #endif
     #if defined(FISK_HAS_AVX2)
     ChunkedCheckedScratch<L> scratch_simd_bf_avx2;
+    ChunkedCheckedScratch<L> scratch_simd_bf_avx2_scalars;
     #endif
     #if defined(FISK_HAS_AVX512)
     ChunkedCheckedScratch<L> scratch_simd_bf_avx512;
+    ChunkedCheckedScratch<L> scratch_simd_bf_avx512_scalars;
     #endif
     #if defined(FISK_HAS_NEON)
     ChunkedCheckedScratch<L> scratch_simd_bf_neon;
+    ChunkedCheckedScratch<L> scratch_simd_bf_neon_scalars;
     #endif
 
     // All variants in one suite.run(): the vector variants consume only their valid lanes, see
@@ -92,12 +97,28 @@ static void bench_spaced_kmer_extract_ascii_checked_spans_layout_(
                 );
             }
         ),
+        bench(
+            "chunked_simd_butterfly_scalar_scalars",
+            [&](InputSequence const& seq) {
+                return run_var_chunked_simd_butterfly_scalar_scalars(
+                    seq, bf_scalar_kernel, scratch_simd_bf_scalar_scalars, sink_buffer
+                );
+            }
+        ),
         #if defined(FISK_HAS_SSE2)
         bench(
             "chunked_simd_butterfly_sse2_vectors",
             [&](InputSequence const& seq) {
                 return run_var_chunked_simd_butterfly_sse2_vectors(
                     seq, bf_sse2_kernel, scratch_simd_bf_sse2, sink_buffer
+                );
+            }
+        ),
+        bench(
+            "chunked_simd_butterfly_sse2_scalars",
+            [&](InputSequence const& seq) {
+                return run_var_chunked_simd_butterfly_sse2_scalars(
+                    seq, bf_sse2_kernel, scratch_simd_bf_sse2_scalars, sink_buffer
                 );
             }
         ),
@@ -111,6 +132,14 @@ static void bench_spaced_kmer_extract_ascii_checked_spans_layout_(
                 );
             }
         ),
+        bench(
+            "chunked_simd_butterfly_avx2_scalars",
+            [&](InputSequence const& seq) {
+                return run_var_chunked_simd_butterfly_avx2_scalars(
+                    seq, bf_avx2_kernel, scratch_simd_bf_avx2_scalars, sink_buffer
+                );
+            }
+        ),
         #endif
         #if defined(FISK_HAS_AVX512)
         bench(
@@ -121,6 +150,14 @@ static void bench_spaced_kmer_extract_ascii_checked_spans_layout_(
                 );
             }
         ),
+        bench(
+            "chunked_simd_butterfly_avx512_scalars",
+            [&](InputSequence const& seq) {
+                return run_var_chunked_simd_butterfly_avx512_scalars(
+                    seq, bf_avx512_kernel, scratch_simd_bf_avx512_scalars, sink_buffer
+                );
+            }
+        ),
         #endif
         #if defined(FISK_HAS_NEON)
         bench(
@@ -128,6 +165,14 @@ static void bench_spaced_kmer_extract_ascii_checked_spans_layout_(
             [&](InputSequence const& seq) {
                 return run_var_chunked_simd_butterfly_neon_vectors(
                     seq, bf_neon_kernel, scratch_simd_bf_neon, sink_buffer
+                );
+            }
+        ),
+        bench(
+            "chunked_simd_butterfly_neon_scalars",
+            [&](InputSequence const& seq) {
+                return run_var_chunked_simd_butterfly_neon_scalars(
+                    seq, bf_neon_kernel, scratch_simd_bf_neon_scalars, sink_buffer
                 );
             }
         ),

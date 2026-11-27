@@ -21,9 +21,10 @@
 using CheckedMsb = fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kMSB>;
 using CheckedLsb = fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kLSB>;
 
-// The variants that hand out vectors consume only their valid lanes, see consume_valid_lanes()
-// (sink.hpp), so that all variants of one case sum the same spaced k-mers and share one
-// suite.run().
+// The SIMD variants take their spaced k-mers either as vectors (`_vectors`), or one at a time with
+// for_each_valid_lane() (`_scalars`). The `_vectors` ones consume only their valid lanes, see
+// consume_valid_lanes() (sink.hpp), so that all variants of one case sum the same spaced k-mers and
+// share one suite.run().
 
 /**
  * @brief Benchmark spaced k-mer extraction from packed sequences with validity, emitting the valid
@@ -77,6 +78,20 @@ std::uint64_t run_var_bytewise_simd_butterfly_scalar_vectors(
     > const& kernel,
     SinkBuffer& sink_buffer
 );
+std::uint64_t run_var_bytewise_simd_butterfly_scalar_scalars(
+    CheckedMsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kMSB, fisk::BitExtractKernelButterfly<fisk::SimdScalar>, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_bytewise_simd_butterfly_scalar_scalars(
+    CheckedLsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kLSB, fisk::BitExtractKernelButterfly<fisk::SimdScalar>, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
 #if defined(FISK_HAS_SSE2)
 std::uint64_t run_var_bytewise_simd_butterfly_sse2_vectors(
     CheckedMsb const& seq,
@@ -86,6 +101,20 @@ std::uint64_t run_var_bytewise_simd_butterfly_sse2_vectors(
     SinkBuffer& sink_buffer
 );
 std::uint64_t run_var_bytewise_simd_butterfly_sse2_vectors(
+    CheckedLsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kLSB, fisk::BitExtractKernelButterfly<fisk::SimdSSE2>, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_bytewise_simd_butterfly_sse2_scalars(
+    CheckedMsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kMSB, fisk::BitExtractKernelButterfly<fisk::SimdSSE2>, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_bytewise_simd_butterfly_sse2_scalars(
     CheckedLsb const& seq,
     fisk::SpacedKmerMask<
         fisk::Layout::kLSB, fisk::BitExtractKernelButterfly<fisk::SimdSSE2>, kSpanSweepMaxSpan
@@ -108,6 +137,20 @@ std::uint64_t run_var_bytewise_simd_butterfly_avx2_vectors(
     > const& kernel,
     SinkBuffer& sink_buffer
 );
+std::uint64_t run_var_bytewise_simd_butterfly_avx2_scalars(
+    CheckedMsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kMSB, fisk::BitExtractKernelButterfly<fisk::SimdAVX2>, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_bytewise_simd_butterfly_avx2_scalars(
+    CheckedLsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kLSB, fisk::BitExtractKernelButterfly<fisk::SimdAVX2>, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
 #endif
 #if defined(FISK_HAS_AVX512)
 std::uint64_t run_var_bytewise_simd_butterfly_avx512_vectors(
@@ -118,6 +161,20 @@ std::uint64_t run_var_bytewise_simd_butterfly_avx512_vectors(
     SinkBuffer& sink_buffer
 );
 std::uint64_t run_var_bytewise_simd_butterfly_avx512_vectors(
+    CheckedLsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kLSB, fisk::BitExtractKernelButterfly<fisk::SimdAVX512>, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_bytewise_simd_butterfly_avx512_scalars(
+    CheckedMsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kMSB, fisk::BitExtractKernelButterfly<fisk::SimdAVX512>, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_bytewise_simd_butterfly_avx512_scalars(
     CheckedLsb const& seq,
     fisk::SpacedKmerMask<
         fisk::Layout::kLSB, fisk::BitExtractKernelButterfly<fisk::SimdAVX512>, kSpanSweepMaxSpan
@@ -140,6 +197,20 @@ std::uint64_t run_var_bytewise_simd_butterfly_neon_vectors(
     > const& kernel,
     SinkBuffer& sink_buffer
 );
+std::uint64_t run_var_bytewise_simd_butterfly_neon_scalars(
+    CheckedMsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kMSB, fisk::BitExtractKernelButterfly<fisk::SimdNEON>, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_bytewise_simd_butterfly_neon_scalars(
+    CheckedLsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kLSB, fisk::BitExtractKernelButterfly<fisk::SimdNEON>, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
 #endif
 #if defined(FISK_HAS_BMI2)
 std::uint64_t run_var_bytewise_simd_pext_vectors(
@@ -150,6 +221,20 @@ std::uint64_t run_var_bytewise_simd_pext_vectors(
     SinkBuffer& sink_buffer
 );
 std::uint64_t run_var_bytewise_simd_pext_vectors(
+    CheckedLsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kLSB, fisk::BitExtractKernelPext, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_bytewise_simd_pext_scalars(
+    CheckedMsb const& seq,
+    fisk::SpacedKmerMask<
+        fisk::Layout::kMSB, fisk::BitExtractKernelPext, kSpanSweepMaxSpan
+    > const& kernel,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_bytewise_simd_pext_scalars(
     CheckedLsb const& seq,
     fisk::SpacedKmerMask<
         fisk::Layout::kLSB, fisk::BitExtractKernelPext, kSpanSweepMaxSpan

@@ -79,11 +79,27 @@ static void bench_spaced_kmer_extract_packed_checked_spans_layout_(
                 );
             }
         ),
+        bench(
+            "bytewise_simd_butterfly_scalar_scalars",
+            [&](Packed const& seq) {
+                return run_var_bytewise_simd_butterfly_scalar_scalars(
+                    seq, bf_scalar_kernel, sink_buffer
+                );
+            }
+        ),
         #if defined(FISK_HAS_SSE2)
         bench(
             "bytewise_simd_butterfly_sse2_vectors",
             [&](Packed const& seq) {
                 return run_var_bytewise_simd_butterfly_sse2_vectors(
+                    seq, bf_sse2_kernel, sink_buffer
+                );
+            }
+        ),
+        bench(
+            "bytewise_simd_butterfly_sse2_scalars",
+            [&](Packed const& seq) {
+                return run_var_bytewise_simd_butterfly_sse2_scalars(
                     seq, bf_sse2_kernel, sink_buffer
                 );
             }
@@ -98,12 +114,28 @@ static void bench_spaced_kmer_extract_packed_checked_spans_layout_(
                 );
             }
         ),
+        bench(
+            "bytewise_simd_butterfly_avx2_scalars",
+            [&](Packed const& seq) {
+                return run_var_bytewise_simd_butterfly_avx2_scalars(
+                    seq, bf_avx2_kernel, sink_buffer
+                );
+            }
+        ),
         #endif
         #if defined(FISK_HAS_AVX512)
         bench(
             "bytewise_simd_butterfly_avx512_vectors",
             [&](Packed const& seq) {
                 return run_var_bytewise_simd_butterfly_avx512_vectors(
+                    seq, bf_avx512_kernel, sink_buffer
+                );
+            }
+        ),
+        bench(
+            "bytewise_simd_butterfly_avx512_scalars",
+            [&](Packed const& seq) {
+                return run_var_bytewise_simd_butterfly_avx512_scalars(
                     seq, bf_avx512_kernel, sink_buffer
                 );
             }
@@ -118,12 +150,28 @@ static void bench_spaced_kmer_extract_packed_checked_spans_layout_(
                 );
             }
         ),
+        bench(
+            "bytewise_simd_butterfly_neon_scalars",
+            [&](Packed const& seq) {
+                return run_var_bytewise_simd_butterfly_neon_scalars(
+                    seq, bf_neon_kernel, sink_buffer
+                );
+            }
+        ),
         #endif
         #if defined(FISK_HAS_BMI2)
         bench(
             "bytewise_simd_pext_vectors",
             [&](Packed const& seq) {
                 return run_var_bytewise_simd_pext_vectors(
+                    seq, pext_kernel, sink_buffer
+                );
+            }
+        ),
+        bench(
+            "bytewise_simd_pext_scalars",
+            [&](Packed const& seq) {
+                return run_var_bytewise_simd_pext_scalars(
                     seq, pext_kernel, sink_buffer
                 );
             }

@@ -12,9 +12,10 @@
 #include "sink.hpp"
 #include "spaced_masks.hpp"
 
-// The variants that hand out vectors consume only their valid lanes, see consume_valid_lanes()
-// (sink.hpp), so that all variants of one case sum the same spaced k-mers and share one
-// suite.run().
+// The SIMD variants take their spaced k-mers either as vectors (`_vectors`), or one at a time with
+// for_each_valid_lane() (`_scalars`). The `_vectors` ones consume only their valid lanes, see
+// consume_valid_lanes() (sink.hpp), so that all variants of one case sum the same spaced k-mers and
+// share one suite.run().
 
 /**
  * @brief Benchmark the chunked extraction of the valid spaced k-mers from ASCII input, with a
@@ -69,6 +70,18 @@ std::uint64_t run_var_chunked_simd_butterfly_scalar_vectors(
     ChunkedCheckedScratch<fisk::Layout::kLSB>& scratch,
     SinkBuffer& sink_buffer
 );
+std::uint64_t run_var_chunked_simd_butterfly_scalar_scalars(
+    InputSequence const& seq,
+    ButterflyKernel<fisk::Layout::kMSB, fisk::SimdScalar, kSpanSweepMaxSpan> const& kernel,
+    ChunkedCheckedScratch<fisk::Layout::kMSB>& scratch,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_chunked_simd_butterfly_scalar_scalars(
+    InputSequence const& seq,
+    ButterflyKernel<fisk::Layout::kLSB, fisk::SimdScalar, kSpanSweepMaxSpan> const& kernel,
+    ChunkedCheckedScratch<fisk::Layout::kLSB>& scratch,
+    SinkBuffer& sink_buffer
+);
 #if defined(FISK_HAS_SSE2)
 std::uint64_t run_var_chunked_simd_butterfly_sse2_vectors(
     InputSequence const& seq,
@@ -77,6 +90,18 @@ std::uint64_t run_var_chunked_simd_butterfly_sse2_vectors(
     SinkBuffer& sink_buffer
 );
 std::uint64_t run_var_chunked_simd_butterfly_sse2_vectors(
+    InputSequence const& seq,
+    ButterflyKernel<fisk::Layout::kLSB, fisk::SimdSSE2, kSpanSweepMaxSpan> const& kernel,
+    ChunkedCheckedScratch<fisk::Layout::kLSB>& scratch,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_chunked_simd_butterfly_sse2_scalars(
+    InputSequence const& seq,
+    ButterflyKernel<fisk::Layout::kMSB, fisk::SimdSSE2, kSpanSweepMaxSpan> const& kernel,
+    ChunkedCheckedScratch<fisk::Layout::kMSB>& scratch,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_chunked_simd_butterfly_sse2_scalars(
     InputSequence const& seq,
     ButterflyKernel<fisk::Layout::kLSB, fisk::SimdSSE2, kSpanSweepMaxSpan> const& kernel,
     ChunkedCheckedScratch<fisk::Layout::kLSB>& scratch,
@@ -96,6 +121,18 @@ std::uint64_t run_var_chunked_simd_butterfly_avx2_vectors(
     ChunkedCheckedScratch<fisk::Layout::kLSB>& scratch,
     SinkBuffer& sink_buffer
 );
+std::uint64_t run_var_chunked_simd_butterfly_avx2_scalars(
+    InputSequence const& seq,
+    ButterflyKernel<fisk::Layout::kMSB, fisk::SimdAVX2, kSpanSweepMaxSpan> const& kernel,
+    ChunkedCheckedScratch<fisk::Layout::kMSB>& scratch,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_chunked_simd_butterfly_avx2_scalars(
+    InputSequence const& seq,
+    ButterflyKernel<fisk::Layout::kLSB, fisk::SimdAVX2, kSpanSweepMaxSpan> const& kernel,
+    ChunkedCheckedScratch<fisk::Layout::kLSB>& scratch,
+    SinkBuffer& sink_buffer
+);
 #endif
 #if defined(FISK_HAS_AVX512)
 std::uint64_t run_var_chunked_simd_butterfly_avx512_vectors(
@@ -110,6 +147,18 @@ std::uint64_t run_var_chunked_simd_butterfly_avx512_vectors(
     ChunkedCheckedScratch<fisk::Layout::kLSB>& scratch,
     SinkBuffer& sink_buffer
 );
+std::uint64_t run_var_chunked_simd_butterfly_avx512_scalars(
+    InputSequence const& seq,
+    ButterflyKernel<fisk::Layout::kMSB, fisk::SimdAVX512, kSpanSweepMaxSpan> const& kernel,
+    ChunkedCheckedScratch<fisk::Layout::kMSB>& scratch,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_chunked_simd_butterfly_avx512_scalars(
+    InputSequence const& seq,
+    ButterflyKernel<fisk::Layout::kLSB, fisk::SimdAVX512, kSpanSweepMaxSpan> const& kernel,
+    ChunkedCheckedScratch<fisk::Layout::kLSB>& scratch,
+    SinkBuffer& sink_buffer
+);
 #endif
 #if defined(FISK_HAS_NEON)
 std::uint64_t run_var_chunked_simd_butterfly_neon_vectors(
@@ -119,6 +168,18 @@ std::uint64_t run_var_chunked_simd_butterfly_neon_vectors(
     SinkBuffer& sink_buffer
 );
 std::uint64_t run_var_chunked_simd_butterfly_neon_vectors(
+    InputSequence const& seq,
+    ButterflyKernel<fisk::Layout::kLSB, fisk::SimdNEON, kSpanSweepMaxSpan> const& kernel,
+    ChunkedCheckedScratch<fisk::Layout::kLSB>& scratch,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_chunked_simd_butterfly_neon_scalars(
+    InputSequence const& seq,
+    ButterflyKernel<fisk::Layout::kMSB, fisk::SimdNEON, kSpanSweepMaxSpan> const& kernel,
+    ChunkedCheckedScratch<fisk::Layout::kMSB>& scratch,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_chunked_simd_butterfly_neon_scalars(
     InputSequence const& seq,
     ButterflyKernel<fisk::Layout::kLSB, fisk::SimdNEON, kSpanSweepMaxSpan> const& kernel,
     ChunkedCheckedScratch<fisk::Layout::kLSB>& scratch,
