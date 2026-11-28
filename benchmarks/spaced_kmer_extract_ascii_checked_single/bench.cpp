@@ -491,7 +491,7 @@ void bench_spaced_kmer_extract_ascii_checked_single(
                 return static_cast<double>(seq.size() - k + 1);
             });
 
-        // Run the benchmarks in both Layouts, with the baselines alongside MSB, which they match.
+        // Run the benchmarks in both Layouts, each with the baselines in that Layout.
         std::string const case_label = "mask=" + std::to_string(m);
         bench_spaced_kmer_extract_ascii_checked_single_layout_<Layout::kMSB>(
             suite, sequences, masks[m], sink_buffer, csv_os, suite_title, case_label,
@@ -500,18 +500,32 @@ void bench_spaced_kmer_extract_ascii_checked_single(
             bench(
                 "missh",
                 [&, k](InputSequence const& seq) {
-                    return run_var_missh(seq, k, naive_mask, sink_buffer);
+                    return run_var_missh_msb(seq, k, naive_mask, sink_buffer);
                 }
             ),
             bench(
                 "naive",
                 [&, k](InputSequence const& seq) {
-                    return run_var_naive(seq, k, naive_mask, sink_buffer);
+                    return run_var_naive_msb(seq, k, naive_mask, sink_buffer);
                 }
             )
         );
         bench_spaced_kmer_extract_ascii_checked_single_layout_<Layout::kLSB>(
-            suite, sequences, masks[m], sink_buffer, csv_os, suite_title, case_label
+            suite, sequences, masks[m], sink_buffer, csv_os, suite_title, case_label,
+
+            // naive, as baseline and validity check
+            bench(
+                "missh",
+                [&, k](InputSequence const& seq) {
+                    return run_var_missh_lsb(seq, k, naive_mask, sink_buffer);
+                }
+            ),
+            bench(
+                "naive",
+                [&, k](InputSequence const& seq) {
+                    return run_var_naive_lsb(seq, k, naive_mask, sink_buffer);
+                }
+            )
         );
     }
     if (stdout_is_terminal()) {

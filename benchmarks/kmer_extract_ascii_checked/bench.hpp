@@ -284,6 +284,36 @@ std::uint64_t run_var_rolling_simd_neon_scalars_acgt_msb(
 #endif
 
 // Variants emitting Layout::kLSB, to compare against their MSB counterparts.
+std::uint64_t run_var_reextract_scalar_ifs_acgt_lsb(
+    InputSequence const& seq,
+    std::size_t k,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_reextract_scalar_switch_acgt_lsb(
+    InputSequence const& seq,
+    std::size_t k,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_reextract_scalar_table_acgt_lsb(
+    InputSequence const& seq,
+    std::size_t k,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_reextract_scalar_ascii_acgt_lsb(
+    InputSequence const& seq,
+    std::size_t k,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_rolling_scalar_ifs_acgt_lsb(
+    InputSequence const& seq,
+    std::size_t k,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_rolling_scalar_switch_acgt_lsb(
+    InputSequence const& seq,
+    std::size_t k,
+    SinkBuffer& sink_buffer
+);
 std::uint64_t run_var_rolling_scalar_table_acgt_lsb(
     InputSequence const& seq,
     std::size_t k,

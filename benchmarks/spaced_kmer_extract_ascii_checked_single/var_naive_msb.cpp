@@ -11,30 +11,24 @@ using namespace fisk;
 
 namespace {
 
-// The below is a re-implementation of parts of https://github.com/CominLab/MISSH
-// where we losely follow their code, in order to get a baseline for comparison.
-
 /**
- * @brief Reimplementation of the MISSH spaced k-mer extraction.
+ * @brief Improvement on the MISSH implementation, by using a faster char encoding function.
  */
-std::uint64_t compute_spaced_kmer_missh(
+std::uint64_t compute_spaced_kmer_naive(
     std::string_view seq, std::vector<size_t> const& mask, size_t start_pos
 ) {
+    // This is the same as compute_spaced_kmer_missh() in var_missh_msb.cpp, with the only
+    // difference being the use of the CharEncoderTable encoder instead of CharEncoderSwitch.
+    // As the char encoding is called k times for each k-mer, this is significantly faster.
+
     // Compute a single spaced kmer at the given position
     std::uint64_t result = 0;
     bool valid = true;
-    for( size_t i = 0; i < mask.size(); ++i ) {
-        // Comin et al use a switch statement for the encoding, which is slow.
+    for( auto p : mask ) {
         auto const c = static_cast<std::uint64_t>(
-            CharEncoderSwitch<Encoding::kACGT>{}( seq[start_pos + mask[i]] )
+            CharEncoderTable<Encoding::kACGT>{}( seq[start_pos + p] )
         );
         valid &= (c < 4);
-
-        // The original code builds the kmer backwards, with the last nucleotide at the highest
-        // bits. result |= (c << (2 * i));
-
-        // We instead keep it in order, so that sorting of kmers etc works as expected.
-        // The speed of this is not significantly different from the above, in our tests.
         result <<= 2;
         result |= c;
     }
@@ -43,7 +37,7 @@ std::uint64_t compute_spaced_kmer_missh(
 
 } // namespace
 
-std::uint64_t run_var_missh(
+std::uint64_t run_var_naive_msb(
     InputSequence const& seq,
     std::size_t k,
     std::vector<std::size_t> const& naive_mask,
@@ -52,7 +46,7 @@ std::uint64_t run_var_missh(
     auto sink = make_sink(sink_buffer);
     std::size_t const stop = seq.size() - k;
     for (std::size_t i = 0; i <= stop; ++i) {
-        sink.consume(compute_spaced_kmer_missh(std::string_view(seq), naive_mask, i));
+        sink.consume(compute_spaced_kmer_naive(std::string_view(seq), naive_mask, i));
     }
     return sink.finalize();
 }

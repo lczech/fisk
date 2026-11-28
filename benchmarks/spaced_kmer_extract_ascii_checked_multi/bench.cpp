@@ -524,7 +524,7 @@ void bench_spaced_kmer_extract_ascii_checked_multi(
                 return kmer_count * mask_count;
             });
 
-        // Run the benchmarks in both Layouts, with the baselines alongside MSB, which they match.
+        // Run the benchmarks in both Layouts, each with the baselines in that Layout.
         std::string const case_label = "mask_set=" + std::to_string(m)
             + ";span=" + std::to_string(multi_masks[m][0].size());
         bench_spaced_kmer_extract_ascii_checked_multi_layout_<Layout::kMSB>(
@@ -534,12 +534,20 @@ void bench_spaced_kmer_extract_ascii_checked_multi(
             bench(
                 "naive",
                 [&, k](InputSequence const& seq) {
-                    return run_var_naive(seq, k, naive_masks, sink_buffer);
+                    return run_var_naive_msb(seq, k, naive_masks, sink_buffer);
                 }
             )
         );
         bench_spaced_kmer_extract_ascii_checked_multi_layout_<Layout::kLSB>(
-            suite, sequences, multi_masks[m], sink_buffer, csv_os, suite_title, case_label
+            suite, sequences, multi_masks[m], sink_buffer, csv_os, suite_title, case_label,
+
+            // naive, as baseline and validity check
+            bench(
+                "naive",
+                [&, k](InputSequence const& seq) {
+                    return run_var_naive_lsb(seq, k, naive_masks, sink_buffer);
+                }
+            )
         );
     }
     if (stdout_is_terminal()) {

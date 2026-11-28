@@ -303,6 +303,45 @@ void bench_kmer_extract_ascii_checked(
         // Microbench::run() cross-validates the sinks of all benches within one call.
         auto const results_lsb = suite.run(
             sequences,
+            // Full re-extract
+            bench(
+                "reextract_scalar_ifs",
+                [k, &sink_buffer](InputSequence const& seq){
+                    return run_var_reextract_scalar_ifs_acgt_lsb(seq, k, sink_buffer);
+                }
+            ),
+            bench(
+                "reextract_scalar_switch",
+                [k, &sink_buffer](InputSequence const& seq){
+                    return run_var_reextract_scalar_switch_acgt_lsb(seq, k, sink_buffer);
+                }
+            ),
+            bench(
+                "reextract_scalar_table",
+                [k, &sink_buffer](InputSequence const& seq){
+                    return run_var_reextract_scalar_table_acgt_lsb(seq, k, sink_buffer);
+                }
+            ),
+            bench(
+                "reextract_scalar_ascii",
+                [k, &sink_buffer](InputSequence const& seq){
+                    return run_var_reextract_scalar_ascii_acgt_lsb(seq, k, sink_buffer);
+                }
+            ),
+
+            // Shift bits
+            bench(
+                "rolling_scalar_ifs",
+                [k, &sink_buffer](InputSequence const& seq){
+                    return run_var_rolling_scalar_ifs_acgt_lsb(seq, k, sink_buffer);
+                }
+            ),
+            bench(
+                "rolling_scalar_switch",
+                [k, &sink_buffer](InputSequence const& seq){
+                    return run_var_rolling_scalar_switch_acgt_lsb(seq, k, sink_buffer);
+                }
+            ),
             bench(
                 "rolling_scalar_table",
                 [k, &sink_buffer](InputSequence const& seq){

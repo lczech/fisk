@@ -38,13 +38,25 @@ void bench_spaced_kmer_extract_ascii_checked_single(
 // for_each_valid_lane() (`_scalars`). The `_vectors` ones consume only their valid lanes, see
 // consume_valid_lanes() (sink.hpp), so that all variants sum the same spaced k-mers and share one
 // suite.run().
-std::uint64_t run_var_missh(
+std::uint64_t run_var_missh_msb(
     InputSequence const& seq,
     std::size_t k,
     std::vector<std::size_t> const& naive_mask,
     SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_naive(
+std::uint64_t run_var_missh_lsb(
+    InputSequence const& seq,
+    std::size_t k,
+    std::vector<std::size_t> const& naive_mask,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_naive_msb(
+    InputSequence const& seq,
+    std::size_t k,
+    std::vector<std::size_t> const& naive_mask,
+    SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_naive_lsb(
     InputSequence const& seq,
     std::size_t k,
     std::vector<std::size_t> const& naive_mask,
