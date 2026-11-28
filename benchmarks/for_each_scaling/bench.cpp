@@ -97,7 +97,7 @@ void bench_for_each_scaling(
             })
         );
         write_csv_rows(
-            csv_os, suite_title, "callback=single;" + length_label, single_results, kSinkName
+            csv_os, suite_title, "callback=scalars;" + length_label, single_results, kSinkName
         );
 
         Microbench<std::string_view> vectors(suite_title);

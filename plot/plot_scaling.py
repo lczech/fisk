@@ -60,7 +60,7 @@ SERIES = {
     "spaced_kmer_unchecked" : ("spaced k-mers, unchecked", "tab:red",  "--"),
 }
 CALLBACKS = {
-    "single"  : "One k-mer at a time",
+    "scalars" : "One k-mer at a time",
     "vectors" : "With vectors",
 }
 
@@ -119,7 +119,7 @@ def plot_grid(df, keys, args):
                 if rows.empty:
                     continue
                 rows = rows.sort_values("length")
-                single = callback == "single"
+                single = callback == "scalars"
                 ax.plot(
                     rows["length"], rows["display_value"], color=color_for_platform(cpu),
                     linestyle="--" if compiler == "GCC" else "-", linewidth=2 if single else 1,
