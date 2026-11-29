@@ -337,7 +337,8 @@ def main():
     ap.add_argument(
         "--title",
         default=None,
-        help="Plot title override (default: suite name or generic)",
+        help="Plot title override (default: the title of the suite, see suite_title(), after the "
+             "CPU and compiler of a single CSV)",
     )
     add_mode_arg(ap)
     add_unit_scale_args(ap)
@@ -371,7 +372,7 @@ def main():
         if len(suites) > 1:
             ap.error(f"Tables of several suites: {sorted(suites)}")
         make_per_cpu_plot(
-            frames, args.title or suites.pop(), outpath, benchmarks_keep,
+            frames, args.title or suite_title(suites.pop(), files), outpath, benchmarks_keep,
             unit=args.unit, scale=args.scale, y_min=args.y_min, y_max=args.y_max,
         )
         return
@@ -379,7 +380,7 @@ def main():
     df = load(files[0])
     cpu = platform_from_csv_path(files[0]).replace("_", " ")
     suite = args.suite
-    title = args.title or (suite if suite else cpu)
+    title = args.title or f"{cpu}\n{suite_title(single_suite(df, suite), files)}"
 
     make_impl_summary_plot(
         df=df,

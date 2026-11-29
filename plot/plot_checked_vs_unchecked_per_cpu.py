@@ -168,7 +168,7 @@ def main():
 
     # The title names both suites, as the unchecked one without its check.
     name = os.path.splitext(os.path.basename(args.unchecked))[0].replace("_unchecked", "")
-    title = args.title or f"{name}: checked vs. unchecked"
+    title = args.title or suite_title(name, list(checked_of))
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     plot_axis_grid(

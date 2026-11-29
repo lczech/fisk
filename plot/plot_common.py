@@ -1463,41 +1463,41 @@ BENCHMARK_COLORS.update(SEQUENCE_PACK_COLORS)
 #     Display unit: throughput (default) vs legacy ns/op
 # -----------------------------------------------------------------------------
 
-# Which "thing" one unit of ns_per_op actually measures, per benchmark suite (see each suite's
-# .units_fn() in benchmarks/*/bench.cpp) -- used to build a correct throughput axis label. Suites
-# not listed here (e.g. an old CSV from a removed suite, or a script that combines multiple
-# suites) fall back to the generic "ops" noun in unit_noun_for_suite() below.
+# The unit of each suite: what one ns_per_op is per (see the .units_fn() of each suite in
+# benchmarks/*/bench.cpp), as the noun of its throughput, for the axis labels; the checked and
+# unchecked suite of a pair share theirs. The multi-mask suites are per spaced k-mer, that is, per
+# mask and position; DuoHash's benchmark is per input base and seed.
 SUITE_UNIT_NOUN = {
-    "kmer_extract_ascii_checked"                  : "k-mers",
-    "kmer_extract_ascii_unchecked"                : "k-mers",
-    "kmer_extract_packed_unchecked"               : "k-mers",
-    "kmer_extract_packed_checked"                 : "k-mers",
-    "kmer_clark"                                  : "k-mers",
-    "for_each_scaling"                            : "k-mers",
-    "spaced_kmer_extract_ascii_checked_single"    : "k-mers",
-    "spaced_kmer_extract_ascii_checked_multi"     : "k-mers",
-    "spaced_kmer_extract_ascii_unchecked_single"  : "k-mers",
-    "spaced_kmer_extract_ascii_unchecked_multi"   : "k-mers",
-    "spaced_kmer_extract_packed_unchecked_single" : "k-mers",
-    "spaced_kmer_extract_packed_unchecked_multi"  : "k-mers",
-    "spaced_kmer_extract_packed_checked_single"   : "k-mers",
-    "spaced_kmer_extract_packed_checked_multi"    : "k-mers",
-    "spaced_kmer_extract_packed_unchecked_spans"  : "k-mers",
-    "spaced_kmer_extract_packed_checked_spans"    : "k-mers",
-    "spaced_kmer_extract_ascii_unchecked_spans"   : "k-mers",
-    "spaced_kmer_extract_ascii_checked_spans"     : "k-mers",
-    "char_encoder"                                : "nucleotides",
-    "sequence_pack_unchecked"                     : "nucleotides",
-    "sequence_pack_checked"                       : "nucleotides",
-    "bit_extract_weights"                         : "ops",
-    "bit_extract_blocks"                          : "ops",
+    "bit_extract_blocks" : "bit extractions",
+    "bit_extract_weights": "bit extractions",
+    "char_encoder"       : "nucleotides",
+    "for_each_scaling"   : "k-mers",
+    "kmer_clark"         : "k-mers",
+    "duohash_single"     : "input bases and seeds",
+    "duohash_multi"      : "input bases and seeds",
 }
+for _check in ("checked", "unchecked"):
+    SUITE_UNIT_NOUN[f"kmer_extract_ascii_{_check}"] = "k-mers"
+    SUITE_UNIT_NOUN[f"kmer_extract_packed_{_check}"] = "k-mers"
+    SUITE_UNIT_NOUN[f"sequence_pack_{_check}"] = "nucleotides"
+    for _input in ("ascii", "packed"):
+        for _masks in ("single", "multi", "spans"):
+            SUITE_UNIT_NOUN[f"spaced_kmer_extract_{_input}_{_check}_{_masks}"] = "spaced k-mers"
 
 # The singular of each noun, for the time per unit: "Time per k-mer [ns]".
 UNIT_NOUN_SINGULAR = {
-    "k-mers" : "k-mer",
-    "nucleotides"  : "nucleotide",
-    "ops"    : "operation",
+    "k-mers"               : "k-mer",
+    "spaced k-mers"        : "spaced k-mer",
+    "nucleotides"          : "nucleotide",
+    "bit extractions"      : "bit extraction",
+    "input bases and seeds": "input base and seed",
+    "k-mers and spaced k-mers": "k-mer or spaced k-mer",
+}
+
+# The note on the axis of the suites whose unit is not ours.
+UNIT_NOTE = {
+    "duohash_single": "DuoHash's unit",
+    "duohash_multi" : "DuoHash's unit",
 }
 
 # Fixed divisor for throughput display: always giga-<unit>/s, even for the couple of suites whose
@@ -1507,15 +1507,14 @@ THROUGHPUT_PREFIX = "G"
 
 
 def unit_noun_for_suite(suite: str | None) -> str:
-    """Return the throughput noun (e.g. "k-mers", "nucleotides", "ops") for a suite name, falling
-    back to the generic "ops" for anything not in SUITE_UNIT_NOUN (unknown/missing suite)."""
-    if suite is None:
-        return "ops"
+    """The throughput noun of a suite, such as "k-mers", see SUITE_UNIT_NOUN, also of the name of a
+    pair of suites without the check, see single_suite(); stops on any other name."""
     if suite in SUITE_UNIT_NOUN:
         return SUITE_UNIT_NOUN[suite]
-    # The name of a pair of suites without the check, see single_suite().
     nouns = {n for s, n in SUITE_UNIT_NOUN.items() if without_check(s) == suite}
-    return nouns.pop() if len(nouns) == 1 else "ops"
+    if len(nouns) != 1:
+        raise SystemExit(f"No unit for the suite {suite!r}, see SUITE_UNIT_NOUN in plot_common.py")
+    return nouns.pop()
 
 
 def ns_per_op_to_throughput(ns_per_op):
@@ -1552,13 +1551,100 @@ def without_check(suite: str) -> str:
     return re.sub(r"_(un)?checked(?=_|$)", "", suite)
 
 
-def ylabel_for_unit(unit: str, suite: str | None = None) -> str:
-    """Y-axis label for the selected --unit, both with the noun of the suite: "Time per <noun> [ns]"
-    for "ns", such as "Time per k-mer [ns]", or "Throughput [G <noun>/s]" for "ops"."""
-    noun = unit_noun_for_suite(suite)
+def ylabel_for_unit(unit: str, suite: str | None = None, noun: str | None = None) -> str:
+    """Y-axis label for the selected --unit, both with the noun of the suite, or the given `noun`:
+    "Time per <noun> [ns]" for "ns", such as "Time per k-mer [ns]", or "Throughput [G <noun>/s]"
+    for "ops"; with the note of UNIT_NOTE, if any."""
+    noun = noun or unit_noun_for_suite(suite)
     if unit == "ns":
-        return f"Time per {UNIT_NOUN_SINGULAR.get(noun, noun)} [ns]"
-    return f"Throughput [{THROUGHPUT_PREFIX} {noun}/s]"
+        label = f"Time per {UNIT_NOUN_SINGULAR[noun]} [ns]"
+    else:
+        label = f"Throughput [{THROUGHPUT_PREFIX} {noun}/s]"
+    return f"{label}\n({UNIT_NOTE[suite]})" if suite in UNIT_NOTE else label
+
+
+# The title of each suite: what it extracts, from which input, with which check. suite_title()
+# adds the parameters of a figure: k, the masks, and the callback form.
+SUITE_TITLES = {
+    "bit_extract_blocks" : "Bit extraction over the number of blocks",
+    "bit_extract_weights": "Bit extraction over the mask weight",
+    "char_encoder"       : "Encoding characters to two-bit codes",
+    "for_each_scaling"   : "for_each() over the input length",
+    "kmer_clark"         : "k-mers from ASCII: CLARK and fisk",
+    "duohash_single"     : "Spaced k-mers in DuoHash's benchmark, one mask",
+    "duohash_multi"      : "Spaced k-mers in DuoHash's benchmark, all masks of a set",
+}
+_INPUT_TITLES = {"ascii": "from ASCII", "packed": "from packed input"}
+for _check in ("checked", "unchecked", "checked and unchecked"):
+    _key = "" if _check == "checked and unchecked" else f"_{_check}"
+    for _input, _from in _INPUT_TITLES.items():
+        SUITE_TITLES[f"kmer_extract_{_input}{_key}"] = f"k-mers {_from}, {_check}"
+        for _masks in ("single", "multi", "spans"):
+            SUITE_TITLES[f"spaced_kmer_extract_{_input}{_key}_{_masks}"] = (
+                f"Spaced k-mers {_from}, {_check}"
+            )
+    SUITE_TITLES[f"sequence_pack{_key}"] = f"Packing ASCII into two-bit codes, {_check}"
+
+# The log of a run, next to its tables, with the numbers of masks.
+RUN_LOG = "log.txt"
+
+
+def masks_per_position(paths, mask_set: str | None) -> int:
+    """
+    The number of masks per position of the multi-mask suites, from the log of each run of the
+    tables or run folders `paths`: of the mask set `mask_set`, or of every set, if None. Stops
+    unless all runs, all sets, and all runs logged in one log (a rerun appends its log) agree.
+    """
+    counts = set()
+    for path in paths:
+        folder = Path(path) if Path(path).is_dir() else Path(path).parent
+        log = folder / RUN_LOG
+        sets = re.findall(r"Using \d+ multi mask sets with \{ ([\d ]+) \} masks",
+                          log.read_text() if log.is_file() else "")
+        if not sets:
+            raise SystemExit(f"{log}: no numbers of masks of the multi-mask sets")
+        for line in sets:
+            numbers = [int(n) for n in line.split()]
+            counts.update(numbers if mask_set is None else [numbers[int(mask_set)]])
+    if len(counts) != 1:
+        raise SystemExit(f"Several numbers of masks per position, {sorted(counts)}, in the logs of "
+                         f"{list(map(str, paths))}")
+    return counts.pop()
+
+
+def suite_title(suite: str, paths=(), vary=(), form: str | None = None) -> str:
+    """
+    The title of a figure of `suite` (or of a pair of suites, see single_suite()), see
+    SUITE_TITLES, with its parameters: k = 31 at the fixed point for the suites with k, one mask at
+    a time for the single-mask suites, the span for the span sweeps, the number of masks per position for the multi-mask ones
+    (from the logs of the runs of `paths`, at the mask set of the fixed point, or of every set if
+    the figure shows them), and ", SIMD vectors" for the callback with vectors, or both forms.
+    `vary` are the case fields that the figure shows, which are not fixed, such as k on the x-axis.
+    """
+    if suite not in SUITE_TITLES:
+        raise SystemExit(f"No title for the suite {suite!r}, see SUITE_TITLES in plot_common.py")
+    title = SUITE_TITLES[suite]
+    fields = set().union(
+        *(f for s, f in CASE_FIELDS.items() if suite in (s, without_check(s)))
+    )
+    if "k" in fields and "k" not in vary:
+        title += f", k = {FIXED_POINT['k']}"
+    if suite.startswith("duohash"):
+        pass  # DuoHash's titles name their masks, see SUITE_TITLES.
+    elif suite.endswith("_single"):
+        title += ", one mask at a time"
+    elif suite.endswith("_spans"):
+        title += ", over the span of the mask"
+    elif suite.endswith("_multi"):
+        mask_set = None if "mask_set" in vary else FIXED_POINT["mask_set"]
+        title += f", {masks_per_position(paths, mask_set)} masks per position"
+    if form == "vectors":
+        title += ", SIMD vectors"
+    elif form == "both":
+        title += ", single k-mers and SIMD vectors"
+    elif form not in (None, "scalars"):
+        raise ValueError(f"Unknown callback form {form!r}")
+    return title
 
 
 def compute_axis_limits(values, scale: str, headroom: float = 1.05) -> tuple[float, float]:
@@ -1662,6 +1748,7 @@ BENCHMARK_COLORS.update(PACKED_KMER_VARIANT_COLORS)
 def plot_axis_grid(
     csv_paths, load_pivot, axis_labels, axis_colors, default_title,
     outpath, unit, scale, y_min, y_max, title=None, xtick_label=lambda t: t,
+    noun=None, title_vary=(), title_form=None,
 ):
     """
     Grid of grouped bar charts, one panel per CPU/compiler (one CSV each, or a list of the CSVs of
@@ -1672,7 +1759,9 @@ def plot_axis_grid(
     `load_pivot(csv_path, unit)` returns (suite, pivot), for one entry of `csv_paths`, with pivot
     index = technique, columns = axis values in display order, values in the display unit.
     `axis_labels`/`axis_colors` map each axis value to its legend label and bar color;
-    `xtick_label` maps a technique to its tick label.
+    `xtick_label` maps a technique to its tick label. The title is `title`, or that of the suite,
+    see suite_title() with `title_vary` and `title_form`, and `default_title`, if any, after it; the
+    unit of the axis is that of the suite, or `noun`, see ylabel_for_unit().
     """
     entries = [(p, platform_from_csv_path(p if isinstance(p, str) else p[0])) for p in csv_paths]
     entries.sort(key=lambda e: platform_compiler_sort_key(e[1]))
@@ -1745,7 +1834,7 @@ def plot_axis_grid(
                     )
 
         ax.set_title(label)
-        ax.set_ylabel(ylabel_for_unit(unit, suite))
+        ax.set_ylabel(ylabel_for_unit(unit, suite, noun))
         ax.set_xticks(x)
         ax.set_xticklabels([xtick_label(t) for t in techniques], rotation=45, ha="right")
         ax.set_ylim(axis_y_min, axis_y_max)
@@ -1757,7 +1846,11 @@ def plot_axis_grid(
 
     # One shared legend below all panels, instead of one per panel, where it would cover bar labels.
     handles, labels = axes[0][0].get_legend_handles_labels()
-    fig.suptitle(title or f"{suite}: {default_title}")
+    if title is None:
+        paths = [p if isinstance(p, str) else p[0] for p in csv_paths]
+        title = suite_title(suite, paths, title_vary, title_form)
+        title += f": {default_title}" if default_title else ""
+    fig.suptitle(title)
     fig.legend(handles, labels, loc="outside lower center", ncol=len(labels))
 
     if outpath:

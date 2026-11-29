@@ -69,34 +69,6 @@ mpl.rcParams["hatch.linewidth"] = 0.7
 sys.path.insert(0, '.')
 from plot_common import *
 
-TITLE_FROM_FILENAME = {
-    "bit_extract_weights.csv": "Bit extract with different mask weights",
-    "bit_extract_blocks.csv":  "Bit extract with different block sizes in the mask",
-    "char_encoder.csv":        "Character encoding to two-bit codes",
-    # The checked and unchecked extraction from ASCII are plotted together, see plot_summaries.sh.
-    "kmer_extract_ascii_checked.csv":
-        "Extraction from sequence to two-bit coded k-mers",
-    "kmer_extract_ascii_unchecked.csv":
-        "Extraction from sequence to two-bit coded k-mers",
-    "kmer_extract_packed_unchecked.csv":
-        "Extraction from a packed two-bit sequence to k-mers",
-    "spaced_kmer_extract_ascii_checked_multi.csv":
-        "Extraction from sequence to spaced k-mers with multiple masks",
-    "spaced_kmer_extract_ascii_checked_single.csv":
-        "Extraction from sequence to spaced k-mers with a single mask",
-    "spaced_kmer_extract_packed_unchecked_multi.csv":
-        "Extraction from a packed two-bit sequence to spaced k-mers with multiple masks",
-    "spaced_kmer_extract_packed_unchecked_single.csv":
-        "Extraction from a packed two-bit sequence to spaced k-mers with a single mask",
-    "spaced_kmer_extract_packed_checked_multi.csv":
-        "Extraction from a packed two-bit sequence with validity to valid spaced k-mers with "
-        "multiple masks",
-    "spaced_kmer_extract_packed_checked_single.csv":
-        "Extraction from a packed two-bit sequence with validity to valid spaced k-mers with a "
-        "single mask",
-    "kmer_clark.csv":          "K-mer Clark test",
-}
-
 
 def load_one(
     csv_path: str,
@@ -286,7 +258,11 @@ def main(argv=None) -> None:
     ap.add_argument(
         "--title",
         default=None,
-        help="Plot title override.",
+        help="Plot title override (default: the title of the suite, see suite_title()).",
+    )
+    ap.add_argument(
+        "--panel", default=None,
+        help="The letter of the plot as a panel of a figure, such as a, before the title.",
     )
     add_unit_scale_args(ap)
     ap.add_argument(
@@ -557,13 +533,9 @@ def main(argv=None) -> None:
     #      Axes and finalization
     # --------------------------------------
 
-    title = args.title
-    if title is None:
-        first_file = Path(files[0]).name
-        title = TITLE_FROM_FILENAME.get(
-            first_file,
-            f"{suite} cross-platform summary" if suite else "Cross-platform summary",
-        )
+    title = args.title or suite_title(suite, files)
+    if args.panel:
+        title = f"({args.panel}) {title}"
 
     ax.set_title(title)
     ax.set_ylabel(ylabel_for_unit(args.unit, suite))

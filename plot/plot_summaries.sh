@@ -562,7 +562,7 @@ if build_file_args "spaced_kmer_extract_ascii_checked_single.csv" \
         --mode main \
         --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${Y_LIM:+--y-max "$Y_LIM"} \
         --no-legend \
-        --title "(a) Extraction from sequence to spaced k-mers with a single mask" \
+        --panel a \
         --out "${OUT}/Fig2a.${ext}"
 
       # Multi mask spaced kmers
@@ -570,7 +570,7 @@ if build_file_args "spaced_kmer_extract_ascii_checked_single.csv" \
         --mode main \
         --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${Y_LIM:+--y-max "$Y_LIM"} \
         --legend-outside \
-        --title "(b) Extraction from sequence to spaced k-mers with multiple masks" \
+        --panel b \
         --out "${OUT}/Fig2b.${ext}"
     done
   done
@@ -679,7 +679,6 @@ if [[ "$SINK" == "barrier" ]] && ((${#args_duohash[@]} > 0)); then
           run_job python ./plot/plot_bars_per_cpu.py "${args_duohash[@]}" \
             --mode "$mode" --unit "${combo%%:*}" --scale "${combo##*:}" \
             --suite "duohash_${suite}" --legend-outside \
-            --title "Spaced k-mer extraction, existing implementations, ${suite}" \
             --out "${OUT}/DuoHash_${suite}_${mode}.${ext}"
         done
       done

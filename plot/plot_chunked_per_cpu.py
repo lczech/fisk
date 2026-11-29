@@ -146,6 +146,7 @@ def main():
         out, args.unit, args.scale, args.y_min, args.y_max,
         args.title
         or "K-mer extraction from ASCII: the fastest direct, chunked, and pack then extract",
+        noun="k-mers and spaced k-mers",
     )
 
 

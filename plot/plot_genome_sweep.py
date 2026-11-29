@@ -154,8 +154,9 @@ def main():
     y_min, y_max = compute_axis_limits(values, args.scale, headroom=1.15)
     axes[0, 0].set_ylim(args.y_min if args.y_min is not None else y_min,
                         args.y_max if args.y_max is not None else y_max)
-    for ax in axes[:, 0]:
-        ax.set_ylabel(ylabel_for_unit(args.unit, "for_each_scaling"))
+    # The panels of k-mers in the first row, those of spaced k-mers in the second, see PANELS.
+    for ax, noun in zip(axes[:, 0], ("k-mers", "spaced k-mers")):
+        ax.set_ylabel(ylabel_for_unit(args.unit, noun=noun))
     handles = [
         mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(f), edgecolor="white",
                           linewidth=0, label=f) for f in families

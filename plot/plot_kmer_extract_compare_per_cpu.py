@@ -46,6 +46,8 @@ from plot_common import (
     require_distinct_runs,
     require_unique_variants,
     select_callback_form,
+    single_suite,
+    suite_title,
     warn,
     ylabel_for_unit,
 )
@@ -144,11 +146,13 @@ def platform_order_for(df: pd.DataFrame) -> List[str]:
 
 
 def plot_grouped_bars(
-    df: pd.DataFrame, point: tuple, out_path: str, mode: str, unit: str, scale: str
+    df: pd.DataFrame, point: tuple, out_path: str, mode: str, unit: str, scale: str, title: str
 ) -> None:
     """
-    One group of bars per platform/compiler, one bar per variant within each group, so bars for variants run on the same platform sit next to each
-    other for direct comparison, and a given variant's color is consistent across every group.
+    One group of bars per platform/compiler, one bar per variant within each group, so bars for
+    variants run on the same platform sit next to each other for direct comparison, and a given
+    variant's color is consistent across every group; with the `title` of the suite above the case
+    point.
     """
     sub = point_rows(df, point)
     variants = variant_order_for(sub)
@@ -175,7 +179,7 @@ def plot_grouped_bars(
     ax.set_xticklabels(platforms, rotation=30, ha="right")
     ax.set_ylabel(ylabel_for_unit(unit, sub["suite"].iloc[0]))
     apply_yscale(ax, scale)
-    ax.set_title(f"{point_label(df, point)} -- all variants, grouped by platform/compiler")
+    ax.set_title(f"{title}\n{point_label(df, point)}")
     ax.grid(True, axis="y", linestyle="--", alpha=0.5)
 
     handles, labels = ax.get_legend_handles_labels()
@@ -242,9 +246,11 @@ def main():
         path = os.path.join(out_dir, f"{args.name}_{plot}_{args.mode}.png")
         return apply_unit_scale_suffix(path, args.unit, args.scale, args.sink)
 
+    # The title of the suite, with the fields of the case points as shown, not fixed.
+    title = suite_title(single_suite(df), files, tuple(point_fields(df)))
     for point in case_points(df):
         tag = point_label(df, point, sep="_").replace("=", "")
-        plot_grouped_bars(df, point, out(f"bars_{tag}"), args.mode, args.unit, args.scale)
+        plot_grouped_bars(df, point, out(f"bars_{tag}"), args.mode, args.unit, args.scale, title)
 
 
 if __name__ == "__main__":

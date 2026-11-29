@@ -184,7 +184,7 @@ def main():
         usable, load, labels, colors,
         "per " + " and ".join(fields),
         out, args.unit, args.scale, args.y_min, args.y_max, args.title,
-        xtick_label=lambda t: label_for_mode(t, args.mode),
+        xtick_label=lambda t: label_for_mode(t, args.mode), title_vary=fields,
     )
 
 

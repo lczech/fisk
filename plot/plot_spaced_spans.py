@@ -112,7 +112,8 @@ def plot_across_cpus(entries, loaded, suite, args):
     ax.grid(True, which="both", linestyle="--", alpha=0.5)
     fig.legend(loc="outside lower center", ncol=2, fontsize=11)
     fig.suptitle(
-        args.title or f"{suite}: the variant of for_each_spaced_kmer() per CPU and compiler"
+        args.title
+        or f"{suite_title(suite)}: the variant of for_each_spaced_kmer() per CPU and compiler"
     )
     return fig
 
@@ -130,7 +131,8 @@ def main():
         help="Output image path (if omitted, show interactively).",
     )
     ap.add_argument(
-        "--title", default=None, help="Figure title override (default: the suite name).",
+        "--title", default=None,
+        help="Figure title override (default: the title of the suite, see suite_title()).",
     )
     ap.add_argument(
         "--across-cpus", action="store_true",
@@ -211,7 +213,7 @@ def main():
             for h, l in zip(*ax.get_legend_handles_labels()):
                 handles.setdefault(l, h)
     fig.legend(handles.values(), handles.keys(), loc="outside lower center", ncol=2 * ncols)
-    fig.suptitle(args.title or suite)
+    fig.suptitle(args.title or suite_title(suite))
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:

@@ -200,7 +200,8 @@ def main():
         y_min /= 3
     axes[0].set_ylim(args.y_min if args.y_min is not None else y_min,
                      args.y_max if args.y_max is not None else y_max)
-    axes[0].set_ylabel(ylabel_for_unit(args.unit, "for_each_scaling"))
+    for ax, noun in zip(axes, ("k-mers", "spaced k-mers")):
+        ax.set_ylabel(ylabel_for_unit(args.unit, noun=noun))
     fig.suptitle("Example: k-mers of the human genome")
     fig.tight_layout()
 

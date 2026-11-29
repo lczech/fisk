@@ -62,6 +62,8 @@ SERIES = {
     "spaced_kmer_checked"   : ("spaced k-mers, checked",   "tab:red",  "-"),
     "spaced_kmer_unchecked" : ("spaced k-mers, unchecked", "tab:red",  "--"),
 }
+# The unit of each series, for the axis label.
+SERIES_NOUNS = {key: "spaced k-mers" if key.startswith("spaced") else "k-mers" for key in SERIES}
 CALLBACKS = {
     "scalars" : "One k-mer at a time",
     "vectors" : "With vectors",
@@ -149,8 +151,8 @@ def plot_grid(df, keys, args):
         ax.set_visible(False)
     for ax in axes[-1]:
         ax.set_xlabel("Input length [nucleotides]")
-    for row in axes:
-        row[0].set_ylabel(ylabel_for_unit(args.unit, "for_each_scaling"))
+    for ax, key in zip(axes.flat, keys):
+        ax.set_ylabel(ylabel_for_unit(args.unit, noun=SERIES_NOUNS[key]))
     apply_yscale(axes[0][0], args.scale)
     y_min, y_max = compute_axis_limits(df["display_value"], args.scale)
     axes[0][0].set_ylim(args.y_min if args.y_min is not None else y_min,
@@ -277,7 +279,10 @@ def main():
     y_min, y_max = compute_axis_limits(df["display_value"], args.scale)
     axes[0].set_ylim(args.y_min if args.y_min is not None else y_min,
                      args.y_max if args.y_max is not None else y_max)
-    axes[0].set_ylabel(ylabel_for_unit(args.unit, "for_each_scaling"))
+    nouns = {SERIES_NOUNS[key] for key in df["series"].unique()}
+    axes[0].set_ylabel(ylabel_for_unit(
+        args.unit, noun=nouns.pop() if len(nouns) == 1 else "k-mers and spaced k-mers"
+    ))
     fig.suptitle(SERIES[args.series][0] if across else platforms[0])
     if shortest < args.min_length:
         fig.text(

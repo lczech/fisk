@@ -175,7 +175,12 @@ def main():
 
     cpu = platform_from_csv_path(args.csv).replace("_", " ")
     suite = args.suite
-    base_title = args.title or (suite if suite else cpu)
+    # The callback forms of the variants of the mode, for the title.
+    forms = set(callback_forms(filter_mode(df, args.mode))) - {None}
+    form = "both" if len(forms) > 1 else (forms.pop() if forms else None)
+    base_title = args.title or (
+        f"{cpu}\n{suite_title(single_suite(df, suite), [args.csv], ('mask_set',), form)}"
+    )
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
 

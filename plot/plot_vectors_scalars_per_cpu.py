@@ -167,10 +167,9 @@ def main():
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     plot_axis_grid(
         usable, lambda path, unit: load_technique_form_pivot(path, unit, args.mode),
-        FORM_LABELS, FORM_COLORS,
-        "SIMD extraction, vectors vs. single k-mers",
+        FORM_LABELS, FORM_COLORS, None,
         out, args.unit, args.scale, args.y_min, args.y_max, args.title,
-        xtick_label=lambda t: re.sub(r"^(rolling|bytewise)_simd_", "", t),
+        xtick_label=lambda t: re.sub(r"^(rolling|bytewise)_simd_", "", t), title_form="both",
     )
 
 

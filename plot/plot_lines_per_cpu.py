@@ -56,6 +56,7 @@ from plot_common import (
     require_unique_variants,
     select_callback_form,
     single_suite,
+    suite_title,
     warn,
     ylabel_for_unit,
 )
@@ -100,7 +101,8 @@ def main():
                         help="Encoding of the rows of the k-mer suites (default: acgt)")
     parser.add_argument("--layout", default=FIXED_POINT["layout"],
                         help="Layout of the rows of the k-mer suites (default: lsb)")
-    parser.add_argument("--title", default=None, help="Figure title (default: none)")
+    parser.add_argument("--title", default=None, help="Figure title (default: the title of "
+                        "the suite, see suite_title())")
     parser.add_argument("--out", default=None, help="Output image file; if omitted, shows "
                         "interactively")
     add_mode_arg(parser)
@@ -192,8 +194,7 @@ def main():
         for c in compilers
     ]
     labels = [benchmark_label(name) for name in names] + compilers
-    if args.title:
-        fig.suptitle(args.title)
+    fig.suptitle(args.title or suite_title(suite, present, (xfield,)))
     bottom = legend_height / fig.get_figheight()
     fig.tight_layout(rect=(0, bottom, 1, 1))
     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, bottom), ncol=4,
