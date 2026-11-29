@@ -40,7 +40,7 @@ The mode (`sink.hpp`) sets what each variant does with its results:
  - `write` stores them in a small buffer, as a consumer that keeps its results does.
 
 These modes thus reflect different aspects that a compiler might utilize and optimize differently in real code with user callbacks as well.
-The `sequence_pack_*` and `kmer_clark` suites do not use the mode, and their `sink` column is always `sum`.
+The `sequence_pack_*` and `kmer_clark` suites do not use the mode, and their `sink` column is `none`.
 
 ## Suites
 

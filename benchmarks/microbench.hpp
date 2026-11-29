@@ -115,16 +115,19 @@ inline void write_csv_header(std::ostream& os)
     os << "suite,case,benchmark,sink,ns_per_op,ns_per_op_median,ns_per_op_mean,rounds,repeats\n";
 }
 
+// The sink name of the suites that do not use the Sink strategies of sink.hpp, such as the packing,
+// whose result is its output buffer: their rows are the same in every sink mode.
+inline constexpr char const* kNoSinkName = "none";
+
 // sink_name identifies which Sink strategy (see sink.hpp) produced every row of this call: the
-// same one for all of them, since it is chosen once per binary at compile time. Suites that don't
-// use the Sink abstraction yet fall back to the default "sum", which already describes their
-// plain accumulation.
+// same one for all of them, since it is chosen once per binary at compile time, as kSinkName; or
+// kNoSinkName for the suites without one.
 inline void write_csv_rows(
     std::ostream& os,
     std::string_view suite,
     std::string_view case_label,
     std::vector<Result> const& results,
-    std::string_view sink_name = "sum",
+    std::string_view sink_name,
     int precision = 6
 ) {
     os << std::fixed << std::setprecision(precision);

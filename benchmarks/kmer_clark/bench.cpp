@@ -40,5 +40,5 @@ void bench_kmer_clark(
     );
 
     std::string case_label = "n/a";
-    write_csv_rows(csv_os, suite_title, case_label, results);
+    write_csv_rows(csv_os, suite_title, case_label, results, kNoSinkName);
 }

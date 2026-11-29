@@ -203,7 +203,7 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             )
         );
-        write_csv_rows(csv_os, suite_title, "encoding=acgt;layout=lsb", results);
+        write_csv_rows(csv_os, suite_title, "encoding=acgt;layout=lsb", results, kNoSinkName);
     }
 
     // -----------------------------------------------------------------------
@@ -374,7 +374,7 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             )
         );
-        write_csv_rows(csv_os, suite_title, "encoding=acgt;layout=msb", results);
+        write_csv_rows(csv_os, suite_title, "encoding=acgt;layout=msb", results, kNoSinkName);
     }
 
     // -----------------------------------------------------------------------
@@ -545,7 +545,7 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             )
         );
-        write_csv_rows(csv_os, suite_title, "encoding=actg;layout=lsb", results);
+        write_csv_rows(csv_os, suite_title, "encoding=actg;layout=lsb", results, kNoSinkName);
     }
 
     // -----------------------------------------------------------------------
@@ -716,6 +716,6 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             )
         );
-        write_csv_rows(csv_os, suite_title, "encoding=actg;layout=msb", results);
+        write_csv_rows(csv_os, suite_title, "encoding=actg;layout=msb", results, kNoSinkName);
     }
 }
