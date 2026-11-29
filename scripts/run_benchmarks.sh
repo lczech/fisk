@@ -9,7 +9,8 @@
 # The results go to results/<CPU>/<Compiler>_<version>/<mode>/, e.g.
 # results/Intel_Core_7_240H/GCC_15/sum/, with one CSV per suite, the system and benchmark settings
 # in sys_info.txt, and the output in log.txt; names have underscores instead of spaces. Existing
-# results of the same CPU, compiler and mode are moved to results/_archive/<date>/ first.
+# results of the same CPU, compiler and mode are moved to results/_archive/<date>/ first. All that
+# the script prints also goes to results/<CPU>/run_log_<date>.txt.
 #
 # Each build writes its benchmark program to bin/ under a name of its own, such as
 # bin/fisk_benchmarks_gcc_15_sum, the same as its build folder build-bench/gcc_15_sum/.
@@ -19,6 +20,11 @@
 # each compiler, this runs the example on the genome with that compiler, see example/README.md,
 # into results/<CPU>/<Compiler>_<version>/human_genome.csv. The first run downloads the genome
 # into example/data/ (0.9 GB, 3.1 GB unpacked); --skip-genome skips the sweep and the example.
+#
+# Last, with each compiler, this runs the benchmark of DuoHash, an external implementation that the
+# results compare against, three times, via scripts/run_duohash.sh, into
+# results/<CPU>/<Compiler>_<version>/DuoHash/. The first run clones the DuoHash fork into
+# build-bench/duohash/; --skip-duohash skips it, and --only-duohash runs only that.
 #
 # Requires CMake (3.20 or later) and a C++20 compiler. Written for bash 3.2, which macOS ships.
 
@@ -46,11 +52,15 @@ Options:
                       A copy of the human genome to use instead of the download, see
                       example/run_human_genome.sh.
   --skip-genome       Do not run the genome sweep and the example on the human genome.
+  --skip-duohash      Do not run the DuoHash benchmark.
+  --only-duohash      Run only the DuoHash benchmark, not the suites, the genome sweep, and the
+                      example.
   -h, --help          Show this help.
 
 Everything after -- is passed to fisk_benchmarks, e.g. -- -k 31 --sample-ms 5, or
 -- --suites bit_extract_weights,bit_extract_blocks to run only those suites; as the previous
-results of each mode are moved to the archive first, use --results-dir and --skip-genome for that.
+results of each mode are moved to the archive first, use --results-dir, --skip-genome, and
+--skip-duohash for that.
 See bin/fisk_benchmarks --help for those options.
 EOF
 }
@@ -58,6 +68,9 @@ EOF
 # ------------------------------------------------------------------------
 #   Options
 # ------------------------------------------------------------------------
+
+# The options as given, for the run of this script through its log, see below.
+ARGS=( "$@" )
 
 COMPILERS=""
 MODES="sum barrier write"
@@ -67,6 +80,8 @@ CPU_LABEL=""
 RESULTS_ROOT=""
 GENOME_FILE=""
 SKIP_GENOME=0
+SKIP_DUOHASH=0
+ONLY_DUOHASH=0
 BENCH_ARGS=()
 
 while [ $# -gt 0 ]; do
@@ -87,6 +102,8 @@ while [ $# -gt 0 ]; do
         --results-dir) RESULTS_ROOT="$2"; shift 2 ;;
         --genome-file) GENOME_FILE="$2"; shift 2 ;;
         --skip-genome) SKIP_GENOME=1; shift ;;
+        --skip-duohash) SKIP_DUOHASH=1; shift ;;
+        --only-duohash) ONLY_DUOHASH=1; shift ;;
         -h|--help)   usage; exit 0 ;;
         --)          shift; BENCH_ARGS=("$@"); break ;;
         *)           echo "Error: unknown option '$1'" >&2; usage >&2; exit 1 ;;
@@ -100,10 +117,19 @@ for mode in $MODES; do
     esac
 done
 
+if [ "$ONLY_DUOHASH" -eq 1 ]; then
+    if [ "$SKIP_DUOHASH" -eq 1 ]; then
+        echo "Error: --only-duohash and --skip-duohash exclude each other." >&2
+        exit 1
+    fi
+    MODES=""
+    SKIP_GENOME=1
+fi
+
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RESULTS_ROOT="${RESULTS_ROOT:-${REPO_ROOT}/results}"
 OS="$(uname -s)"
-TIMESTAMP="$(date +%Y-%m-%d-%H-%M-%S)"
+TIMESTAMP="${FISK_RUN_TIMESTAMP:-$(date +%Y-%m-%d-%H-%M-%S)}"
 
 if ! command -v cmake > /dev/null 2>&1; then
     echo "Error: cmake is not installed." >&2
@@ -113,28 +139,6 @@ fi
 # ------------------------------------------------------------------------
 #   Compilers and labels
 # ------------------------------------------------------------------------
-
-# Default compilers, as C++ drivers.
-if [ -z "$COMPILERS" ]; then
-    if [ -n "${CXX:-}" ]; then
-        COMPILERS="$CXX"
-    elif [ "$OS" = "Darwin" ]; then
-        # gcc on macOS is another name for Apple Clang, so the system compiler is the only one.
-        COMPILERS="c++"
-    else
-        for c in g++ clang++; do
-            if command -v "$c" > /dev/null 2>&1; then
-                COMPILERS="$COMPILERS $c"
-            else
-                echo "Note: $c not found, skipping it."
-            fi
-        done
-    fi
-fi
-if [ -z "${COMPILERS// /}" ]; then
-    echo "Error: no compiler found." >&2
-    exit 1
-fi
 
 # C++ driver of a compiler name: gcc -> g++, gcc-15 -> g++-15, clang -> clang++.
 cxx_driver() {
@@ -198,6 +202,38 @@ if [ -z "$CPU_LABEL" ]; then
     fi
 fi
 
+# Everything that this script prints from here on also goes to a log of the run, in the folder of
+# the results of the CPU, as the run covers all compilers: the script runs itself again, with the
+# same options and time stamp, through tee, which the pipe waits for until the end of the output.
+RUN_LOG="${RESULTS_ROOT}/$(echo "$CPU_LABEL" | tr ' ' '_')/run_log_${TIMESTAMP}.txt"
+if [ -z "${FISK_RUN_TIMESTAMP:-}" ]; then
+    mkdir -p "$(dirname "$RUN_LOG")"
+    FISK_RUN_TIMESTAMP="$TIMESTAMP" bash "$0" ${ARGS[@]+"${ARGS[@]}"} 2>&1 | tee -a "$RUN_LOG"
+    exit "${PIPESTATUS[0]}"
+fi
+
+# Default compilers, as C++ drivers.
+if [ -z "$COMPILERS" ]; then
+    if [ -n "${CXX:-}" ]; then
+        COMPILERS="$CXX"
+    elif [ "$OS" = "Darwin" ]; then
+        # gcc on macOS is another name for Apple Clang, so the system compiler is the only one.
+        COMPILERS="c++"
+    else
+        for c in g++ clang++; do
+            if command -v "$c" > /dev/null 2>&1; then
+                COMPILERS="$COMPILERS $c"
+            else
+                echo "Note: $c not found, skipping it."
+            fi
+        done
+    fi
+fi
+if [ -z "${COMPILERS// /}" ]; then
+    echo "Error: no compiler found." >&2
+    exit 1
+fi
+
 # ------------------------------------------------------------------------
 #   Build jobs and CPU pinning
 # ------------------------------------------------------------------------
@@ -246,6 +282,7 @@ fi
 # ------------------------------------------------------------------------
 
 echo "CPU:        $CPU_LABEL"
+echo "Log:        $RUN_LOG"
 echo "Compilers:  $COMPILERS"
 echo "Modes:      $MODES"
 echo "Build jobs: $JOBS"
@@ -264,6 +301,15 @@ if [ "$SKIP_GENOME" -eq 0 ]; then
     fi
     if ! GENOME_FASTA="$("${REPO_ROOT}/example/run_human_genome.sh" "${fasta_args[@]}")"; then
         echo "Error: the genome is not available, see above, or use --skip-genome." >&2
+        exit 1
+    fi
+fi
+
+# The DuoHash fork, cloned before the runs, so that a failure shows before them.
+DUOHASH_SOURCE=""
+if [ "$SKIP_DUOHASH" -eq 0 ]; then
+    if ! DUOHASH_SOURCE="$("${REPO_ROOT}/scripts/run_duohash.sh" --download-only)"; then
+        echo "Error: DuoHash is not available, see above, or use --skip-duohash." >&2
         exit 1
     fi
 fi
@@ -369,6 +415,30 @@ for compiler in $COMPILERS; do
         else
             echo "Run failed: ${label}, human genome" >&2
             SUMMARY="${SUMMARY}  ${label}, human genome: failed\n"
+            FAILED=1
+        fi
+    fi
+
+    # The DuoHash benchmark, once per compiler, as it does not depend on the mode.
+    if [ -n "$DUOHASH_SOURCE" ]; then
+        echo
+        echo "=== ${label}, DuoHash ==="
+        duohash_dir="${RESULTS_ROOT}/${result_name}/DuoHash"
+        if [ -d "$duohash_dir" ]; then
+            archive_dir="${RESULTS_ROOT}/_archive/${TIMESTAMP}/${result_name}"
+            mkdir -p "$archive_dir"
+            mv "$duohash_dir" "$archive_dir/"
+            echo "Moved previous results to ${archive_dir}/DuoHash"
+        fi
+        duohash_args=( --compiler "$cxx" --source "$DUOHASH_SOURCE" --output "$duohash_dir" )
+        if [ ${#PIN[@]} -gt 0 ]; then
+            duohash_args+=( --cpu "$pin_cpu" )
+        fi
+        if "${REPO_ROOT}/scripts/run_duohash.sh" "${duohash_args[@]}"; then
+            SUMMARY="${SUMMARY}  ${label}, DuoHash: OK\n"
+        else
+            echo "Run failed: ${label}, DuoHash" >&2
+            SUMMARY="${SUMMARY}  ${label}, DuoHash: failed\n"
             FAILED=1
         fi
     fi
