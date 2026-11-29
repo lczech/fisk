@@ -40,13 +40,19 @@ shopt -s nullglob
 
 # The runs, results/<CPU>/<Compiler>/<sink>/, with their plots in figures/<CPU>/<Compiler>/<sink>/,
 # and their labels <CPU>_<Compiler>. The plots of the sinks of one CPU and compiler have the sink in
-# their names, so they share the label.
+# their names, so they share the label. As in plot_run.sh, only the sink folders are runs, not
+# other folders with a sys_info.txt, such as DuoHash/, nor the folders of old results.
 sources=()
 destinations=()
 run_dirs=()
 run_labels=()
 
 for info in "$indir"/*/*/*/sys_info.txt; do
+    case "$info" in
+        "$indir"/old_*|"$indir"/github_*) continue ;;
+        */sum/sys_info.txt|*/barrier/sys_info.txt|*/write/sys_info.txt) ;;
+        *) continue ;;
+    esac
     run_dir="${plotdir}/${info#"${indir}/"}"
     run_dir="${run_dir%/sys_info.txt}"
     compiler_dir="${run_dir%/*}"
