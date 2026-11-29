@@ -31,10 +31,10 @@ SINKS = ("sum", "barrier", "write")
 def platform_from_csv_path(csv_path: str) -> str:
     """The CPU and compiler of a result CSV, as a label, e.g. "Intel Core 7 240H, GCC 15" for
     results/Intel_Core_7_240H/GCC_15/sum/<suite>.csv, as scripts/run_benchmarks.sh writes them, and
-    for results/Intel_Core_7_240H/GCC_15/DuoHash.csv, next to the sink folders. For other paths,
-    such as the flat folders of the CI, it is the name of the folder of the CSV."""
+    for results/Intel_Core_7_240H/GCC_15/DuoHash/best_of_3.csv, next to the sink folders. For
+    other paths, such as the flat folders of the CI, it is the name of the folder of the CSV."""
     d = Path(csv_path).resolve().parent
-    if d.name in SINKS:
+    if d.name in SINKS or d.name == DUOHASH_FOLDER:
         d = d.parent
     elif not any((d / sink).is_dir() for sink in SINKS):
         return d.name
@@ -229,6 +229,43 @@ def drop_incomplete_variants(df: pd.DataFrame, group=()) -> pd.DataFrame:
 
 
 # -------------------------------------------------------------------------------------------------
+#     DuoHash
+# -------------------------------------------------------------------------------------------------
+
+# The folder of the results of the external DuoHash benchmark in each CPU/compiler folder, next to
+# the sink folders; the plots read its best_of_3.csv (results/README.md).
+DUOHASH_FOLDER = "DuoHash"
+
+# The mask sets of the DuoHash results, in the order of the multi-mask sets of fisk's benchmarks
+# (benchmarks/main.cpp), whose index is the `mask_set` field of their cases.
+DUOHASH_MASK_SETS = ["W10L15", "W14L31", "W18L31", "W22L31", "W26L31", "W32L45"]
+
+# The suites of the DuoHash results, one mask of each set and all masks of each set, by their
+# names here.
+DUOHASH_SUITES = {"single": "duohash_single", "multi": "duohash_multi"}
+
+
+def read_duohash_csv(path) -> pd.DataFrame:
+    """
+    The rows of a DuoHash best_of_3.csv in the shape of the suites: its suites as in
+    DUOHASH_SUITES, and the mask set of its case, such as "W22L31", as "mask_set=3;span=31", with
+    the index of DUOHASH_MASK_SETS. The file has none of the other columns of the suites. Stops on
+    an unknown suite or mask set.
+    """
+    df = pd.read_csv(path)
+    unknown = sorted(set(df["suite"]) - set(DUOHASH_SUITES)) + sorted(
+        set(df["case"]) - set(DUOHASH_MASK_SETS)
+    )
+    if unknown:
+        raise SystemExit(f"Unknown DuoHash suites or mask sets in {path}: {unknown}")
+    df["suite"] = df["suite"].map(DUOHASH_SUITES)
+    df["case"] = df["case"].map(
+        lambda name: f"mask_set={DUOHASH_MASK_SETS.index(name)};span={name.split('L')[1]}"
+    )
+    return df
+
+
+# -------------------------------------------------------------------------------------------------
 #     Callback Forms
 # -------------------------------------------------------------------------------------------------
 
@@ -241,11 +278,10 @@ CALLBACK_SUITE_PREFIXES = ("kmer_extract_", "spaced_kmer_extract_")
 CALLBACK_SUITES = {"kmer_clark", "genome_sweep", "for_each_scaling"}
 
 # The suites without a callback: the bit extraction, the character encoders, the packing, and the
-# suites "single" and "multi" (one mask, several masks) of DuoHash.csv, the external DuoHash
-# benchmark.
+# DuoHash suites, see read_duohash_csv().
 NO_CALLBACK_SUITES = {
     "bit_extract_weights", "bit_extract_blocks", "char_encoder",
-    "sequence_pack_checked", "sequence_pack_unchecked", "single", "multi",
+    "sequence_pack_checked", "sequence_pack_unchecked", "duohash_single", "duohash_multi",
 }
 
 

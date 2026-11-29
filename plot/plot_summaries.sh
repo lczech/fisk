@@ -652,6 +652,8 @@ if build_file_args "genome_sweep.csv"; then
   wait
 fi
 
+# The DuoHash suites, one mask and several masks, as duohash_<suite>, see read_duohash_csv() in
+# plot_common.py.
 DUOHASH_SUITES=(
   "single"
   "multi"
@@ -661,11 +663,12 @@ DUOHASH_SUITES=(
 # DuoHash run.
 DUOHASH_CPUS=( "${CPUS[@]/Apple_M5/Apple_M1_Pro}" )
 
-# DuoHash is an external benchmark, independent of the sink mode, with one DuoHash.csv per CPU and
-# compiler next to the sink folders; plotted once, with the barrier mode, the main one.
+# DuoHash is an external benchmark, independent of the sink mode, with one DuoHash/best_of_3.csv
+# per CPU and compiler next to the sink folders, see results/README.md; plotted once, with the
+# barrier mode, the main one.
 args_duohash=()
 for cpu in "${DUOHASH_CPUS[@]}"; do
-  for f in "${ROOT}/${cpu}"/*/DuoHash.csv; do
+  for f in "${ROOT}/${cpu}"/*/DuoHash/best_of_3.csv; do
     [[ -f "$f" ]] && args_duohash+=( --file "$f" )
   done
 done
@@ -677,7 +680,7 @@ if [[ "$SINK" == "barrier" ]] && ((${#args_duohash[@]} > 0)); then
         for mode in supp full; do
           run_job python ./plot/plot_bars_per_cpu.py "${args_duohash[@]}" \
             --mode "$mode" --unit "${combo%%:*}" --scale "${combo##*:}" \
-            --suite "${suite}" --legend-outside \
+            --suite "duohash_${suite}" --legend-outside \
             --title "Spaced k-mer extraction, existing implementations, ${suite}" \
             --out "${OUT}/DuoHash_${suite}_${mode}.${ext}"
         done
