@@ -39,6 +39,7 @@ from plot_common import (
     infer_platform,
     parse_case_fields,
     platform_from_csv_path,
+    read_results_csv,
     warn,
 )
 
@@ -52,7 +53,7 @@ COMBINATIONS = [("acgt", "msb"), ("acgt", "lsb"), ("actg", "msb"), ("actg", "lsb
 
 def load_results(csv_path):
     """Load packing rows without averaging different output conventions."""
-    df = pd.read_csv(csv_path)
+    df = read_results_csv(csv_path)
     required = {"suite", "case", "benchmark", "ns_per_op"}
     missing = required - set(df.columns)
     if missing:

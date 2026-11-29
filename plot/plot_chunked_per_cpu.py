@@ -76,7 +76,7 @@ def load_means(directory, name):
     path = os.path.join(directory, name + ".csv")
     if not os.path.isfile(path):
         return None
-    df = at_fixed_point(pd.read_csv(path))
+    df = at_fixed_point(read_results_csv(path))
     # One k-mer per call: figures show one callback form, see callback_form().
     df = select_callback_form(df, "scalars")
     df = df[~df["benchmark"].str.startswith(EXTERNAL_PREFIXES)]

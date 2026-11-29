@@ -74,7 +74,7 @@ def _technique_forms(df):
 
 def load_csv(csv_path, mode):
     """Load one CSV, with the variants of `mode`."""
-    return filter_mode(pd.read_csv(csv_path), mode)
+    return filter_mode(read_results_csv(csv_path), mode)
 
 
 def has_form_rows(csv_path, mode):

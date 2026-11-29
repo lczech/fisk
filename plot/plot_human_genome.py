@@ -49,6 +49,12 @@ from plot_common import (
 
 mpl.rcParams["hatch.linewidth"] = 0.7
 
+# The columns of the CSV of the example, as example/run_human_genome.sh writes it.
+HUMAN_GENOME_COLUMNS = [
+    "extraction", "algorithm", "sequences", "nucleotides", "kmers", "checksum", "read_seconds",
+    "extract_seconds",
+]
+
 # The extractions of the example, as the panels, by their name in the CSV.
 EXTRACTIONS = {
     "kmers"        : "k-mers",
@@ -60,6 +66,10 @@ def load(csv_path: str) -> pd.DataFrame:
     """The rows of one CSV, with its CPU and compiler first, and the time per k-mer and k-mers per
     second added."""
     df = pd.read_csv(csv_path)
+    if list(df.columns) != HUMAN_GENOME_COLUMNS or df["extraction"].duplicated().any():
+        raise SystemExit(f"{csv_path}: expected the columns {HUMAN_GENOME_COLUMNS}, one row each")
+    if not set(df["extraction"]) <= set(EXTRACTIONS) or not (df["extract_seconds"] > 0).all():
+        raise SystemExit(f"{csv_path}: unknown extractions, or times that are not positive")
     cpu, _, compiler = platform_from_csv_path(csv_path).rpartition(", ")
     df.insert(0, "compiler", compiler)
     df.insert(0, "cpu", cpu)

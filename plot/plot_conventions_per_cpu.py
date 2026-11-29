@@ -75,7 +75,7 @@ def combo_axes(fields):
 def load_tables(csv_paths, mode):
     """The rows of the tables of one directory, of the variants of `mode`, with their case split
     into columns, and the convention fields that they vary."""
-    df = pd.concat([pd.read_csv(p) for p in csv_paths], ignore_index=True)
+    df = pd.concat([read_results_csv(p) for p in csv_paths], ignore_index=True)
     require_unique_variants(df)
     df = at_fixed_point(df, keep=("encoding", "layout"))
     # One k-mer per call: figures show one callback form, see callback_form().

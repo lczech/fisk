@@ -199,7 +199,7 @@ def main():
             warn(f"{p} missing, leaving it out of the plot")
     if not csvs:
         raise SystemExit("None of the input CSV files exist")
-    df = pd.concat([pd.read_csv(p) for p in csvs], ignore_index=True)
+    df = pd.concat([read_results_csv(p) for p in csvs], ignore_index=True)
     require_unique_variants(df)
     cpu = platform_from_csv_path(csvs[0])
     suite = single_suite(df)

@@ -56,6 +56,7 @@ from plot_common import (
     infer_compiler,
     infer_platform,
     platform_from_csv_path,
+    read_results_csv,
     warn,
     ylabel_for_unit,
 )
@@ -85,7 +86,7 @@ def load(csv_path: str) -> pd.DataFrame:
     """One row per estimate and callback kind of one CSV: the estimate and the best direct
     algorithm of the same callback kind, with their times, and the CPU and compiler. The packing
     compares its estimate with the butterfly encoder."""
-    df = pd.read_csv(csv_path)
+    df = read_results_csv(csv_path)
     cpu, _, compiler = platform_from_csv_path(csv_path).rpartition(", ")
     rows = []
     for case, part in df.groupby("case"):

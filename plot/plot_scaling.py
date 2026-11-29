@@ -38,16 +38,17 @@ import pandas as pd
 sys.path.insert(0, '.')
 from plot_common import (
     add_unit_scale_args,
-    callback_forms,
-    color_for_platform,
-    infer_compiler,
-    infer_platform,
     apply_unit_scale_suffix,
     apply_yscale,
+    callback_forms,
+    color_for_platform,
     compute_axis_limits,
     convert_for_display,
+    infer_compiler,
+    infer_platform,
     platform_compiler_sort_key,
     platform_from_csv_path,
+    read_results_csv,
     warn,
     ylabel_for_unit,
 )
@@ -68,7 +69,7 @@ CALLBACKS = {
 
 def load(csv_path: str) -> pd.DataFrame:
     """The rows of one CSV, with the series, algorithm, callback, and length of each."""
-    df = pd.read_csv(csv_path)
+    df = read_results_csv(csv_path)
     names = df["benchmark"].str.extract(
         r"^for_each_(spaced_kmer|kmer)_ascii_(checked|unchecked)_(.*)$"
     )

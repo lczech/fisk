@@ -258,9 +258,16 @@ def read_duohash_csv(path) -> pd.DataFrame:
     The rows of a DuoHash best_of_3.csv in the shape of the suites: its suites as in
     DUOHASH_SUITES, and the mask set of its case, such as "W22L31", as "mask_set=3;span=31", with
     the index of DUOHASH_MASK_SETS. The file has none of the other columns of the suites. Stops on
-    an unknown suite or mask set.
+    an unknown suite or mask set, and on a file that is not a best_of_3.csv with the columns of
+    scripts/duohash_best_of_3.py, each (suite, case, benchmark) once and positive times.
     """
+    if Path(path).name != "best_of_3.csv":
+        raise SystemExit(f"{path}: the DuoHash results to plot are best_of_3.csv, not the runs")
     df = pd.read_csv(path)
+    if list(df.columns) != ["suite", "case", "benchmark", "ns_per_op"]:
+        raise SystemExit(f"{path}: columns {list(df.columns)}, expected those of the runs")
+    if df.duplicated(["suite", "case", "benchmark"]).any() or not (df["ns_per_op"] > 0).all():
+        raise SystemExit(f"{path}: rows given more than once, or times that are not positive")
     unknown = sorted(set(df["suite"]) - set(DUOHASH_SUITES)) + sorted(
         set(df["case"]) - set(DUOHASH_MASK_SETS)
     )
@@ -375,7 +382,7 @@ def for_each_algorithm(csv_path: str, suite: str) -> str | None:
         return None
     if not path.is_file():
         return None
-    found = set(pd.read_csv(path)[column].astype(str).str.extract(pattern)[0].dropna())
+    found = set(read_results_csv(path)[column].astype(str).str.extract(pattern)[0].dropna())
     if len(found) > 1:
         raise SystemExit(f"More than one for_each algorithm for {suite} in {path}: {sorted(found)}")
     return found.pop() if found else None
@@ -412,6 +419,136 @@ def require_unique_variants(df: pd.DataFrame) -> None:
             f"Variants in more than one suite, which would be averaged: {', '.join(shared)}. "
             "Plot the suites separately."
         )
+
+
+# -------------------------------------------------------------------------------------------------
+#     Result Tables
+# -------------------------------------------------------------------------------------------------
+
+# The columns of the table of a suite, as benchmarks/microbench.hpp writes them.
+RESULT_COLUMNS = [
+    "suite", "case", "benchmark", "sink", "ns_per_op", "ns_per_op_median", "ns_per_op_mean",
+    "rounds", "repeats",
+]
+
+# The suites that use none of the sink strategies of benchmarks/sink.hpp, whose sink column is
+# "none" in every sink mode (kNoSinkName in benchmarks/microbench.hpp).
+NO_SINK_SUITES = {"sequence_pack_checked", "sequence_pack_unchecked", "kmer_clark"}
+
+# The repeats of each timing (benchmarks/main.cpp): 5, and 3 for the genome sweep.
+SUITE_REPEATS = {"genome_sweep": 3}
+DEFAULT_REPEATS = 5
+
+# The case fields of each suite, with their values: a set of them, int for whole numbers, or str
+# for any text. Every case of a suite has exactly these fields, except that the packing rows of the
+# genome sweep (kind=pack) have no estimate; kmer_clark has none, its case is "n/a".
+_ENCODINGS = {"acgt", "actg"}
+_LAYOUTS = {"lsb", "msb"}
+CASE_FIELDS = {
+    "bit_extract_blocks": {"runs": int},
+    "bit_extract_weights": {"popcount": int},
+    "char_encoder": {"encoding": _ENCODINGS},
+    "for_each_scaling": {"callback": set(CALLBACK_FORMS), "length": int},
+    "genome_sweep": {
+        "input": {"ascii", "packed"}, "kind": {"kmers", "spaced_kmers", "pack"}, "estimate": str,
+    },
+    "kmer_clark": {},
+}
+for _check in ("checked", "unchecked"):
+    CASE_FIELDS[f"kmer_extract_ascii_{_check}"] = {
+        "encoding": _ENCODINGS, "layout": _LAYOUTS, "k": int,
+    }
+    CASE_FIELDS[f"kmer_extract_packed_{_check}"] = {"layout": _LAYOUTS, "k": int}
+    CASE_FIELDS[f"sequence_pack_{_check}"] = {"encoding": _ENCODINGS, "layout": _LAYOUTS}
+    for _input in ("ascii", "packed"):
+        _prefix = f"spaced_kmer_extract_{_input}_{_check}"
+        CASE_FIELDS[f"{_prefix}_single"] = {"layout": _LAYOUTS, "mask": int}
+        CASE_FIELDS[f"{_prefix}_multi"] = {"layout": _LAYOUTS, "mask_set": int, "span": int}
+        CASE_FIELDS[f"{_prefix}_spans"] = {"layout": _LAYOUTS, "span": int}
+
+
+def parse_case(case: str) -> dict:
+    """The fields of a case such as "encoding=acgt;layout=lsb;k=31", as a dict; raises a ValueError
+    on a part without "=", an empty name, or a field given twice."""
+    fields = {}
+    for part in case.split(";"):
+        key, sep, value = part.partition("=")
+        if not sep or not key or key in fields:
+            raise ValueError(f"malformed or repeated field {part!r} in the case {case!r}")
+        fields[key] = value
+    return fields
+
+
+def read_results_csv(path) -> pd.DataFrame:
+    """
+    The table of one suite, as pd.read_csv() reads it, after checking that it is one that the
+    benchmarks wrote, and stopping otherwise: the RESULT_COLUMNS; the one suite of its file name;
+    each (case, benchmark) once; every case with exactly the CASE_FIELDS of the suite, with valid
+    values; the sink of the folder of the file (sum, barrier, or write), or one of them for the
+    whole file in another folder, such as those of the CI, and "none" for the NO_SINK_SUITES; the
+    repeats of the suite; and positive times.
+    """
+    path = Path(path)
+    df = pd.read_csv(path)
+
+    def fail(message):
+        raise SystemExit(f"{path}: {message}")
+
+    if list(df.columns) != RESULT_COLUMNS:
+        fail(f"columns {list(df.columns)}, expected {RESULT_COLUMNS}")
+    if df.empty:
+        fail("no rows")
+    suites = list(df["suite"].unique())
+    if suites != [path.stem]:
+        fail(f"suites {suites}, expected only {path.stem!r}, its file name")
+    suite = path.stem
+    if suite not in CASE_FIELDS:
+        fail(f"unknown suite {suite!r}; add its case fields to CASE_FIELDS in plot_common.py")
+    duplicates = df[df.duplicated(["case", "benchmark"], keep=False)]
+    if not duplicates.empty:
+        fail(f"rows given more than once: {duplicates[['case', 'benchmark']].values[:3].tolist()}")
+
+    expected = CASE_FIELDS[suite]
+    for case in df["case"].unique():
+        # pandas reads the "n/a" of the suites without case fields as missing.
+        if not expected:
+            if not pd.isna(case):
+                fail(f"case {case!r}, expected n/a")
+            continue
+        try:
+            fields = parse_case(str(case))
+        except ValueError as error:
+            fail(error)
+        required = set(expected)
+        if suite == "genome_sweep" and fields.get("kind") == "pack":
+            required.discard("estimate")
+        if set(fields) != required:
+            fail(f"case {case!r} has the fields {sorted(fields)}, expected {sorted(required)}")
+        for field, value in fields.items():
+            allowed = expected[field]
+            valid = (
+                value.isdigit() if allowed is int else bool(value) if allowed is str
+                else value in allowed
+            )
+            if not valid:
+                fail(f"case {case!r} has an unexpected {field} {value!r}")
+
+    sinks = set(df["sink"])
+    if suite in NO_SINK_SUITES:
+        if sinks != {"none"}:
+            fail(f"sinks {sorted(sinks)}, expected none for a suite without a sink")
+    elif path.parent.name in SINKS:
+        if sinks != {path.parent.name}:
+            fail(f"sinks {sorted(sinks)}, expected {path.parent.name}, its folder")
+    elif len(sinks) != 1 or not sinks <= set(SINKS):
+        fail(f"sinks {sorted(sinks)}, expected one of {list(SINKS)}")
+    repeats = SUITE_REPEATS.get(suite, DEFAULT_REPEATS)
+    if set(df["repeats"]) != {repeats}:
+        fail(f"repeats {sorted(set(df['repeats']))}, expected {repeats}")
+    times = df[["ns_per_op", "ns_per_op_median", "ns_per_op_mean"]]
+    if not (times > 0).all().all() or not (df["rounds"] > 0).all():
+        fail("times or rounds that are not positive")
+    return df
 
 
 # -------------------------------------------------------------------------------------------------

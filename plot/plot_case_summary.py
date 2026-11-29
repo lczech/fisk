@@ -348,7 +348,7 @@ def main():
         ap.error("Provide a CSV")
 
     def load(path):
-        df = pd.read_csv(path)
+        df = read_results_csv(path)
         if args.suite is not None:
             df = df[df["suite"] == args.suite]
         # One k-mer per call: figures show one callback form, see callback_form().

@@ -70,7 +70,7 @@ def line_style(name):
 def load_table(csv_path, mode, unit):
     """Load one CSV, at the fixed point (LSB) and with the variants of `mode`, and return (suite,
     rows with an integer "span" and the "display_value" in the display unit)."""
-    df = at_fixed_point(pd.read_csv(csv_path), keep=("span",))
+    df = at_fixed_point(read_results_csv(csv_path), keep=("span",))
     suites = df["suite"].unique()
     if len(suites) != 1:
         raise ValueError(f"Expected exactly one suite in {csv_path}, found {list(suites)}")

@@ -108,7 +108,7 @@ def load_one(
     if Path(csv_path).parent.name == DUOHASH_FOLDER:
         df = read_duohash_csv(csv_path)
     else:
-        df = pd.read_csv(csv_path)
+        df = read_results_csv(csv_path)
 
     if raw_label is None:
         raw_label = platform_from_csv_path(csv_path)

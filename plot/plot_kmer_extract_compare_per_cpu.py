@@ -43,6 +43,7 @@ from plot_common import (
     parse_case_fields,
     platform_compiler_sort_key,
     platform_from_csv_path,
+    read_results_csv,
     require_callback_form,
     require_unique_variants,
     select_callback_form,
@@ -72,7 +73,7 @@ def load_all(csv_paths: List[str], ks: List[int]) -> pd.DataFrame:
     """
     frames = []
     for csv_path in csv_paths:
-        df = pd.read_csv(csv_path)
+        df = read_results_csv(csv_path)
         df["platform"] = platform_from_csv_path(csv_path)
         frames.append(df)
     if not frames:

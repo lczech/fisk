@@ -33,6 +33,7 @@ from plot_common import (
     infer_platform,
     platform_compiler_sort_key,
     platform_from_csv_path,
+    read_results_csv,
     warn,
 )
 
@@ -47,7 +48,7 @@ SUITES = [
 def fastest(path):
     """The fastest variant of one suite at the fixed point, as (variant, mean ns), the mean over its
     cases."""
-    df = at_fixed_point(pd.read_csv(path))
+    df = at_fixed_point(read_results_csv(path))
     df = drop_incomplete_variants(df)
     means = df.groupby("benchmark")["ns_per_op"].mean()
     return means.idxmin(), means.min()
@@ -59,7 +60,7 @@ def for_each_choices(directory):
     if not os.path.isfile(path):
         return {}
     choices = {}
-    for name in pd.read_csv(path)["benchmark"].unique():
+    for name in read_results_csv(path)["benchmark"].unique():
         m = re.match(r"for_each_(spaced_kmer|kmer)_ascii_checked_(.+)$", name)
         if m:
             choices[m.group(1)] = m.group(2)

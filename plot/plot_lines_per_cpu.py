@@ -50,6 +50,7 @@ from plot_common import (
     parse_case_fields,
     platform_compiler_sort_key,
     platform_from_csv_path,
+    read_results_csv,
     require_callback_form,
     require_unique_variants,
     select_callback_form,
@@ -70,7 +71,7 @@ COMPILER_LINESTYLES = {"Clang": "solid", "GCC": "dashed"}
 
 def load(path, args):
     """The rows of one CSV, with their CPU (panel) and compiler family, at the fixed point."""
-    df = pd.read_csv(path)
+    df = read_results_csv(path)
     raw = platform_from_csv_path(path)
     cpu, _, compiler = raw.rpartition(", ")
     df["cpu"] = cpu or raw

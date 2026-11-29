@@ -170,7 +170,7 @@ def main():
     args = ap.parse_args()
 
     # All cases, such as the mask sets, at the layout of the fixed point, which the legend omits.
-    df = at_fixed_point(pd.read_csv(args.csv), keep=("mask_set",))
+    df = at_fixed_point(read_results_csv(args.csv), keep=("mask_set",))
     df["case"] = df["case"].str.removeprefix(f"layout={FIXED_POINT['layout']};")
 
     cpu = platform_from_csv_path(args.csv).replace("_", " ")

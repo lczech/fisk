@@ -29,7 +29,7 @@ def main():
     # Load CSV
     # -------------------------------------------------------------------------
 
-    df = pd.read_csv(args.csv)
+    df = read_results_csv(args.csv)
     cpu = platform_from_csv_path(args.csv)
     suite = df["suite"].iloc[0] if not df.empty else None
 

@@ -36,6 +36,7 @@ from plot_common import (
     infer_platform,
     platform_compiler_sort_key,
     platform_from_csv_path,
+    read_results_csv,
     warn,
 )
 
@@ -72,7 +73,7 @@ def ratios(directory: str) -> list[dict]:
             warn(f"{suite} missing in a mode of {directory}, leaving it out")
             continue
         tables = {
-            m: at_fixed_point(pd.read_csv(p)).set_index(["case", "benchmark"])["ns_per_op"]
+            m: at_fixed_point(read_results_csv(p)).set_index(["case", "benchmark"])["ns_per_op"]
             for m, p in paths.items()
         }
         row = {"cpu": platform_from_csv_path(paths["barrier"]), "suite": suite}
