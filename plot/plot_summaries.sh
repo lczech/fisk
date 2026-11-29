@@ -47,8 +47,9 @@ RUN_SUBDIR="$SINK"
 # with results. Of each CPU, the compiler folders as scripts/run_benchmarks.sh names them, such as
 # GCC_15, and of each compiler the newest version only, with a note; other folders, such as
 # DuoHash in a compiler folder or a backup next to it, are not runs. A folder of the sink mode
-# needs its sys_info.txt.
-COMPILER_FAMILIES=( GCC Clang Apple_Clang )
+# needs its sys_info.txt. The families are in the order of COMPILER_ORDER in plot_common.py, so
+# that the tables list their rows in plot order.
+COMPILER_FAMILIES=( Clang GCC Apple_Clang )
 RUNS=()
 select_runs() {
   local cpu="$1" family dir name version newest found=false
