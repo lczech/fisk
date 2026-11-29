@@ -13,7 +13,7 @@ each, in ns per position:
  - packed: the fastest variant of sequence_pack_unchecked or sequence_pack_checked, plus the
    fastest one of the extraction from packed sequences, that is, packing the whole sequence
    first, and then extracting from it, timed separately.
-Each variant is first taken at the FIXED_POINT of plot_common.py (k = 31, ACGT, MSB, for the fields
+Each variant is first taken at the FIXED_POINT of plot_common.py (k = 31, ACGT, LSB, for the fields
 its table has), and averaged over the cases left, which are the masks of the spaced tables; the
 variants without all of those cases, and the external references of the packing, are left out.
 The variants count with one k-mer per call (the `_scalars` form of the SIMD ones), see
@@ -76,7 +76,7 @@ def load_means(directory, name):
     path = os.path.join(directory, name + ".csv")
     if not os.path.isfile(path):
         return None
-    df = at_fixed_point(normalize_spaced_layout(pd.read_csv(path)))
+    df = at_fixed_point(pd.read_csv(path))
     # One k-mer per call: figures show one callback form, see callback_form().
     df = select_callback_form(df, "scalars")
     df = df[~df["benchmark"].str.startswith(EXTERNAL_PREFIXES)]

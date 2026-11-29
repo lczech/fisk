@@ -2,13 +2,13 @@
 """
 Cross-platform benchmark summary plot.
 
-Reads multiple benchmark CSV files (same schema: suite,case,benchmark,ns_per_op),
-computes per-(benchmark, platform, compiler) mean over cases, and plots a grouped
-bar chart. The cases are those at the fixed point of plot_common.py (k = 31, ACGT, MSB), for the
-case fields that a suite has and that no --case-filter sets, so that the means are only over the
+Reads multiple benchmark CSV files (same schema: suite,case,benchmark,ns_per_op), computes
+per-(benchmark, platform, compiler) mean over cases, and plots a grouped bar chart. The cases are
+those at the fixed point of plot_common.py (k = 31, ACGT, LSB, the mask set W22L31), for the case
+fields that a suite has and that no --case-filter sets, so that the means are only over the
 remaining fields, such as the masks of a set; each variant needs all the cases of the others, see
 drop_incomplete_variants(). With --mark-other, a short line on each bar shows the mean at another
-value of one field, such as the LSB layout.
+value of one field, such as the ACGT encoding.
 
 - x-axis: benchmark (implementation name)
 - for each benchmark: bars for each platform/compiler combination
@@ -33,14 +33,9 @@ Usage examples:
 
   python plot_bars_per_cpu.py --glob "artifacts/*/pext.csv" --suite PEXT
 
-  # Bars of the mask sets up to span 32, and a marker on each bar for the sets above:
-  python plot_bars_per_cpu.py \
-      --glob "results/*/*/sum/spaced_kmer_extract_packed_checked_multi.csv" \
-      --marker-case "span>32" --marker-label "span 45 (2 pieces)"
-
-  # Bars at the fixed point, with a line on each bar at the LSB layout:
+  # Bars at the fixed point, with a line on each bar at the MSB layout:
   python plot_bars_per_cpu.py --glob "results/*/*/barrier/kmer_extract_ascii_checked.csv" \
-      --mark-other "layout=lsb" --mark-label "LSB layout"
+      --mark-other "layout=msb" --mark-label "MSB layout"
 
   # Restrict to rows whose "case" column (e.g. "layout=msb;k=17") matches given fields:
   python plot_bars_per_cpu.py --glob "results/*/*/sum/kmer_extract_packed_unchecked.csv" \
@@ -109,8 +104,7 @@ def load_one(
     raw_label: str | None = None,
     plot_benchmarks: set[str] | None = None,
 ) -> pd.DataFrame:
-    # Both layouts of the spaced suites, unlike normalize_spaced_layout(): the fixed point and
-    # --mark-other pick them below.
+    # All cases: the fixed point and --mark-other pick the rows below.
     if Path(csv_path).parent.name == DUOHASH_FOLDER:
         df = read_duohash_csv(csv_path)
     else:
@@ -267,17 +261,8 @@ def main(argv=None) -> None:
              "--case-filter. Can be given multiple times.",
     )
     ap.add_argument(
-        "--marker-case", default=None,
-        help="Show the rows whose 'case' matches this filter, e.g. 'span>32', as a marker on each "
-             "bar instead of in its mean. Files without the field have no markers.",
-    )
-    ap.add_argument(
-        "--marker-label", default=None,
-        help="Legend label of the markers (default: the --marker-case filter).",
-    )
-    ap.add_argument(
         "--mark-other", default=None,
-        help="Show the mean at another value of one case field, e.g. 'layout=lsb', as a short line "
+        help="Show the mean at another value of one case field, e.g. 'layout=msb', as a short line "
              "on each bar, with the cases of the bar otherwise.",
     )
     ap.add_argument(
@@ -361,23 +346,13 @@ def main(argv=None) -> None:
 
     def select(rows, filters, keep):
         """The rows of the bars: at the fixed point, except for the fields in `keep` and those of
-        `filters`, which are applied; then the rows of --marker-case taken out, as (bars, marker
-        rows). Rows without the field of --marker-case, such as those of older result files, stay
-        in the bars."""
+        `filters`, which are applied."""
         rows = at_fixed_point(rows, keep=set(keep) | {case_key(f) for f in filters})
         rows = apply_case_filters(rows, filters, args.case_default)
-        marker_rows = rows.iloc[0:0]
-        if args.marker_case and not rows.empty:
-            fields = parse_case_fields(rows)
-            key = case_key(args.marker_case)
-            if key in fields.columns:
-                marked = apply_case_filters(rows[fields[key].notna()], [args.marker_case]).index
-                marker_rows = rows.loc[marked]
-                rows = rows.drop(index=marked)
-        return drop_incomplete_variants(rows, group=("platform", "compiler")), marker_rows
+        return drop_incomplete_variants(rows, group=("platform", "compiler"))
 
     all_rows = df
-    df, marker_df = select(all_rows, args.case_filter, ())
+    df = select(all_rows, args.case_filter, ())
     if df.empty:
         raise SystemExit(f"No rows left at the fixed point and --case-filter {args.case_filter}")
     require_callback_form(df, "scalars")
@@ -387,7 +362,7 @@ def main(argv=None) -> None:
     if args.mark_other:
         field = case_key(args.mark_other)
         filters = [f for f in args.case_filter if case_key(f) != field] + [args.mark_other]
-        other_df, _ = select(all_rows, filters, (field,))
+        other_df = select(all_rows, filters, (field,))
 
     # Aggregate: mean over cases for each (benchmark, platform, compiler), in ns/op space --
     # converting to the display unit happens after, on the aggregated means only. Converting each
@@ -417,9 +392,6 @@ def main(argv=None) -> None:
     series = sorted(list(pivot.columns), key=series_sort_key)
     pivot = pivot.reindex(columns=series)
     series = pivot.columns.tolist()
-    markers = None
-    if len(marker_df):
-        markers = aggregate(marker_df).reindex(index=benchmarks, columns=series)
     others = None
     if other_df is not None and len(other_df):
         others = aggregate(other_df).reindex(index=benchmarks, columns=series)
@@ -433,8 +405,6 @@ def main(argv=None) -> None:
     # the shell wrapper scripts), which is when the truncation ("torn bar") mechanism below can
     # actually fire; by default nothing exceeds its own auto-computed ceiling so it stays dormant.
     values = pivot.values.flatten()
-    if markers is not None:
-        values = np.concatenate([values, markers.values.flatten()])
     if others is not None:
         values = np.concatenate([values, others.values.flatten()])
     default_y_min, default_y_max = compute_axis_limits(values, args.scale)
@@ -500,11 +470,6 @@ def main(argv=None) -> None:
             edgecolor="white",
             linewidth=0.0,
         )
-        if markers is not None:
-            ax.scatter(
-                xpos, [min(v, YMAX) for v in markers[s].values], marker="D", s=18,
-                color=color_for_platform(platform), edgecolor="black", linewidth=0.6, zorder=6,
-            )
         if others is not None:
             ax.hlines(
                 [min(v, YMAX) for v in others[s].values], xpos - 0.45 * bar_w, xpos + 0.45 * bar_w,
@@ -630,12 +595,6 @@ def main(argv=None) -> None:
     ax.grid(axis="y", linestyle="--", alpha=0.3)
 
     handles, leg_labels = ax.get_legend_handles_labels()
-    if markers is not None:
-        handles.append(Line2D(
-            [], [], linestyle="none", marker="D", markersize=5, color="0.7",
-            markeredgecolor="black", markeredgewidth=0.6,
-        ))
-        leg_labels.append(args.marker_label or args.marker_case)
     if others is not None:
         handles.append(Line2D([], [], color="black", linewidth=1.6))
         leg_labels.append(args.mark_label or args.mark_other)

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Table of the fastest algorithm of each CPU and compiler: for the k-mers from ASCII (k = 31), and
 the spaced k-mers from ASCII with one mask and with several, all checked, at the fixed point of
-plot_common.py (ACGT, MSB), the variant with the shortest mean time, its time per (spaced) k-mer,
-and its throughput. The spaced k-mers are the mean over the masks of W22L31, and over the mask sets
-up to span 32, whose time per position (all masks of a set together) is given as well, as in Table
-S2 of the preprint. The last columns are the algorithms that for_each_kmer() and
+plot_common.py (ACGT, LSB), the variant with the shortest mean time, its time per (spaced) k-mer,
+and its throughput. The spaced k-mers are the mean over the masks of W22L31, with one mask, and the
+mask set W22L31, with several, whose time per position (all masks of the set together) is given as
+well, as in Table S2 of the preprint. The last columns are the algorithms that for_each_kmer() and
 for_each_spaced_kmer() run, from the names in for_each_scaling.csv.
 
 Reads the folder of one mode of each CPU and compiler, results/<CPU>/<Compiler>/<mode>/, given as
@@ -25,12 +25,12 @@ import pandas as pd
 
 sys.path.insert(0, '.')
 from plot_common import (
+    FIXED_POINT,
     at_fixed_point,
     benchmark_label,
     drop_incomplete_variants,
     infer_compiler,
     infer_platform,
-    parse_case_fields,
     platform_compiler_sort_key,
     platform_from_csv_path,
     warn,
@@ -45,12 +45,9 @@ SUITES = [
 
 
 def fastest(path):
-    """The fastest variant of one suite at the fixed point, as (variant, mean ns, masks per set or
-    None): the mean over its cases, the multi-mask sets up to span 32."""
+    """The fastest variant of one suite at the fixed point, as (variant, mean ns), the mean over its
+    cases."""
     df = at_fixed_point(pd.read_csv(path))
-    fields = parse_case_fields(df)
-    if "span" in fields.columns:
-        df = df[pd.to_numeric(fields["span"]) <= 32]
     df = drop_incomplete_variants(df)
     means = df.groupby("benchmark")["ns_per_op"].mean()
     return means.idxmin(), means.min()
@@ -70,13 +67,14 @@ def for_each_choices(directory):
 
 
 def masks_per_set(directory):
-    """The number of masks of each multi-mask set, from the log of the run ("Using 6 multi mask
-    sets with { 9 9 9 9 9 9 } masks"), if they all have the same."""
+    """The number of masks of the multi-mask set of the fixed point, from the log of the run
+    ("Using 6 multi mask sets with { 9 9 9 9 9 9 } masks")."""
     log = os.path.join(directory, "log.txt")
     if os.path.isfile(log):
         m = re.search(r"multi mask sets with \{([\d ]+)\} masks", open(log).read())
-        if m and len(set(m.group(1).split())) == 1:
-            return int(m.group(1).split()[0])
+        counts = m.group(1).split() if m else []
+        if int(FIXED_POINT["mask_set"]) < len(counts):
+            return int(counts[int(FIXED_POINT["mask_set"])])
     return None
 
 

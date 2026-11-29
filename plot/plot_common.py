@@ -161,30 +161,17 @@ def parse_case_fields(df: pd.DataFrame, column: str = "case") -> pd.DataFrame:
     return df
 
 
-def normalize_spaced_layout(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    The spaced k-mer benchmarks run in both Layouts, with the Layout in front of the mask in their
-    case, as "layout=msb;mask=0". Keep the MSB rows, with the case of the mask only, and drop the
-    LSB ones, which only serve to check that both layouts perform the same.
-    """
-    # As strings: pandas reads a case such as "n/a" (kmer_clark) as a missing value.
-    spaced = df["suite"].astype(str).str.startswith("spaced_kmer_extract")
-    df = df[~(spaced & df["case"].astype(str).str.startswith("layout=lsb;"))].copy()
-    spaced = df["suite"].astype(str).str.startswith("spaced_kmer_extract")
-    if spaced.any():
-        df.loc[spaced, "case"] = df.loc[spaced, "case"].str.removeprefix("layout=msb;")
-    return df
-
-
 # -------------------------------------------------------------------------------------------------
 #     Fixed Point and Coverage
 # -------------------------------------------------------------------------------------------------
 
 # The case at which the plots that average over cases compare their variants, for the fields that a
-# suite has: k = 31, the ACGT encoding, and the MSB layout, which all variants run (the textbook
-# ones only in MSB). The plots average only over the remaining fields, such as the masks of a mask
-# set, or the weights of the bit extract masks.
-FIXED_POINT = {"k": "31", "encoding": "acgt", "layout": "msb"}
+# suite has: k = 31, the ACGT encoding, the LSB layout, and the mask set W22L31 of the multi-mask
+# suites, the fourth of their sets (benchmarks/main.cpp), whose masks are also those of the
+# single-mask suites. All variants of fisk run in both layouts. The plots average only over the
+# remaining fields, such as the masks of the single-mask suites, or the weights of the bit extract
+# masks.
+FIXED_POINT = {"k": "31", "encoding": "acgt", "layout": "lsb", "mask_set": "3"}
 
 
 def at_fixed_point(df: pd.DataFrame, keep=(), fixed: dict | None = None) -> pd.DataFrame:
@@ -192,17 +179,38 @@ def at_fixed_point(df: pd.DataFrame, keep=(), fixed: dict | None = None) -> pd.D
     The rows of `df` at the FIXED_POINT (or `fixed`), for each of its fields that the case of `df`
     has, except those in `keep`, such as a field that the plot shows on an axis or filters itself.
     Rows whose case lacks a field, as in result files from before it was recorded, or that has no
-    fields at all, such as the "n/a" of kmer_clark, are kept.
+    fields at all, such as the "n/a" of kmer_clark, are kept. Stops if a variant has rows at the
+    other fields of the fixed point, but none in its layout, as it would vanish from the plot; per
+    CPU and compiler, for the columns of `df` that tell them apart.
     """
     fixed = FIXED_POINT if fixed is None else fixed
     fields = df["case"].fillna("").astype(str).apply(
         lambda case: dict(part.split("=", 1) for part in case.split(";") if "=" in part)
     )
+    matches = {
+        field: fields.apply(lambda f: f.get(field, value) == value)
+        for field, value in fixed.items() if field not in keep
+    }
     keep_rows = pd.Series(True, index=df.index)
-    for field, value in fixed.items():
-        if field in keep:
-            continue
-        keep_rows &= fields.apply(lambda f: f.get(field, value) == value)
+    for match in matches.values():
+        keep_rows &= match
+    if "layout" in matches:
+        # The rows at the fixed point except for the layout.
+        others = pd.Series(True, index=df.index)
+        for field, match in matches.items():
+            if field != "layout":
+                others &= match
+        variant = [
+            c for c in ("suite", "benchmark", "raw_label", "cpu", "platform", "compiler")
+            if c in df.columns
+        ]
+        lost = set(map(tuple, df.loc[others, variant].values)) - set(
+            map(tuple, df.loc[keep_rows, variant].values)
+        )
+        if lost:
+            raise SystemExit(
+                f"No rows in the layout {fixed['layout']} of the fixed point for {sorted(lost)}"
+            )
     return df[keep_rows]
 
 

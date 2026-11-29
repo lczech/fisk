@@ -7,12 +7,11 @@ Reads a pair of tables from each CPU/compiler directory: the unchecked suite, an
 counterpart, such as kmer_extract_packed_unchecked.csv and kmer_extract_packed_checked.csv,
 kmer_extract_ascii_unchecked.csv and kmer_extract_ascii_checked.csv, or sequence_pack_unchecked.csv
 and sequence_pack_checked.csv. It keeps the techniques of TECHNIQUES that both tables have (from
-ASCII, the chunked ones), at the fixed point of k, encoding and layout (see at_fixed_point() in
-plot_common.py; the spaced suites are MSB, see normalize_spaced_layout()), and without the mask sets
-of the multi-mask suites with a span above 32. Each technique is averaged over the remaining cases
-that both tables have (the masks, or the mask sets), the same for all techniques, see
-drop_incomplete_variants(). It draws a grid of grouped bar charts: x-axis = technique, two bars per
-technique = unchecked and checked. Directories without both tables are left out.
+ASCII, the chunked ones), at the fixed point of k, encoding, layout, and mask set (see
+at_fixed_point() in plot_common.py). Each technique is averaged over the remaining cases that both
+tables have (the masks of a mask set), the same for all techniques, see drop_incomplete_variants().
+It draws a grid of grouped bar charts: x-axis = technique, two bars per technique = unchecked and
+checked. Directories without both tables are left out.
 
 The panel label is the CPU and compiler of each directory, e.g. "AMD EPYC 9684X, Clang 17" for
 "results/AMD_EPYC_9684X/Clang_17/sum", see platform_from_csv_path() in plot_common.py.
@@ -90,17 +89,13 @@ TECHNIQUES = (
 
 def load_table(csv_path, mode):
     """
-    Load one CSV at the fixed point, with the spaced suites restricted to MSB, see
-    normalize_spaced_layout(), and without the mask sets of a span above 32, and return (suite,
-    rows of the techniques of `mode`). TECHNIQUES are those of the supplement.
+    Load one CSV at the fixed point, and return (suite, rows of the techniques of `mode`).
+    TECHNIQUES are those of the supplement.
     """
-    df = at_fixed_point(normalize_spaced_layout(pd.read_csv(csv_path)))
+    df = at_fixed_point(pd.read_csv(csv_path))
     suites = df["suite"].unique()
     if len(suites) != 1:
         raise ValueError(f"Expected exactly one suite in {csv_path}, found {list(suites)}")
-    fields = parse_case_fields(df.assign(case=df["case"].fillna("").astype(str)))
-    if "span" in fields.columns:
-        df = df[~(pd.to_numeric(fields["span"]) > 32)]
     # One k-mer per call: figures show one callback form, see callback_form().
     df = select_callback_form(filter_mode(df, mode, supp=TECHNIQUES), "scalars")
     require_callback_form(df, "scalars")

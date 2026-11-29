@@ -8,11 +8,11 @@ butterfly network), and the SIMD loop of each arch. Each technique has up to fou
 unchecked (light) and checked (dark) form, for each compiler (Clang plain, GCC hatched), in the
 color of the CPU.
 
-The values are those of plot_checked_vs_unchecked_per_cpu.py: at the fixed point of k, encoding
-and layout, averaged over the masks or the mask sets (up to span 32) that both forms have, see
-load_pair_pivot() there. The CPU and compiler come from the result folders, see
-platform_from_csv_path() in plot_common.py; the compilers of a CPU share its column, and are told
-apart by their family only. Rows share their y-range, so that the CPUs of a row compare directly.
+The values are those of plot_checked_vs_unchecked_per_cpu.py: at the fixed point of k, encoding,
+layout, and mask set, averaged over the masks that both forms have, see load_pair_pivot() there. The
+CPU and compiler come from the result folders, see platform_from_csv_path() in plot_common.py; the
+compilers of a CPU share its column, and are told apart by their family only. Rows share their
+y-range, so that the CPUs of a row compare directly.
 
 Usage example:
   python plot/plot_checked_vs_unchecked_grid.py --input ascii \\

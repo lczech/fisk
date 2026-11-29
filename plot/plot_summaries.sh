@@ -221,20 +221,9 @@ for entry in "${SUMMARIES[@]}"; do
   # shellcheck disable=SC2086 # csvs is a list of names
   build_file_args $csvs || continue
 
-  # The bars are at the fixed point of plot_common.py (k = 31, ACGT, MSB); the extraction suites
-  # also mark the LSB layout on each bar. The mask sets of the multi-mask suites with spans above
-  # 32 take more pieces, and hence more time; they are markers on the bars, which are the means
-  # over the other sets.
-  case_args=( --legend-outside )
-  if [[ "$name" == kmer_extract_* || "$name" == spaced_kmer_extract_* ]]; then
-    case_args+=( --mark-other "layout=lsb" --mark-label "LSB layout" )
-  fi
-  if [[ "$name" == spaced_kmer_extract_*_multi ]]; then
-    case_args+=( --marker-case "span>32" --marker-label "mask sets with span > 32" )
-  fi
-
+  # The bars are at the fixed point of plot_common.py (k = 31, ACGT, LSB, the mask set W22L31).
   plot_modes "$modes" "${OUT}/${name}_per_cpu" \
-    python ./plot/plot_bars_per_cpu.py "${args[@]}" ${case_args[@]+"${case_args[@]}"}
+    python ./plot/plot_bars_per_cpu.py "${args[@]}" --legend-outside
 done
 
 # Simple example for reference of what we are doing
@@ -247,7 +236,8 @@ done
 # Spaced k-mers, one panel per CPU
 # ------------------------------------------------------------
 
-# The variants of each CPU with both compilers, mean over the masks or mask sets with min/max.
+# The variants of each CPU with both compilers, mean over the masks with min/max, at the fixed
+# point of plot_common.py; the multi-mask suites have one case there, the mask set W22L31.
 echo "Plotting spaced k-mers per CPU"
 for suite in spaced_kmer_extract_ascii_checked_single spaced_kmer_extract_ascii_checked_multi; do
   build_file_args "${suite}.csv" || continue
@@ -404,10 +394,10 @@ plot_modes main "${OUT}/chunked_per_cpu" \
 # Conventions, one panel per CPU
 # ------------------------------------------------------------
 
-# Complements the summaries above, which are restricted to ACGT/MSB (from ASCII) or average over
-# the layouts: compares the (encoding, layout) combinations of each technique that is run with more
-# than one of them, for the suites with several, as "<name> <csv>...", as for SUMMARIES. Not
-# produced for the tables without such techniques.
+# Complements the summaries above, which are at the fixed point (ACGT, LSB): compares the (encoding,
+# layout) combinations of each technique that is run with more than one of them, for the suites with
+# several, as "<name> <csv>...", as for SUMMARIES. Not produced for the tables without such
+# techniques.
 CONVENTIONS=(
   "kmer_extract_ascii_checked"
   "kmer_extract_ascii_unchecked"
@@ -471,17 +461,17 @@ for suite in "kmer_extract_packed_unchecked" "kmer_extract_packed_checked"; do
     # main mode and the narrow-width/full-width tier plots below -- a summary, not full detail.
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
       --mode main --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_MAIN:+--y-max "$YLIM_PACKED_MAIN"} \
-      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
+      --legend-outside \
       --out "${OUT}/${suite}_per_cpu_main.png"
     # Supplement: every variant of the family with one k-mer per call, including rolling, for
     # internal checking; the narrow-width and full-width helpers only hand out vectors.
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
       --mode supp --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_SUPP:+--y-max "$YLIM_PACKED_SUPP"} \
-      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
+      --legend-outside \
       --out "${OUT}/${suite}_per_cpu_supp.png"
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
       --mode full --unit "$UNIT" --scale "$SCALE" --sink "$SINK" \
-      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
+      --legend-outside \
       --out "${OUT}/${suite}_per_cpu_full.png"
   done
   wait
@@ -560,7 +550,6 @@ if build_file_args "spaced_kmer_extract_ascii_checked_single.csv" \
       run_job python ./plot/plot_bars_per_cpu.py "${args_single[@]}" \
         --mode main \
         --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${Y_LIM:+--y-max "$Y_LIM"} \
-        --mark-other "layout=lsb" --mark-label "LSB layout" \
         --no-legend \
         --title "(a) Extraction from sequence to spaced k-mers with a single mask" \
         --out "${OUT}/Fig2a.${ext}"
@@ -569,8 +558,7 @@ if build_file_args "spaced_kmer_extract_ascii_checked_single.csv" \
       run_job python ./plot/plot_bars_per_cpu.py "${args_multi[@]}" \
         --mode main \
         --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${Y_LIM:+--y-max "$Y_LIM"} \
-        --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
-        --marker-case "span>32" --marker-label "mask sets with span > 32" \
+        --legend-outside \
         --title "(b) Extraction from sequence to spaced k-mers with multiple masks" \
         --out "${OUT}/Fig2b.${ext}"
     done

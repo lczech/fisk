@@ -9,7 +9,7 @@ and the compilers.
 
 Reads one suite from each given result folder (--dir results/<CPU>/<Compiler>/<mode> with
 --suite), or the given CSVs (--file). Nothing is averaged: each point is one case. The k-mer
-suites are plotted at one encoding and layout (--encoding, --layout; ACGT and MSB by default, as
+suites are plotted at one encoding and layout (--encoding, --layout; ACGT and LSB by default, as
 the fixed point of plot_common.py).
 
 Usage example:
@@ -90,7 +90,7 @@ def main():
     parser.add_argument("--encoding", default=FIXED_POINT["encoding"],
                         help="Encoding of the rows of the k-mer suites (default: acgt)")
     parser.add_argument("--layout", default=FIXED_POINT["layout"],
-                        help="Layout of the rows of the k-mer suites (default: msb)")
+                        help="Layout of the rows of the k-mer suites (default: lsb)")
     parser.add_argument("--title", default=None, help="Figure title (default: none)")
     parser.add_argument("--out", default=None, help="Output image file; if omitted, shows "
                         "interactively")

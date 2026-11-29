@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Plot how the sink modes compare: for each suite and each CPU and compiler, the time with the Sum
 and with the Write mode relative to the Barrier mode, the main one, as the geometric mean over the
-rows that all three modes have, at the fixed point of plot_common.py (k = 31, ACGT, MSB, where a
-suite has these fields). Two panels, Sum / Barrier and Write / Barrier, with the suites on the
-y-axis and the ratio on a log x-axis, colored by CPU, a circle for Clang and a triangle for GCC.
-Below 1, the mode is faster than Barrier: Sum lets the compiler combine the results, such as in a
-vectorized sum, and Write stores them.
+rows that all three modes have, at the fixed point of plot_common.py (k = 31, ACGT, LSB, the mask
+set W22L31, where a suite has these fields). Two panels, Sum / Barrier and Write / Barrier, with the
+suites on the y-axis and the ratio on a log x-axis, colored by CPU, a circle for Clang and a
+triangle for GCC. Below 1, the mode is faster than Barrier: Sum lets the compiler combine the
+results, such as in a vectorized sum, and Write stores them.
 
 Reads results/<CPU>/<Compiler>/{sum,barrier,write}/<suite>.csv of each --dir. With --csv, also
 writes the ratios as one table.

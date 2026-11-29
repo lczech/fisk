@@ -5,15 +5,13 @@ CPU/compiler.
 
 Reads the table of one suite, such as kmer_extract_ascii_checked.csv, of one or more CPU/compiler
 directories; tables of several suites with shared variant names, such as the checked and unchecked
-suite of a pair, are refused. Takes k at its FIXED_POINT of plot_common.py (31), and the multi-mask
-sets up to span 32 (the sets above take more pieces per k-mer); averages over the masks or mask
-sets left, with each variant of a combination over the same cases (the others are left out with a
-warning); and draws a grid of grouped bar charts: x-axis = technique, one bar per combination of
-the conventions that the suite varies, which are the encoding and the layout, or one of them. Only
-techniques benchmarked with at least two combinations are shown, as the others have nothing to
-compare here; directories without any such technique (e.g. results from before the encoding and
-layout were recorded) are skipped. The spaced suites keep both layouts here, unlike in the other
-plots, see normalize_spaced_layout().
+suite of a pair, are refused. Takes k and the multi-mask set at their FIXED_POINT of plot_common.py
+(31, W22L31); averages over the masks left, with each variant of a combination over the same cases
+(the others are left out with a warning); and draws a grid of grouped bar charts: x-axis =
+technique, one bar per combination of the conventions that the suite varies, which are the encoding
+and the layout, or one of them. Only techniques benchmarked with at least two combinations are
+shown, as the others have nothing to compare here; directories without any such technique (e.g.
+results from before the encoding and layout were recorded) are skipped.
 
 The panel label is the CPU and compiler of each CSV, e.g.
 "results/AMD_EPYC_9684X/Clang_17/sum/kmer_extract_ascii_checked.csv" -> "AMD EPYC 9684X, Clang 17",
@@ -83,8 +81,6 @@ def load_tables(csv_paths, mode):
     # One k-mer per call: figures show one callback form, see callback_form().
     df = select_callback_form(filter_mode(parse_case_fields(df), mode), "scalars")
     require_callback_form(df, "scalars")
-    if "span" in df.columns:
-        df = df[pd.to_numeric(df["span"], errors="coerce").fillna(0) <= 32]
     fields = [f for f in FIELDS if f in df.columns and df[f].nunique() > 1]
     for field, values in FIELDS.items():
         if field not in df.columns:

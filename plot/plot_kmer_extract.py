@@ -182,9 +182,9 @@ def main():
     parser.add_argument("--encoding", default="acgt",
                         help="Which encoding's rows to plot (default: acgt, the only encoding that "
                              "all variants are run with)")
-    parser.add_argument("--layout", default="msb",
-                        help="Which layout's rows to plot (default: msb, the only layout that all "
-                             "variants are run with)")
+    parser.add_argument("--layout", default=FIXED_POINT["layout"],
+                        help="Which layout's rows to plot (default: lsb, that of the fixed point "
+                             "of plot_common.py)")
     add_mode_arg(parser)
     add_unit_scale_args(parser)
     args = parser.parse_args()

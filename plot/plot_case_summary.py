@@ -5,13 +5,12 @@ cases of the table, and the whiskers at the fastest and slowest case. Given the 
 CPUs and compilers (one suite), one panel per CPU instead, with a bar per variant and compiler
 family: Clang plain, GCC hatched; all panels share their axes.
 
-The variants are compared at the FIXED_POINT of plot_common.py (k = 31, ACGT, MSB, for the fields
-the table has), so the cases left to average over are those that do not change the work, such as
-the masks of the single-mask suites, the mask sets of the multi-mask suites up to span 32 (the sets
-above take more pieces per k-mer, see plot_bars_per_cpu.py --marker-case), and the weights or
-blocks of the bit extract suites. Variants without all of these cases are left out with a warning,
-so that every bar is the mean over the same cases. Tables of several suites with shared variant
-names are refused, as their rows would be averaged together.
+The variants are compared at the FIXED_POINT of plot_common.py (k = 31, ACGT, LSB, the mask set
+W22L31, for the fields the table has), so the cases left to average over are those that do not
+change the work, such as the masks of the single-mask suites, and the weights or blocks of the bit
+extract suites. Variants without all of these cases are left out with a warning, so that every bar
+is the mean over the same cases. Tables of several suites with shared variant names are refused, as
+their rows would be averaged together.
 """
 import argparse
 import pandas as pd
@@ -313,15 +312,6 @@ def make_per_cpu_plot(
         plt.show()
 
 
-def without_spans_above(df: pd.DataFrame, span: int) -> pd.DataFrame:
-    """The rows of `df` whose case has no span field, or one of at most `span`."""
-    fields = parse_case_fields(df.assign(case=df["case"].fillna("").astype(str)))
-    if "span" not in fields.columns:
-        return df
-    spans = pd.to_numeric(fields["span"], errors="coerce")
-    return df[spans.isna() | (spans <= span)]
-
-
 def main():
     ap = argparse.ArgumentParser(
         description="Per-implementation bar plot with min/max whiskers."
@@ -358,7 +348,7 @@ def main():
         ap.error("Provide a CSV")
 
     def load(path):
-        df = normalize_spaced_layout(pd.read_csv(path))
+        df = pd.read_csv(path)
         if args.suite is not None:
             df = df[df["suite"] == args.suite]
         # One k-mer per call: figures show one callback form, see callback_form().
@@ -366,7 +356,7 @@ def main():
         require_unique_variants(df)
         # Tables without case fields, such as kmer_clark ("n/a"), have nothing to fix.
         if df["case"].astype(str).str.contains("=").all():
-            df = without_spans_above(at_fixed_point(df), 32)
+            df = at_fixed_point(df)
         return df
 
     outpath = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)

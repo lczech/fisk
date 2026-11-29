@@ -169,7 +169,9 @@ def main():
     add_unit_scale_args(ap)
     args = ap.parse_args()
 
-    df = normalize_spaced_layout(pd.read_csv(args.csv))
+    # All cases, such as the mask sets, at the layout of the fixed point, which the legend omits.
+    df = at_fixed_point(pd.read_csv(args.csv), keep=("mask_set",))
+    df["case"] = df["case"].str.removeprefix(f"layout={FIXED_POINT['layout']};")
 
     cpu = platform_from_csv_path(args.csv).replace("_", " ")
     suite = args.suite

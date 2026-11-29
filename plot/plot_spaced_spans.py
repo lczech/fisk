@@ -4,11 +4,10 @@ Spaced k-mer extraction over the span of the mask: one line per variant, one pan
 CPU/compiler.
 
 Reads the span sweep suites, spaced_kmer_extract_<input>_<check>_spans.csv, with one mask per span
-from 1 to 128, see spaced_mask_for_span() (benchmarks/spaced_masks.hpp). The spaced suites are
-restricted to MSB, see normalize_spaced_layout(). Light vertical lines mark where the number of
-pieces of a mask grows, see SpacedKmerMask (include/fisk/core/types.hpp): from one piece up to
-span 32 to five pieces up to span 128. One CSV gives a single panel, several give a grid, with one
-shared y-range.
+from 1 to 128, see spaced_mask_for_span() (benchmarks/spaced_masks.hpp), at the layout of the
+FIXED_POINT of plot_common.py (LSB). Light vertical lines mark where the number of pieces of a mask
+grows, see SpacedKmerMask (include/fisk/core/types.hpp): from one piece up to span 32 to five pieces
+up to span 128. One CSV gives a single panel, several give a grid, with one shared y-range.
 
 The panel label is the CPU and compiler of each CSV, e.g. "AMD EPYC 9684X, Clang 17" for
 results/AMD_EPYC_9684X/Clang_17/sum/, see platform_from_csv_path() in plot_common.py.
@@ -69,9 +68,9 @@ def line_style(name):
 
 
 def load_table(csv_path, mode, unit):
-    """Load one CSV, restricted to MSB and to the variants of `mode`, and return (suite, rows with
-    an integer "span" and the "display_value" in the display unit)."""
-    df = normalize_spaced_layout(pd.read_csv(csv_path))
+    """Load one CSV, at the fixed point (LSB) and with the variants of `mode`, and return (suite,
+    rows with an integer "span" and the "display_value" in the display unit)."""
+    df = at_fixed_point(pd.read_csv(csv_path), keep=("span",))
     suites = df["suite"].unique()
     if len(suites) != 1:
         raise ValueError(f"Expected exactly one suite in {csv_path}, found {list(suites)}")

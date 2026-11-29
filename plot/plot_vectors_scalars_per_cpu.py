@@ -4,13 +4,12 @@ SIMD extraction: the vectors that a technique hands out vs. its single k-mers, t
 vectors one at a time, side by side, one panel per CPU/compiler.
 
 Reads one or more CSV files of one suite (one per CPU/compiler directory), such as
-spaced_kmer_extract_ascii_checked_single.csv or kmer_extract_packed_checked.csv, keeps the SIMD
-rows that come in both forms, at the FIXED_POINT of plot_common.py (k = 31, ACGT, MSB, for the
-fields the suite has) and with the multi-mask sets up to span 32 (the sets above take more pieces
-per k-mer), averages over the masks or mask sets left, each variant over the same cases (the others
-are left out with a warning), and draws a grid of grouped bar charts: x-axis = technique, two bars
-per technique = its two forms, see callback_form() in plot_common.py. Techniques with only one of
-the two forms are dropped.
+spaced_kmer_extract_ascii_checked_single.csv or kmer_extract_packed_checked.csv, keeps the SIMD rows
+that come in both forms, at the FIXED_POINT of plot_common.py (k = 31, ACGT, LSB, the mask set
+W22L31, for the fields the suite has), averages over the masks left, each variant over the same
+cases (the others are left out with a warning), and draws a grid of grouped bar charts: x-axis =
+technique, two bars per technique = its two forms, see callback_form() in plot_common.py. Techniques
+with only one of the two forms are dropped.
 
 The panel label is the CPU and compiler of each CSV, e.g.
 "results/AMD_EPYC_9684X/Clang_17/sum/spaced_kmer_extract_ascii_checked_multi.csv" ->
@@ -74,9 +73,8 @@ def _technique_forms(df):
 
 
 def load_csv(csv_path, mode):
-    """Load one CSV, with the spaced suites restricted to MSB, see normalize_spaced_layout(), and
-    the variants of `mode`."""
-    return filter_mode(normalize_spaced_layout(pd.read_csv(csv_path)), mode)
+    """Load one CSV, with the variants of `mode`."""
+    return filter_mode(pd.read_csv(csv_path), mode)
 
 
 def has_form_rows(csv_path, mode):
@@ -94,8 +92,6 @@ def load_technique_form_pivot(csv_path, unit, mode):
     forms = _technique_forms(df)
     df = df[df["benchmark"].isin(forms.keys())]
     df = parse_case_fields(at_fixed_point(df))
-    if "span" in df.columns:
-        df = df[pd.to_numeric(df["span"], errors="coerce").fillna(0) <= 32]
     df = drop_incomplete_variants(df).copy()
     if df.empty:
         raise ValueError(f"No techniques with both vectors and scalars in {csv_path}")

@@ -6,10 +6,11 @@ Reads the tables of one k-mer suite of one or more CPU/compiler directories, and
 point a grouped bar chart (one group per platform/compiler, one bar per variant), optionally a
 heatmap relative to the fastest variant of each platform, and one summary of the best variant per
 platform. The case points are k at the values of --k, by default the two tiers of the extraction
-from packed sequences, 29 (narrow-width) and 32 (full-width), and every mask of the spaced suites;
-the encoding and layout are those of the FIXED_POINT of plot_common.py (ACGT, MSB). Nothing is
-averaged: each bar is one case of one variant. The tables of several suites with shared variant
-names, such as the checked and unchecked suite of a pair, are refused.
+from packed sequences, 29 (narrow-width) and 32 (full-width), every mask of the single-mask suites,
+and every mask set of the multi-mask suites; the encoding and layout are those of the FIXED_POINT of
+plot_common.py (ACGT, LSB). Nothing is averaged: each bar is one case of one variant. The tables of
+several suites with shared variant names, such as the checked and unchecked suite of a pair, are
+refused.
 
 Usage example:
   python plot/plot_kmer_extract_compare_per_cpu.py \
@@ -78,7 +79,7 @@ def load_all(csv_paths: List[str], ks: List[int]) -> pd.DataFrame:
         raise ValueError("No input files. Provide --file ... or --glob ...")
     df = pd.concat(frames, ignore_index=True)
     require_unique_variants(df)
-    df = parse_case_fields(at_fixed_point(df, keep=("k",)))
+    df = parse_case_fields(at_fixed_point(df, keep=("k", "mask_set")))
     if "k" in df.columns:
         df = df[df["k"].astype(int).isin(ks)].copy()
     return df
