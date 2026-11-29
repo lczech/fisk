@@ -221,15 +221,25 @@ def parse_case_fields(df: pd.DataFrame, column: str = "case") -> pd.DataFrame:
 # masks.
 FIXED_POINT = {"k": "31", "encoding": "acgt", "layout": "lsb", "mask_set": "3"}
 
+# The variants, by suite and name prefix, that have no rows at the fixed point by design, and that
+# at_fixed_point() leaves out: the narrow-width helpers of the extraction from packed sequences,
+# which run for k up to 29 only, and the external packers (EXTERNAL_PREFIXES), which run in the
+# ACTG encoding only.
+NOT_AT_FIXED_POINT = {
+    "kmer_extract_packed_checked": ("bytewise_simd_narrow_width_",),
+    "kmer_extract_packed_unchecked": ("bytewise_simd_narrow_width_",),
+    "sequence_pack_unchecked": ("fastdna_", "cute_"),
+}
+
 
 def at_fixed_point(df: pd.DataFrame, keep=(), fixed: dict | None = None) -> pd.DataFrame:
     """
     The rows of `df` at the FIXED_POINT (or `fixed`), for each of its fields that the case of `df`
     has, except those in `keep`, such as a field that the plot shows on an axis or filters itself.
-    Rows whose case lacks a field, as in result files from before it was recorded, or that has no
-    fields at all, such as the "n/a" of kmer_clark, are kept. Stops if a variant has rows at the
-    other fields of the fixed point, but none in its layout, as it would vanish from the plot; per
-    CPU and compiler, for the columns of `df` that tell them apart.
+    Every case has all fields of its suite (see read_results_csv()); the fields that a suite does
+    not have, and the "n/a" of kmer_clark, keep their rows. Stops if a variant has rows, but none
+    at the fixed point, as it would vanish from the plot, per CPU and compiler, for the columns of
+    `df` that tell them apart; except the NOT_AT_FIXED_POINT.
     """
     fixed = FIXED_POINT if fixed is None else fixed
     fields = df["case"].fillna("").astype(str).apply(
@@ -242,23 +252,19 @@ def at_fixed_point(df: pd.DataFrame, keep=(), fixed: dict | None = None) -> pd.D
     keep_rows = pd.Series(True, index=df.index)
     for match in matches.values():
         keep_rows &= match
-    if "layout" in matches:
-        # The rows at the fixed point except for the layout.
-        others = pd.Series(True, index=df.index)
-        for field, match in matches.items():
-            if field != "layout":
-                others &= match
-        variant = [
-            c for c in ("suite", "benchmark", "raw_label", "cpu", "platform", "compiler")
-            if c in df.columns
-        ]
-        lost = set(map(tuple, df.loc[others, variant].values)) - set(
-            map(tuple, df.loc[keep_rows, variant].values)
-        )
-        if lost:
-            raise SystemExit(
-                f"No rows in the layout {fixed['layout']} of the fixed point for {sorted(lost)}"
-            )
+    by_design = pd.Series([
+        str(benchmark).startswith(NOT_AT_FIXED_POINT.get(suite, ()))
+        for suite, benchmark in zip(df["suite"], df["benchmark"])
+    ], index=df.index)
+    variant = [
+        c for c in ("suite", "benchmark", "raw_label", "cpu", "platform", "compiler")
+        if c in df.columns
+    ]
+    lost = set(map(tuple, df.loc[~by_design, variant].values)) - set(
+        map(tuple, df.loc[keep_rows, variant].values)
+    )
+    if lost:
+        raise SystemExit(f"No rows at the fixed point {fixed} for {sorted(lost)}")
     return df[keep_rows]
 
 

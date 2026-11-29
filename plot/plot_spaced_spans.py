@@ -16,7 +16,7 @@ With --across-cpus, all CSVs go into one panel instead, with one line per CPU an
 by CPU, solid for Clang and dashed for GCC): of the variant that for_each_spaced_kmer() runs there
 (--pick for_each), see for_each_algorithm() in plot_common.py, or of the fastest variant at each
 span (--pick best). The line of the choice is its variant with one k-mer per call, see
-variant_for(). A run without a recorded choice falls back to the fastest variant, with a warning.
+variant_for(); a run without a recorded choice stops the script.
 
 Usage example:
   python plot/plot_spaced_spans.py \
@@ -94,9 +94,8 @@ def plot_across_cpus(entries, loaded, suite, args):
         if args.pick == "for_each":
             algorithm = for_each_algorithm(path, suite)
             if algorithm is None:
-                warn(f"No for_each choice for {suite} of {label}, plotting the fastest variant")
-            else:
-                choice = variant_for(algorithm, "scalars", set(df["benchmark"]))
+                raise SystemExit(f"No for_each choice for {suite} of {label}")
+            choice = variant_for(algorithm, "scalars", set(df["benchmark"]))
         if choice is not None:
             g = df[df["benchmark"] == choice].sort_values("span")
             what = benchmark_label(choice)

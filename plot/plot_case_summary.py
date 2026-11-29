@@ -76,11 +76,9 @@ def make_impl_summary_plot(
 
     # Filter benchmarks (if given)
     if benchmarks_keep is not None:
-        df_filtered = df[df["benchmark"].isin(benchmarks_keep)]
-
-        # If filtering removed everything, fall back to full set
-        if not df_filtered.empty:
-            df = df_filtered
+        df = df[df["benchmark"].isin(benchmarks_keep)]
+        if df.empty:
+            raise SystemExit(f"No variant of the mode in {label_suite}")
     require_callback_form(df, "scalars")
 
     # Every bar over the same cases, see the docstring of this file.
@@ -224,8 +222,10 @@ def make_per_cpu_plot(
     import numpy as np
 
     df = pd.concat(frames, ignore_index=True)
-    if benchmarks_keep is not None and df["benchmark"].isin(benchmarks_keep).any():
+    if benchmarks_keep is not None:
         df = df[df["benchmark"].isin(benchmarks_keep)]
+        if df.empty:
+            raise SystemExit("No variant of the mode in the tables")
     # Every bar of a CPU and compiler over the same cases, see the docstring of this file.
     df = drop_incomplete_variants(df, group=("cpu", "compiler"))
     require_callback_form(df, "scalars")
