@@ -153,19 +153,16 @@ for EXT in ${PLOT_FORMATS:-png svg}; do
 
     # Kmer Extract, from packed sequences, without and with validity
 
-    # --y-max is unit-scale-dependent (throughput inverts by a different ratio per series, so a
-    # ceiling tuned for ns/op can't just be reused for ops/s) -- 0.7 for ns/op, matching the
-    # existing tuned value; 16 for ops, matching YLIM_PACKED_MAIN in plot_summaries.sh (checked
-    # against the real cross-CPU max throughput for this suite). The checked suite uses the same
-    # limit, so that the two stay comparable. The full plots also show the slower rolling loop,
-    # and are scaled to their data.
-    PACKED_Y_MAX="16"
+    # In ns/op, the main plots of both suites end at 0.7 ns, so that the two stay comparable,
+    # with the slow outliers cut off; the throughput plots, and the full plots, which also show the
+    # slower rolling loop, are scaled to their data.
+    PACKED_Y_MAX=""
     [[ "$UNIT" == "ns" ]] && PACKED_Y_MAX="0.7"
     for SUITE in kmer_extract_packed_unchecked kmer_extract_packed_checked; do
       CSV="${DIR}/${SUITE}.csv"
       plot_modes "$CSV" main "${OUT}/${SUITE}" \
         python ./plot/plot_kmer_extract.py "$CSV" --layout-panels "${US[@]}" \
-        --y-max "$PACKED_Y_MAX"
+        ${PACKED_Y_MAX:+--y-max "$PACKED_Y_MAX"}
       plot_modes "$CSV" full "${OUT}/${SUITE}" \
         python ./plot/plot_kmer_extract.py "$CSV" --layout-panels "${US[@]}"
 
