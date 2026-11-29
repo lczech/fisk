@@ -49,8 +49,11 @@ jobs:
         uses: actions/checkout@v7
 
       # The environment of the plot scripts, activated only in the step that plots: a login shell
-      # in the build steps could reorder PATH and shadow the MSVC tools on Windows.
+      # in the build steps could reorder PATH and shadow the MSVC tools on Windows. The plots check
+      # that the plot scripts read the CSVs of each runner; the sink mode does not change the
+      # files, so only the barrier jobs plot.
       - name: Set up the plot environment
+        if: matrix.sink == 'barrier'
         uses: mamba-org/setup-micromamba@v3
         with:
           environment-file: plot/conda-env.yaml
@@ -113,6 +116,7 @@ jobs:
           ./bin/fisk_benchmarks --output-dir "${OUTPUT_DIR}" &> ${OUTPUT_DIR}/log.txt
 
       - name: Run plotting script
+        if: matrix.sink == 'barrier'
         shell: bash -leo pipefail {0}
         run: |
           ./plot/plot_run.sh "${OUTPUT_DIR}"
