@@ -19,7 +19,7 @@ conda activate fisk-plot
 ./plot/plot_all.sh
 ```
 
-makes all plots, in three steps, which can also be run on their own:
+empties `figures/` and makes all plots, in three steps, which can also be run on their own (they only add and overwrite plots):
 
  - `plot_run.sh [<run folder>]`: the plots of one benchmark run, such as `results/Intel_Core_7_240H/GCC_15/sum/`, into the same folder below `figures/`, such as `figures/Intel_Core_7_240H/GCC_15/sum/`. Without a folder, those of every run in `results/`.
  - `plot_summaries.sh <sum|barrier|write>`: the plots across CPUs and compilers, of one sink mode, into `figures/Summaries/`. The CPUs to show are in its `CPUS` list, each with all of its compilers. Next to each bar plot, a CSV table gives the fastest implementation of each of them. The results of DuoHash and of the example on the human genome do not depend on the mode, and are plotted with `barrier` only, the main mode.

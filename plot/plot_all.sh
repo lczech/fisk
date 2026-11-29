@@ -15,6 +15,10 @@ source plot/log.sh
 
 [[ -d results ]] || { warn "No results found in results/"; exit 0; }
 
+# Start from an empty figures/, so that no plot of an earlier run is left that this one does not
+# make anymore. The scripts on their own only add and overwrite plots.
+rm -rf -- figures
+
 ./plot/plot_run.sh
 for sink in sum barrier write; do
   echo
