@@ -15,10 +15,9 @@ results/AMD_EPYC_9684X/Clang_17/sum/, see platform_from_csv_path() in plot_commo
 
 With --across-cpus, all CSVs go into one panel instead, with one line per CPU and compiler (colored
 by CPU, solid for Clang and dashed for GCC): of the variant that for_each_spaced_kmer() runs there
-(--pick for_each), which is named in the for_each_scaling.csv next to the CSV, or of the fastest
-variant at each span (--pick best). The SIMD variants of the span suites hand out vectors, so the
-line of a SIMD choice is that of its `_vectors` form. The suites without a for_each_scaling
-counterpart (packed input) fall back to the fastest variant, with a warning.
+(--pick for_each), see for_each_algorithm() in plot_common.py, or of the fastest variant at each
+span (--pick best). The line of the choice is its variant with one k-mer per call, see
+variant_for(). A run without a recorded choice falls back to the fastest variant, with a warning.
 
 Usage example:
   python plot/plot_spaced_spans.py \
@@ -33,9 +32,6 @@ Usage example:
 
 If --out is omitted, shows interactively.
 """
-
-import os
-import re
 
 import argparse
 import sys
@@ -61,15 +57,15 @@ def line_style(name):
     """
     The color and line style of a variant. BENCHMARK_COLORS gives the SIMD butterfly variants of
     all archs one color, as the bar plots name the arch on the x-axis; here, they take the color of
-    their arch instead, that of the chunked k-mer variants of BENCHMARK_COLORS. The SIMD PEXT
-    variant is dashed, in the color of scalar PEXT.
+    their arch in their callback form instead, that of the chunked k-mer variants of
+    BENCHMARK_COLORS. The SIMD PEXT variants are dashed.
     """
     for arch in SIMD_ARCHS:
-        if name.endswith(f"_simd_butterfly_{arch}_vectors"):
-            return BENCHMARK_COLORS[f"chunked_simd_{arch}_vectors"], "solid"
-    if name.endswith("_simd_pext_vectors"):
-        return BENCHMARK_COLORS.get(name, "black"), "dashed"
-    return BENCHMARK_COLORS.get(name, "black"), "solid"
+        for form in CALLBACK_FORMS:
+            if name.endswith(f"_simd_butterfly_{arch}_{form}"):
+                return BENCHMARK_COLORS[f"chunked_simd_{arch}_{form}"], "solid"
+    pext = any(name.endswith(f"_simd_pext_{form}") for form in CALLBACK_FORMS)
+    return BENCHMARK_COLORS.get(name, "black"), "dashed" if pext else "solid"
 
 
 def load_table(csv_path, mode, unit):
@@ -79,33 +75,13 @@ def load_table(csv_path, mode, unit):
     suites = df["suite"].unique()
     if len(suites) != 1:
         raise ValueError(f"Expected exactly one suite in {csv_path}, found {list(suites)}")
-    df = filter_mode(df, mode)
+    # One k-mer per call: figures show one callback form, see callback_form().
+    df = select_callback_form(filter_mode(df, mode), "scalars")
+    require_callback_form(df, "scalars")
     df = parse_case_fields(df)
     df["span"] = df["span"].astype(int)
     df["display_value"] = convert_for_display(df["ns_per_op"], unit)
     return suites[0], df
-
-
-def for_each_choice(csv_path, suite, present):
-    """
-    The variant of the span suite `suite` that for_each_spaced_kmer() runs on the CPU of
-    `csv_path`, from the names in the for_each_scaling.csv next to it, such as
-    for_each_spaced_kmer_ascii_checked_chunked_scalar_pext; its `_vectors` form if only that is in
-    `present`. None if the scaling suite has no such name, or its variant is not in `present`.
-    """
-    m = re.match(r"spaced_kmer_extract_(\w+?)_(checked|unchecked)_spans$", suite)
-    path = os.path.join(os.path.dirname(csv_path), "for_each_scaling.csv")
-    if not m or not os.path.isfile(path):
-        return None
-    prefix = f"for_each_spaced_kmer_{m.group(1)}_{m.group(2)}_"
-    names = [b for b in pd.read_csv(path)["benchmark"].unique() if b.startswith(prefix)]
-    if not names:
-        return None
-    choice = names[0].removeprefix(prefix)
-    for name in (choice, choice + "_vectors"):
-        if name in present:
-            return name
-    return None
 
 
 def plot_across_cpus(entries, loaded, suite, args):
@@ -117,9 +93,11 @@ def plot_across_cpus(entries, loaded, suite, args):
     for (path, label), (_, _, df) in zip(entries, loaded):
         choice = None
         if args.pick == "for_each":
-            choice = for_each_choice(path, suite, set(df["benchmark"]))
-            if choice is None:
+            algorithm = for_each_algorithm(path, suite)
+            if algorithm is None:
                 warn(f"No for_each choice for {suite} of {label}, plotting the fastest variant")
+            else:
+                choice = variant_for(algorithm, "scalars", set(df["benchmark"]))
         if choice is not None:
             g = df[df["benchmark"] == choice].sort_values("span")
             what = benchmark_label(choice)

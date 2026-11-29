@@ -58,7 +58,7 @@ SIMD_ARCHS = ["sse2", "avx2", "avx512", "neon"]
 # then the SIMD loops, in both forms. Spaced k-mers from packed sequences: the scalar
 # loops, then the SIMD kernels, in both forms. Contiguous k-mers from packed sequences: the bytewise
 # scalar loop, then the SIMD dispatchers. Sequence packing: fisk's own encoders, without the
-# external references.
+# external references. Of the two forms, load_table() keeps the one with one k-mer per call.
 TECHNIQUES = (
     ["chunked_scalar_pext", "chunked_scalar_butterfly"]
     + [
@@ -101,7 +101,10 @@ def load_table(csv_path, mode):
     fields = parse_case_fields(df.assign(case=df["case"].fillna("").astype(str)))
     if "span" in fields.columns:
         df = df[~(pd.to_numeric(fields["span"]) > 32)]
-    return suites[0], filter_mode(df, mode, supp=TECHNIQUES)
+    # One k-mer per call: figures show one callback form, see callback_form().
+    df = select_callback_form(filter_mode(df, mode, supp=TECHNIQUES), "scalars")
+    require_callback_form(df, "scalars")
+    return suites[0], df
 
 
 def load_pair_pivot(unchecked_path, checked_path, unit, mode):

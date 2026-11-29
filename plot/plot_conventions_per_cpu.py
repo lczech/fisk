@@ -80,7 +80,9 @@ def load_tables(csv_paths, mode):
     df = pd.concat([pd.read_csv(p) for p in csv_paths], ignore_index=True)
     require_unique_variants(df)
     df = at_fixed_point(df, keep=("encoding", "layout"))
-    df = filter_mode(parse_case_fields(df), mode)
+    # One k-mer per call: figures show one callback form, see callback_form().
+    df = select_callback_form(filter_mode(parse_case_fields(df), mode), "scalars")
+    require_callback_form(df, "scalars")
     if "span" in df.columns:
         df = df[pd.to_numeric(df["span"], errors="coerce").fillna(0) <= 32]
     fields = [f for f in FIELDS if f in df.columns and df[f].nunique() > 1]

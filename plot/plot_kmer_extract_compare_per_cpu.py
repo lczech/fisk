@@ -42,7 +42,9 @@ from plot_common import (
     parse_case_fields,
     platform_compiler_sort_key,
     platform_from_csv_path,
+    require_callback_form,
     require_unique_variants,
+    select_callback_form,
     warn,
     ylabel_for_unit,
 )
@@ -320,7 +322,9 @@ def main():
     out_dir = args.out_dir
     Path(out_dir).mkdir(parents=True, exist_ok=True)
 
-    df = filter_mode(load_all(files, args.k), args.mode)
+    # One k-mer per call: figures show one callback form, see callback_form().
+    df = select_callback_form(filter_mode(load_all(files, args.k), args.mode), "scalars")
+    require_callback_form(df, "scalars")
     # Not an error: e.g. a run with other values of k.
     if df.empty:
         warn(f"Nothing to plot: no rows with k in {args.k} of mode {args.mode} in {files}")

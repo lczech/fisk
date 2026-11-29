@@ -227,7 +227,7 @@ for entry in "${SUMMARIES[@]}"; do
   # over the other sets.
   case_args=( --legend-outside )
   if [[ "$name" == kmer_extract_* || "$name" == spaced_kmer_extract_* ]]; then
-    case_args+=( --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick )
+    case_args+=( --mark-other "layout=lsb" --mark-label "LSB layout" )
   fi
   if [[ "$name" == spaced_kmer_extract_*_multi ]]; then
     case_args+=( --marker-case "span>32" --marker-label "mask sets with span > 32" )
@@ -471,17 +471,17 @@ for suite in "kmer_extract_packed_unchecked" "kmer_extract_packed_checked"; do
     # main mode and the narrow-width/full-width tier plots below -- a summary, not full detail.
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
       --mode main --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_MAIN:+--y-max "$YLIM_PACKED_MAIN"} \
-      --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick --legend-outside \
+      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
       --out "${OUT}/${suite}_per_cpu_main.png"
-    # Supplement: every variant of the family, including narrow-width/full-width/rolling, for
-    # internal checking.
+    # Supplement: every variant of the family with one k-mer per call, including rolling, for
+    # internal checking; the narrow-width and full-width helpers only hand out vectors.
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
       --mode supp --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_SUPP:+--y-max "$YLIM_PACKED_SUPP"} \
-      --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick --legend-outside \
+      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
       --out "${OUT}/${suite}_per_cpu_supp.png"
     run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
       --mode full --unit "$UNIT" --scale "$SCALE" --sink "$SINK" \
-      --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick --legend-outside \
+      --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
       --out "${OUT}/${suite}_per_cpu_full.png"
   done
   wait
@@ -560,7 +560,7 @@ if build_file_args "spaced_kmer_extract_ascii_checked_single.csv" \
       run_job python ./plot/plot_bars_per_cpu.py "${args_single[@]}" \
         --mode main \
         --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${Y_LIM:+--y-max "$Y_LIM"} \
-        --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick \
+        --mark-other "layout=lsb" --mark-label "LSB layout" \
         --no-legend \
         --title "(a) Extraction from sequence to spaced k-mers with a single mask" \
         --out "${OUT}/Fig2a.${ext}"
@@ -569,7 +569,7 @@ if build_file_args "spaced_kmer_extract_ascii_checked_single.csv" \
       run_job python ./plot/plot_bars_per_cpu.py "${args_multi[@]}" \
         --mode main \
         --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${Y_LIM:+--y-max "$Y_LIM"} \
-        --mark-other "layout=lsb" --mark-label "LSB layout" --mark-pick --legend-outside \
+        --mark-other "layout=lsb" --mark-label "LSB layout" --legend-outside \
         --marker-case "span>32" --marker-label "mask sets with span > 32" \
         --title "(b) Extraction from sequence to spaced k-mers with multiple masks" \
         --out "${OUT}/Fig2b.${ext}"

@@ -82,6 +82,7 @@ def make_impl_summary_plot(
         # If filtering removed everything, fall back to full set
         if not df_filtered.empty:
             df = df_filtered
+    require_callback_form(df, "scalars")
 
     # Every bar over the same cases, see the docstring of this file.
     df = drop_incomplete_variants(df)
@@ -228,6 +229,7 @@ def make_per_cpu_plot(
         df = df[df["benchmark"].isin(benchmarks_keep)]
     # Every bar of a CPU and compiler over the same cases, see the docstring of this file.
     df = drop_incomplete_variants(df, group=("cpu", "compiler"))
+    require_callback_form(df, "scalars")
     label_suite = single_suite(df)
 
     stats = df.groupby(["cpu", "compiler", "benchmark"])["ns_per_op"].agg(["mean", "min", "max"])
@@ -359,6 +361,8 @@ def main():
         df = normalize_spaced_layout(pd.read_csv(path))
         if args.suite is not None:
             df = df[df["suite"] == args.suite]
+        # One k-mer per call: figures show one callback form, see callback_form().
+        df = select_callback_form(df, "scalars")
         require_unique_variants(df)
         # Tables without case fields, such as kmer_clark ("n/a"), have nothing to fix.
         if df["case"].astype(str).str.contains("=").all():

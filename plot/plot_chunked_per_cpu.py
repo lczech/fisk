@@ -16,9 +16,8 @@ each, in ns per position:
 Each variant is first taken at the FIXED_POINT of plot_common.py (k = 31, ACGT, MSB, for the fields
 its table has), and averaged over the cases left, which are the masks of the spaced tables; the
 variants without all of those cases, and the external references of the packing, are left out.
-The SIMD variants of the extraction count with their single k-mers
-(`_scalars`), as the chunked ones only come in that form; those that call back with whole vectors
-are left out.
+The variants count with one k-mer per call (the `_scalars` form of the SIMD ones), see
+callback_form() in plot_common.py; those that call back with whole vectors are left out.
 
 Usage example:
   python plot/plot_chunked_per_cpu.py \
@@ -78,12 +77,11 @@ def load_means(directory, name):
     if not os.path.isfile(path):
         return None
     df = at_fixed_point(normalize_spaced_layout(pd.read_csv(path)))
-    # The SIMD variants that call back with whole vectors (`_vectors`) are left out, those with
-    # single k-mers (`_scalars`) stay.
-    simd = df["benchmark"].str.contains("_simd")
-    df = df[~simd | df["benchmark"].str.endswith("_scalars")]
+    # One k-mer per call: figures show one callback form, see callback_form().
+    df = select_callback_form(df, "scalars")
     df = df[~df["benchmark"].str.startswith(EXTERNAL_PREFIXES)]
     df = drop_incomplete_variants(df)
+    require_callback_form(df, "scalars")
     return df.groupby("benchmark")["ns_per_op"].mean()
 
 

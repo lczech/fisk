@@ -122,7 +122,6 @@ def load_one(
     df["raw_label"] = raw_label
     df["platform"] = platform
     df["compiler"] = compiler
-    df["source"] = str(csv_path)
 
     if plot_benchmarks is not None:
         df = df[df["benchmark"].isin(plot_benchmarks)]
@@ -279,12 +278,6 @@ def main(argv=None) -> None:
              "on each bar, with the cases of the bar otherwise.",
     )
     ap.add_argument(
-        "--mark-pick", action="store_true",
-        help="Mark the variant that for_each_kmer() or for_each_spaced_kmer() runs on each CPU and "
-             "compiler, with a callback of one k-mer at a time, with a star; see for_each_picks() "
-             "in plot_common.py.",
-    )
-    ap.add_argument(
         "--mark-label", default=None,
         help="Legend label of the --mark-other lines (default: the --mark-other value).",
     )
@@ -351,6 +344,8 @@ def main(argv=None) -> None:
             available = sorted(set(pd.concat(dfs)["suite"].astype(str)))
             raise SystemExit(f"No rows for suite='{suite}'. Available suites: {available}")
     suite = single_suite(df, suite)
+    # One k-mer per call: figures show one callback form, see callback_form().
+    df = select_callback_form(df, "scalars")
     require_unique_variants(df)
     # One CPU per series: two CPUs of one platform label (or both "Other") would be averaged.
     cpus = df.groupby(["platform", "compiler"])["raw_label"].nunique()
@@ -382,6 +377,7 @@ def main(argv=None) -> None:
     df, marker_df = select(all_rows, args.case_filter, ())
     if df.empty:
         raise SystemExit(f"No rows left at the fixed point and --case-filter {args.case_filter}")
+    require_callback_form(df, "scalars")
 
     # The rows of --mark-other: the same cases as the bars, but with the other value of its field.
     other_df = None
@@ -406,9 +402,6 @@ def main(argv=None) -> None:
         return agg.pivot(index="benchmark", columns="series", values="display_value")
 
     pivot = aggregate(df)
-    # The result file of each series, for the choice of for_each() on its CPU and compiler.
-    sources = (df.assign(series=df["platform"] + " | " + df["compiler"])
-                 .groupby("series")[["source", "suite"]].first())
 
     # Stable benchmark order
     order = args.benchmark or BENCHMARK_ORDER
@@ -509,19 +502,6 @@ def main(argv=None) -> None:
                 xpos, [min(v, YMAX) for v in markers[s].values], marker="D", s=18,
                 color=color_for_platform(platform), edgecolor="black", linewidth=0.6, zorder=6,
             )
-        if args.mark_pick and s in sources.index:
-            # Only the pick with one k-mer per call: the one with vectors is for power users, and
-            # stays out of the figures.
-            picks = for_each_picks(sources.loc[s, "source"], sources.loc[s, "suite"])
-            pick = picks[0] if picks else None
-            if pick in benchmarks and pd.notna(vals[benchmarks.index(pick)]):
-                i = benchmarks.index(pick)
-                ax.scatter(
-                    [xpos[i]], [min(vals[i], YMAX)], marker="*", s=90,
-                    color=color_for_platform(platform), edgecolor="black", linewidth=0.6,
-                    zorder=7, clip_on=False,
-                    transform=mpl.transforms.offset_copy(ax.transData, fig=fig, y=7, units="points"),
-                )
         if others is not None:
             ax.hlines(
                 [min(v, YMAX) for v in others[s].values], xpos - 0.45 * bar_w, xpos + 0.45 * bar_w,
@@ -653,10 +633,6 @@ def main(argv=None) -> None:
             markeredgecolor="black", markeredgewidth=0.6,
         ))
         leg_labels.append(args.marker_label or args.marker_case)
-    if args.mark_pick:
-        handles.append(Line2D([], [], linestyle="none", marker="*", markersize=10,
-                              color="0.7", markeredgecolor="black", markeredgewidth=0.6))
-        leg_labels.append("for_each()")
     if others is not None:
         handles.append(Line2D([], [], color="black", linewidth=1.6))
         leg_labels.append(args.mark_label or args.mark_other)

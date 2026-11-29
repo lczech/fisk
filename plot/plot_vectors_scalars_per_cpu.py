@@ -8,9 +8,9 @@ spaced_kmer_extract_ascii_checked_single.csv or kmer_extract_packed_checked.csv,
 rows that come in both forms, at the FIXED_POINT of plot_common.py (k = 31, ACGT, MSB, for the
 fields the suite has) and with the multi-mask sets up to span 32 (the sets above take more pieces
 per k-mer), averages over the masks or mask sets left, each variant over the same cases (the others
-are left out with a warning), and draws a grid of grouped bar charts: x-axis = technique, two bars per technique = its two forms. The single
-k-mers are the rows with the "_scalars" suffix; the vectors are those with the "_vectors" suffix.
-Techniques with only one of the two forms are dropped.
+are left out with a warning), and draws a grid of grouped bar charts: x-axis = technique, two bars
+per technique = its two forms, see callback_form() in plot_common.py. Techniques with only one of
+the two forms are dropped.
 
 The panel label is the CPU and compiler of each CSV, e.g.
 "results/AMD_EPYC_9684X/Clang_17/sum/spaced_kmer_extract_ascii_checked_multi.csv" ->
@@ -55,23 +55,22 @@ FORM_COLORS = {
 }
 
 
-def _technique_forms(benchmarks):
+def _technique_forms(df):
     """
-    Map each benchmark name that comes in both forms to its (technique, form), see the module
-    docstring. Names of only one form are left out.
+    Map each variant of `df` whose technique comes in both callback forms to its (technique, form),
+    see callback_form() in plot_common.py; the technique is the name without its form. Variants of
+    one form only are left out.
     """
-    names = set(benchmarks)
-    result = {}
-    for name in names:
-        if name.endswith("_scalars"):
-            technique = name.removesuffix("_scalars")
-            if f"{technique}_vectors" in names:
-                result[name] = (technique, "scalars")
-        elif name.endswith("_vectors"):
-            technique = name.removesuffix("_vectors")
-            if f"{technique}_scalars" in names:
-                result[name] = (technique, "vectors")
-    return result
+    rows = df.drop_duplicates("benchmark")
+    named = {}
+    for name, form in zip(rows["benchmark"], callback_forms(rows)):
+        if form is not None and name.endswith("_" + form):
+            named[name] = (name.removesuffix("_" + form), form)
+    pairs = set(named.values())
+    return {
+        name: (technique, form) for name, (technique, form) in named.items()
+        if all((technique, f) in pairs for f in CALLBACK_FORMS)
+    }
 
 
 def load_csv(csv_path, mode):
@@ -82,7 +81,7 @@ def load_csv(csv_path, mode):
 
 def has_form_rows(csv_path, mode):
     """Whether a CSV has any technique in both forms; older result files do not."""
-    return bool(_technique_forms(load_csv(csv_path, mode)["benchmark"]))
+    return bool(_technique_forms(load_csv(csv_path, mode)))
 
 
 def load_technique_form_pivot(csv_path, unit, mode):
@@ -92,7 +91,7 @@ def load_technique_form_pivot(csv_path, unit, mode):
     convert_for_display().
     """
     df = load_csv(csv_path, mode)
-    forms = _technique_forms(df["benchmark"])
+    forms = _technique_forms(df)
     df = df[df["benchmark"].isin(forms.keys())]
     df = parse_case_fields(at_fixed_point(df))
     if "span" in df.columns:

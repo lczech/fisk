@@ -41,12 +41,14 @@ import pandas as pd
 
 sys.path.insert(0, '.')
 from plot_common import (
+    CALLBACK_FORMS,
     COMPILER_ORDER,
     PLATFORM_ORDER,
     add_unit_scale_args,
     apply_unit_scale_suffix,
     apply_yscale,
     benchmark_label,
+    callback_form,
     color_for_platform,
     compute_axis_limits,
     convert_for_display,
@@ -70,9 +72,9 @@ PANELS = {
 
 # The estimate of each kind and callback, by its variant name.
 ESTIMATES = {
-    ("kmers", "single")         : "for_each_kmer_scalars",
+    ("kmers", "scalars")        : "for_each_kmer_scalars",
     ("kmers", "vectors")        : "for_each_kmer_vectors",
-    ("spaced_kmers", "single")  : "for_each_spaced_kmer_scalars",
+    ("spaced_kmers", "scalars") : "for_each_spaced_kmer_scalars",
     ("spaced_kmers", "vectors") : "for_each_spaced_kmer_vectors",
 }
 
@@ -97,13 +99,15 @@ def load(csv_path: str) -> pd.DataFrame:
                          "best": best, "best_ns": times[best]})
             continue
         direct = {b: t for b, t in times.items() if not b.startswith("for_each")}
-        for callback in ("single", "vectors"):
+        forms = {b: callback_form("genome_sweep", b, case) for b in direct}
+        for callback in CALLBACK_FORMS:
             est = ESTIMATES[(fields["kind"], callback)]
-            if callback == "single":
-                cand = {b: t for b, t in direct.items()
-                        if b.endswith("_scalars") or ("simd" not in b and not b.endswith("_vectors"))}
+            if callback == "scalars":
+                cand = {b: t for b, t in direct.items() if forms[b] == "scalars"}
             else:
-                cand = {b: t for b, t in direct.items() if not b.endswith("_scalars")}
+                # The scalar loops serve a callback that takes vectors too, one k-mer at a time.
+                cand = {b: t for b, t in direct.items()
+                        if forms[b] == "vectors" or "simd" not in b.split("_")}
             if est not in times or not cand:
                 warn(f"No {callback} estimate or candidates for {case} in {csv_path}")
                 continue
@@ -184,18 +188,18 @@ def main():
                 x = i - 0.4 + width * (j + 0.5)
                 rows = part[(part["cpu"] == cpu) & (part["family"] == family)]
                 color = color_for_platform(infer_platform(cpu))
-                for callback in ("single", "vectors") if args.vectors else ("single",):
+                for callback in CALLBACK_FORMS if args.vectors else ("scalars",):
                     row = rows[rows["callback"] == callback]
                     if row.empty:
                         continue
                     row = row.iloc[0]
                     if args.plot == "ratio":
-                        # Single and vector callbacks side by side within the compiler's slot.
-                        xc = x + ((-0.12 if callback == "single" else 0.12) * width * len(families)
+                        # Both callback forms side by side within the compiler's slot.
+                        xc = x + ((-0.12 if callback == "scalars" else 0.12) * width * len(families)
                                   if args.vectors else 0)
                         ax.scatter(
                             xc, row["ratio"], s=60, marker=COMPILER_MARKERS.get(family, "s"),
-                            color=color if callback == "single" else "white",
+                            color=color if callback == "scalars" else "white",
                             edgecolor=color, linewidth=1.6, zorder=4,
                         )
                         if row["ratio"] > 1.1:
@@ -204,7 +208,7 @@ def main():
                                 xytext=(4, 0), textcoords="offset points", rotation=90,
                                 ha="left", va="bottom", fontsize=8, zorder=5,
                             )
-                    elif callback == "single":
+                    elif callback == "scalars":
                         est = convert_for_display(row["estimate_ns"], args.unit)
                         best = convert_for_display(row["best_ns"], args.unit)
                         ax.bar(

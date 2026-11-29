@@ -38,6 +38,7 @@ import pandas as pd
 sys.path.insert(0, '.')
 from plot_common import (
     add_unit_scale_args,
+    callback_forms,
     color_for_platform,
     infer_compiler,
     infer_platform,
@@ -73,9 +74,9 @@ def load(csv_path: str) -> pd.DataFrame:
     )
     df["series"] = names[0] + "_" + names[1]
     df["algorithm"] = names[2]
-    fields = df["case"].str.extract(r"callback=(\w+);length=(\d+)")
-    df["callback"] = fields[0]
-    df["length"] = fields[1].astype("int64")
+    # The callback form, which stops on an unknown one, see callback_form() in plot_common.py.
+    df["callback"] = callback_forms(df)
+    df["length"] = df["case"].str.extract(r"length=(\d+)")[0].astype("int64")
     df["platform"] = platform_from_csv_path(csv_path)
     return df
 
@@ -119,12 +120,12 @@ def plot_grid(df, keys, args):
                 if rows.empty:
                     continue
                 rows = rows.sort_values("length")
-                single = callback == "scalars"
+                scalars = callback == "scalars"
                 ax.plot(
                     rows["length"], rows["display_value"], color=color_for_platform(cpu),
-                    linestyle="--" if compiler == "GCC" else "-", linewidth=2 if single else 1,
-                    alpha=1.0 if single else 0.45, marker="." if single else None,
-                    label=f"{cpu} / {compiler}" if single else None,
+                    linestyle="--" if compiler == "GCC" else "-", linewidth=2 if scalars else 1,
+                    alpha=1.0 if scalars else 0.45, marker="." if scalars else None,
+                    label=f"{cpu} / {compiler}" if scalars else None,
                 )
         ax.set_xscale("log", base=2)
         ticks = [

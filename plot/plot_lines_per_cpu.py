@@ -50,7 +50,9 @@ from plot_common import (
     parse_case_fields,
     platform_compiler_sort_key,
     platform_from_csv_path,
+    require_callback_form,
     require_unique_variants,
+    select_callback_form,
     single_suite,
     warn,
     ylabel_for_unit,
@@ -111,7 +113,9 @@ def main():
     df = pd.concat([load(f, args) for f in present], ignore_index=True)
     require_unique_variants(df)
     suite = single_suite(df)
-    df = filter_mode(df, args.mode)
+    # One k-mer per call: figures show one callback form, see callback_form().
+    df = select_callback_form(filter_mode(df, args.mode), "scalars")
+    require_callback_form(df, "scalars")
     fields = parse_case_fields(df)
     xfield = next((f for f in X_FIELDS if f in fields.columns), None)
     if xfield is None:

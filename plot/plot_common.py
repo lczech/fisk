@@ -228,33 +228,132 @@ def drop_incomplete_variants(df: pd.DataFrame, group=()) -> pd.DataFrame:
     return df[keep]
 
 
-def for_each_picks(csv_path: str, suite: str) -> tuple[str, str] | None:
+# -------------------------------------------------------------------------------------------------
+#     Callback Forms
+# -------------------------------------------------------------------------------------------------
+
+# The forms in which the k-mer variants hand their k-mers to the callback: "scalars", one k-mer per
+# call, and "vectors", one SIMD vector of k-mers per call. Figures never mix them.
+CALLBACK_FORMS = ("scalars", "vectors")
+
+# The suites whose variants hand k-mers to a callback, by prefix or name, see callback_form().
+CALLBACK_SUITE_PREFIXES = ("kmer_extract_", "spaced_kmer_extract_")
+CALLBACK_SUITES = {"kmer_clark", "genome_sweep", "for_each_scaling"}
+
+# The suites without a callback: the bit extraction, the character encoders, the packing, and the
+# suites "single" and "multi" (one mask, several masks) of DuoHash.csv, the external DuoHash
+# benchmark.
+NO_CALLBACK_SUITES = {
+    "bit_extract_weights", "bit_extract_blocks", "char_encoder",
+    "sequence_pack_checked", "sequence_pack_unchecked", "single", "multi",
+}
+
+
+def callback_form(suite: str, benchmark: str, case: str) -> str | None:
     """
-    The variants of `suite` that for_each_kmer() or for_each_spaced_kmer() runs on the CPU and
-    compiler of `csv_path`, as (with a callback of one k-mer at a time, with a callback that takes
-    vectors), or None if that run does not record them. The choice is in the variant names of
-    for_each_scaling.csv next to it, for ASCII input, and in the cases of genome_sweep.csv, for
-    packed input; it depends on the CPU, not on the check, so the packed one serves both checks.
+    The callback form of one row, one of CALLBACK_FORMS, or None for a suite without a callback;
+    the only place that reads the form. In for_each_scaling, it is the `callback` field of the case.
+    Elsewhere, it is the suffix of the variant name: the SIMD variants end in `_scalars` or
+    `_vectors`, and the scalar ones, without a suffix, call back with one k-mer at a time. The
+    for_each rows are classified by their callback, also on CPUs where for_each picks a scalar loop,
+    which then calls a vector callback with one k-mer at a time. The packing rows of genome_sweep
+    have no callback. Stops on a SIMD name without a form, or on a suite without a rule.
+    """
+    if suite in NO_CALLBACK_SUITES:
+        return None
+    fields = dict(part.split("=", 1) for part in str(case).split(";") if "=" in part)
+    if suite == "for_each_scaling":
+        form = fields.get("callback")
+        if form not in CALLBACK_FORMS:
+            raise SystemExit(
+                f"Unknown callback form {form!r} of {benchmark} in {suite}, expected one of "
+                f"{CALLBACK_FORMS}"
+            )
+        return form
+    if suite == "genome_sweep" and fields.get("kind") == "pack":
+        return None
+    if suite in CALLBACK_SUITES or suite.startswith(CALLBACK_SUITE_PREFIXES):
+        for form in CALLBACK_FORMS:
+            if benchmark.endswith("_" + form):
+                return form
+        if "simd" in benchmark.split("_"):
+            raise SystemExit(f"SIMD variant without a callback form: {benchmark} in {suite}")
+        return "scalars"
+    raise SystemExit(f"No callback form rule for the suite {suite!r} (variant {benchmark})")
+
+
+def callback_forms(df: pd.DataFrame) -> pd.Series:
+    """The callback_form() of each row of `df`, which needs the columns suite, benchmark, case."""
+    return pd.Series(
+        [callback_form(s, b, c) for s, b, c in zip(df["suite"], df["benchmark"], df["case"])],
+        index=df.index, dtype=object,
+    )
+
+
+def select_callback_form(df: pd.DataFrame, form: str) -> pd.DataFrame:
+    """The rows of `df` with the callback form `form`, and those of suites without a callback."""
+    if form not in CALLBACK_FORMS:
+        raise ValueError(f"Unknown callback form {form!r}, expected one of {CALLBACK_FORMS}")
+    forms = callback_forms(df)
+    return df[(forms == form) | forms.isna()]
+
+
+def require_callback_form(df: pd.DataFrame, form: str) -> None:
+    """Stop if a row of `df` has a callback form other than `form`: figures never mix them."""
+    forms = callback_forms(df)
+    other = df[forms.notna() & (forms != form)]
+    if not other.empty:
+        raise SystemExit(
+            f"Rows of another callback form than {form!r}, such as {other['benchmark'].iloc[0]} "
+            f"in {other['suite'].iloc[0]}: figures show one form only"
+        )
+
+
+def for_each_algorithm(csv_path: str, suite: str) -> str | None:
+    """
+    The algorithm that for_each_kmer() or for_each_spaced_kmer() runs for `suite` on the CPU and
+    compiler of `csv_path`, such as "chunked_simd_avx2" or "chunked_scalar_pext", or None if the run
+    does not record it. For ASCII input, it is in the variant names of for_each_scaling.csv next to
+    it, for the check of the suite; for packed input, in the cases of genome_sweep.csv, which has
+    the checked one only, and so serves both checks. The choice is the same for both callback forms.
+    Stops if the run names more than one algorithm.
     """
     folder = Path(csv_path).parent
     kind = "spaced_kmer" if suite.startswith("spaced_kmer") else "kmer"
+    check = "unchecked" if "_unchecked" in suite else "checked"
     if "_ascii_" in suite:
-        path, column, prefix = folder / "for_each_scaling.csv", "benchmark", "ascii"
+        path, column = folder / "for_each_scaling.csv", "benchmark"
+        pattern = rf"^for_each_{kind}_ascii_{check}_([a-z0-9_]+)$"
     elif "_packed_" in suite:
-        path, column, prefix = folder / "genome_sweep.csv", "case", "packed"
+        path, column = folder / "genome_sweep.csv", "case"
+        pattern = rf"estimate=for_each_{kind}_packed_checked_([a-z0-9_]+)"
     else:
         return None
     if not path.is_file():
         return None
-    names = pd.read_csv(path)[column].astype(str)
-    found = names.str.extract(rf"for_each_{kind}_{prefix}_(?:un)?checked_([a-z0-9_]+)")[0].dropna()
-    if found.empty:
-        return None
-    algorithm = found.iloc[0]
-    if "_simd" not in algorithm:
-        return algorithm, algorithm
-    # The SIMD variants of the suites: `_scalars` with single k-mers, `_vectors` with vectors.
-    return f"{algorithm}_scalars", f"{algorithm}_vectors"
+    found = set(pd.read_csv(path)[column].astype(str).str.extract(pattern)[0].dropna())
+    if len(found) > 1:
+        raise SystemExit(f"More than one for_each algorithm for {suite} in {path}: {sorted(found)}")
+    return found.pop() if found else None
+
+
+def variant_for(algorithm: str, form: str, present) -> str:
+    """
+    The variant name of `algorithm`, see for_each_algorithm(), with the callback form `form`, which
+    must be in `present`: the SIMD algorithms carry the form as a suffix; the scalar ones have one
+    name, which calls back with one k-mer at a time. Stops if there is no such variant.
+    """
+    if form not in CALLBACK_FORMS:
+        raise ValueError(f"Unknown callback form {form!r}, expected one of {CALLBACK_FORMS}")
+    if "simd" in algorithm.split("_"):
+        name = f"{algorithm}_{form}"
+    elif form == "scalars":
+        name = algorithm
+    else:
+        raise SystemExit(f"The scalar algorithm {algorithm} has no variant with the form {form!r}")
+    if name not in present:
+        raise SystemExit(f"No variant {name} for the for_each algorithm {algorithm}")
+    return name
 
 
 def require_unique_variants(df: pd.DataFrame) -> None:
@@ -628,12 +727,12 @@ BENCHMARK_RENAMES_MAIN = {
 
     # Kmer extract packed
     "bytewise_scalar"              : "Scalar",
-    "bytewise_simd_sse2_vectors"   : "SIMD SSE2",
+    "bytewise_simd_sse2_scalars"   : "SIMD SSE2",
     "rolling_simd_avx2_scalars"    : "Rolling AVX2",
     "rolling_simd_neon_scalars"    : "Rolling Neon",
-    "bytewise_simd_avx2_vectors"   : "SIMD AVX2",
-    "bytewise_simd_avx512_vectors" : "SIMD AVX512",
-    "bytewise_simd_neon_vectors"   : "SIMD Neon",
+    "bytewise_simd_avx2_scalars"   : "SIMD AVX2",
+    "bytewise_simd_avx512_scalars" : "SIMD AVX512",
+    "bytewise_simd_neon_scalars"   : "SIMD Neon",
 }
 
 # Stable colors for each implementation / benchmark
@@ -983,10 +1082,10 @@ PACKED_KMER_VARIANT_COLORS = {
 # dispatcher row: it *is* whichever of the two applies at that k. Used as the main view.
 PACKED_KMER_VARIANT_ORDER_MAIN = [
     "bytewise_scalar",
-    "bytewise_simd_sse2_vectors",
-    "bytewise_simd_avx2_vectors",
-    "bytewise_simd_avx512_vectors",
-    "bytewise_simd_neon_vectors",
+    "bytewise_simd_sse2_scalars",
+    "bytewise_simd_avx2_scalars",
+    "bytewise_simd_avx512_scalars",
+    "bytewise_simd_neon_scalars",
 ]
 
 # Fold the packed k-mer variant names into the generic lists of the modes and BENCHMARK_ORDER too,
