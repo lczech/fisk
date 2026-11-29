@@ -163,23 +163,29 @@ def main():
     ap.add_argument(
         "--title",
         default=None,
-        help="Plot title override (default: suite name or generic)",
+        help="Plot title override (default: the CPU and compiler, and the title of the suite, see "
+             "suite_title())",
+    )
+    ap.add_argument(
+        "--form", choices=CALLBACK_FORMS, default="scalars",
+        help="The callback form of the variants: one k-mer per call (scalars, default), or SIMD "
+             "vectors; figures show one form only, see callback_form() in plot_common.py",
     )
     add_mode_arg(ap)
     add_unit_scale_args(ap)
     args = ap.parse_args()
 
-    # All cases, such as the mask sets, at the layout of the fixed point, which the legend omits.
+    # All cases, such as the mask sets, at the layout of the fixed point, which the legend omits;
+    # the variants of one callback form.
     df = at_fixed_point(read_results_csv(args.csv), keep=("mask_set",))
+    df = select_callback_form(df, args.form)
+    require_callback_form(df, args.form)
     df["case"] = df["case"].str.removeprefix(f"layout={FIXED_POINT['layout']};")
 
     cpu = platform_from_csv_path(args.csv).replace("_", " ")
     suite = args.suite
-    # The callback forms of the variants of the mode, for the title.
-    forms = set(callback_forms(filter_mode(df, args.mode))) - {None}
-    form = "both" if len(forms) > 1 else (forms.pop() if forms else None)
     base_title = args.title or (
-        f"{cpu}\n{suite_title(single_suite(df, suite), [args.csv], ('mask_set',), form)}"
+        f"{cpu}\n{suite_title(single_suite(df, suite), [args.csv], ('mask_set',), args.form)}"
     )
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)

@@ -186,6 +186,9 @@ for EXT in ${PLOT_FORMATS:-png svg}; do
       CSV="${DIR}/${SUITE}.csv"
       plot_modes "$CSV" supp,full "${OUT}/${SUITE}" \
         python ./plot/plot_spaced_kmer_extract.py "$CSV" "${US[@]}"
+      # The SIMD variants that call back with whole vectors, in a plot of their own.
+      plot_modes "$CSV" supp,full "${OUT}/${SUITE}_vectors" \
+        python ./plot/plot_spaced_kmer_extract.py "$CSV" --form vectors "${US[@]}"
       plot_modes "$CSV" full "${OUT}/${SUITE}_vectors_scalars" \
         python ./plot/plot_vectors_scalars_per_cpu.py --file "$CSV" "${US[@]}"
       plot_modes "$CSV" main,supp,full "${OUT}/${SUITE}_bars" \
