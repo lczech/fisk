@@ -13,10 +13,9 @@ The panel label is the CPU and compiler of each CSV, e.g. "AMD EPYC 9684X, Clang
 results/AMD_EPYC_9684X/Clang_17/sum/, see platform_from_csv_path() in plot_common.py.
 
 With --across-cpus, all CSVs go into one panel instead, with one line per CPU and compiler (colored
-by CPU, solid for Clang and dashed for GCC): of the variant that for_each_spaced_kmer() runs there
-(--pick for_each), see for_each_algorithm() in plot_common.py, or of the fastest variant at each
-span (--pick best). The line of the choice is its variant with one k-mer per call, see
-variant_for(); a run without a recorded choice stops the script.
+by CPU, solid for Clang and dashed for GCC), of the variant that for_each_spaced_kmer() runs there,
+see for_each_algorithm() in plot_common.py. The line of the choice is its variant with one k-mer per
+call, see variant_for(); a run without a recorded choice stops the script.
 
 Usage example:
   python plot/plot_spaced_spans.py \
@@ -90,19 +89,12 @@ def plot_across_cpus(entries, loaded, suite, args):
         ax.axvline(boundary + 0.5, color="0.8", linewidth=1, zorder=0)
     values = []
     for (path, label), (_, _, df) in zip(entries, loaded):
-        choice = None
-        if args.pick == "for_each":
-            algorithm = for_each_algorithm(path, suite)
-            if algorithm is None:
-                raise SystemExit(f"No for_each choice for {suite} of {label}")
-            choice = variant_for(algorithm, "scalars", set(df["benchmark"]))
-        if choice is not None:
-            g = df[df["benchmark"] == choice].sort_values("span")
-            what = benchmark_label(choice)
-        else:
-            # The fastest variant of each span: the minimum time, the maximum throughput.
-            g = df.loc[df.groupby("span")["ns_per_op"].idxmin()].sort_values("span")
-            what = "fastest at each span"
+        algorithm = for_each_algorithm(path, suite)
+        if algorithm is None:
+            raise SystemExit(f"No for_each choice for {suite} of {label}")
+        choice = variant_for(algorithm, "scalars", set(df["benchmark"]))
+        g = df[df["benchmark"] == choice].sort_values("span")
+        what = benchmark_label(choice)
         platform, compiler = infer_platform(label), infer_compiler(label)
         ax.plot(
             g["span"], g["display_value"], color=color_for_platform(platform),
@@ -119,9 +111,9 @@ def plot_across_cpus(entries, loaded, suite, args):
                 args.y_max if args.y_max is not None else y_max)
     ax.grid(True, which="both", linestyle="--", alpha=0.5)
     fig.legend(loc="outside lower center", ncol=2, fontsize=11)
-    pick = "the variant of for_each_spaced_kmer()" if args.pick == "for_each" else \
-        "the fastest variant"
-    fig.suptitle(args.title or f"{suite}: {pick} per CPU and compiler")
+    fig.suptitle(
+        args.title or f"{suite}: the variant of for_each_spaced_kmer() per CPU and compiler"
+    )
     return fig
 
 
@@ -143,11 +135,6 @@ def main():
     ap.add_argument(
         "--across-cpus", action="store_true",
         help="One panel with one line per CPU and compiler, instead of one panel per CSV.",
-    )
-    ap.add_argument(
-        "--pick", choices=["for_each", "best"], default="for_each",
-        help="With --across-cpus: the variant that for_each_spaced_kmer() runs on each CPU "
-             "(default), or the fastest one at each span.",
     )
     add_mode_arg(ap)
     add_unit_scale_args(ap)

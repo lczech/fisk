@@ -3,9 +3,7 @@
 K-mer extraction: the variants of one suite across CPUs/compilers, at a few cases each.
 
 Reads the tables of one k-mer suite of one or more CPU/compiler directories, and draws per case
-point a grouped bar chart (one group per platform/compiler, one bar per variant), optionally a
-heatmap relative to the fastest variant of each platform, and one summary of the best variant per
-platform. The case points are k at the values of --k, by default the two tiers of the extraction
+point a grouped bar chart (one group per platform/compiler, one bar per variant). The case points are k at the values of --k, by default the two tiers of the extraction
 from packed sequences, 29 (narrow-width) and 32 (full-width), every mask of the single-mask suites,
 and every mask set of the multi-mask suites; the encoding and layout are those of the FIXED_POINT of
 plot_common.py (ACGT, LSB). Nothing is averaged: each bar is one case of one variant. The tables of
@@ -145,60 +143,11 @@ def platform_order_for(df: pd.DataFrame) -> List[str]:
     return sorted(df["platform"].unique(), key=platform_compiler_sort_key)
 
 
-def plot_heatmap(df: pd.DataFrame, point: tuple, out_path: str, mode: str, unit: str) -> None:
-    """
-    Rows = variant, columns = platform/compiler, color = ns_per_op relative to that column's own
-    fastest variant (1.0 = winner on that platform); each cell also shows the value in `unit`. Normalizing per column (not globally) is
-    what makes this a "which algorithm wins where" chart rather than a "which machine is fastest"
-    chart -- raw clock-speed differences between platforms would otherwise dominate the color
-    scale and hide the thing this chart is for.
-    """
-    sub = point_rows(df, point)
-    variants = variant_order_for(sub)
-    platforms = platform_order_for(sub)
-
-    pivot = sub.pivot_table(index="benchmark", columns="platform", values="ns_per_op")
-    pivot = pivot.reindex(index=variants, columns=platforms)
-    ratio = pivot.div(pivot.min(axis=0), axis=1)
-
-    fig, ax = plt.subplots(figsize=(1.4 * len(platforms) + 2.5, 0.55 * len(variants) + 1.5))
-    im = ax.imshow(ratio.values, cmap="RdYlGn_r", vmin=1.0, vmax=2.0, aspect="auto")
-
-    ax.set_xticks(range(len(platforms)))
-    ax.set_xticklabels(platforms, rotation=30, ha="right")
-    ax.set_yticks(range(len(variants)))
-    ax.set_yticklabels([label_for_mode(v, mode) for v in variants])
-
-    for i in range(len(variants)):
-        for j in range(len(platforms)):
-            ns = pivot.values[i, j]
-            r = ratio.values[i, j]
-            if pd.isna(ns):
-                continue
-            label = f"{convert_for_display(ns, unit):.3g}\n({r:.2f}x)"
-            color = "black" if r < 1.5 else "white"
-            ax.text(j, i, label, ha="center", va="center", fontsize=8, color=color)
-
-    cbar = fig.colorbar(im, ax=ax, shrink=0.8)
-    cbar.set_label("time, relative to fastest\non that platform", fontsize=9)
-
-    ax.set_title(
-        f"{point_label(df, point)} -- relative performance\n"
-        "(1.0 = fastest variant on that platform)",
-        fontsize=13,
-    )
-    fig.tight_layout()
-    fig.savefig(out_path, dpi=200)
-    plt.close(fig)
-    print(f"Wrote {out_path}")
-
-
 def plot_grouped_bars(
     df: pd.DataFrame, point: tuple, out_path: str, mode: str, unit: str, scale: str
 ) -> None:
     """
-    One group of bars per platform/compiler, one bar per variant within each group (same variant
-    order/color as the heatmap), so bars for variants run on the same platform sit next to each
+    One group of bars per platform/compiler, one bar per variant within each group, so bars for variants run on the same platform sit next to each
     other for direct comparison, and a given variant's color is consistent across every group.
     """
     sub = point_rows(df, point)
@@ -241,46 +190,6 @@ def plot_grouped_bars(
     print(f"Wrote {out_path}")
 
 
-def plot_platform_summary(df: pd.DataFrame, out_path: str, unit: str, scale: str) -> None:
-    """
-    One chart, separate from the per-variant comparisons above: for each platform/compiler, the
-    best achievable time (min across all variants, shown in `unit`), grouped into the case points. Answers
-    "how do the machines/compilers compare to each other", deliberately kept apart from "which
-    algorithm wins" so the two questions don't get conflated in one overloaded chart.
-    """
-    platforms = platform_order_for(df)
-    points = case_points(df)
-    group_width = 0.8
-    bar_width = group_width / len(points)
-    x = range(len(platforms))
-
-    fig, ax = plt.subplots(figsize=(1.6 * len(platforms) + 3, 5.5))
-    combo_colors = plt.get_cmap("tab10").colors
-    for ci, point in enumerate(points):
-        sub = point_rows(df, point)
-        best = convert_for_display(
-            sub.groupby("platform")["ns_per_op"].min().reindex(platforms), unit
-        )
-        offsets = [xi - group_width / 2 + ci * bar_width + bar_width / 2 for xi in x]
-        ax.bar(
-            offsets, best.values, width=bar_width, color=combo_colors[ci % len(combo_colors)],
-            label=point_label(df, point),
-        )
-
-    ax.set_xticks(list(x))
-    ax.set_xticklabels(platforms, rotation=20, ha="right")
-    ax.set_ylabel("best of all variants: " + ylabel_for_unit(unit, df["suite"].iloc[0]))
-    apply_yscale(ax, scale)
-    ax.set_title("Best achievable performance per platform/compiler (any variant)")
-    ax.grid(True, axis="y", linestyle="--", alpha=0.5)
-    ax.legend()
-
-    fig.tight_layout()
-    fig.savefig(out_path, dpi=200)
-    plt.close(fig)
-    print(f"Wrote {out_path}")
-
-
 def main():
     parser = argparse.ArgumentParser(
         description="Cross-platform/compiler comparison plots for the k-mer extraction suites"
@@ -309,12 +218,6 @@ def main():
     )
     add_mode_arg(parser)
     add_unit_scale_args(parser)
-    parser.add_argument(
-        "--show-heatmaps",
-        action="store_true",
-        help="Also produce the per-(layout,k) relative-performance heatmaps (off by default -- "
-             "the grouped bar charts and platform summary cover the same ground more usefully)",
-    )
     args = parser.parse_args()
 
     files: List[str] = list(args.file)
@@ -341,11 +244,8 @@ def main():
 
     for point in case_points(df):
         tag = point_label(df, point, sep="_").replace("=", "")
-        if args.show_heatmaps:
-            plot_heatmap(df, point, out(f"heatmap_{tag}"), args.mode, args.unit)
         plot_grouped_bars(df, point, out(f"bars_{tag}"), args.mode, args.unit, args.scale)
 
-    plot_platform_summary(df, out("platform_summary"), args.unit, args.scale)
 
 if __name__ == "__main__":
     main()

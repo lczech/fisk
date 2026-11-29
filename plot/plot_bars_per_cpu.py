@@ -48,7 +48,6 @@ If --out is omitted, shows interactively.
 from __future__ import annotations
 
 import argparse
-import csv
 import glob
 import math
 import os, sys, re
@@ -439,19 +438,10 @@ def main(argv=None) -> None:
     #         linewidth=0.8,
     #     )
 
-    # We want to print the best (fastest) implementation per platform: lowest time for --unit ns,
-    # highest throughput for --unit ops (inverting time flips which end of the range is "best").
-    best_impl = []
-    best_idx_fn = np.nanargmax if args.unit == "ops" else np.nanargmin
-
     # Plot all bars, manually for full control
     for j, s in enumerate(series):
         vals = pivot[s].values
         platform, compiler = s.split(" | ", 1)
-
-        # print(legend_label(s), str(vals))
-        best_idx = best_idx_fn(vals)
-        best_impl.append([legend_label(s), best_idx, vals[best_idx]])
 
         xpos = x + (j - (len(series) - 1) / 2.0) * bar_w
         plot_vals = [min(v, YMAX) for v in vals]
@@ -624,20 +614,6 @@ def main(argv=None) -> None:
 
     if args.out:
         out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
-
-        # print best implementation for each arch
-        # print(title)
-        root, ext = os.path.splitext(out)
-        with open(f"{root}.csv", 'w', newline="") as f:
-            writer = csv.writer(f)
-            writer.writerow(["platform", "best_impl", f"best_{args.unit}"])
-            for impl in best_impl:
-                writer.writerow([impl[0], labels[impl[1]], impl[2]])
-                # name = impl[0]
-                # min_val = impl[1]
-                # min_idx = impl[2]
-                # print(name, min_idx, labels[min_idx], min_val)
-
         parent = str(Path(out).parent)
         if parent not in ("", "."):
             os.makedirs(parent, exist_ok=True)

@@ -149,7 +149,8 @@ def main():
         FORM_LABELS, FORM_COLORS,
         "extraction from ASCII: direct, chunked, and pack then extract",
         out, args.unit, args.scale, args.y_min, args.y_max,
-        args.title or "K-mer extraction from ASCII: direct, chunked, and pack then extract",
+        args.title
+        or "K-mer extraction from ASCII: the fastest direct, chunked, and pack then extract",
     )
 
 

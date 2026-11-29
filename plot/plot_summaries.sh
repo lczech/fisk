@@ -542,9 +542,9 @@ done
 # Kmer extract: the variants across CPUs at a few cases
 # ------------------------------------------------------------
 
-# Complements the summaries above (which average over all cases) with per-case grouped bar charts
-# and a platform summary, one variant per bar, so individual SIMD tiers/dispatchers stay
-# distinguishable rather than collapsed into one mean. For each k-mer suite, as for CONVENTIONS.
+# Complements the summaries above (which average over all cases) with per-case grouped bar charts,
+# one variant per bar, so individual SIMD tiers/dispatchers stay distinguishable rather than
+# collapsed into one mean. For each k-mer suite, as for CONVENTIONS.
 echo "Plotting kmer_extract comparison"
 for entry in "${CONVENTIONS[@]}"; do
   read -r name csvs <<< "$entry"
@@ -655,22 +655,22 @@ python ./plot/table_fastest.py "${dir_args[@]}" --csv "${OUT}/fastest_${SINK}.cs
   --md "${OUT}/fastest_${SINK}.md" --tex "${OUT}/fastest_${SINK}.tex"
 
 # ------------------------------------------------------------
-# Genome sweep: for_each() vs. the best direct call, on the genome
+# Genome sweep: for_each(), one k-mer per call, on the genome
 # ------------------------------------------------------------
 
-# The ratio of each CPU and compiler, and the throughput of for_each() with a mark at the best
-# direct call, both in four panels (k-mers and spaced k-mers, from ASCII and from packed input);
-# and all of it as one table.
+# The throughput of for_each() of each CPU and compiler, in four panels (k-mers and spaced k-mers,
+# from ASCII and from packed input), and the plotted rows as one table.
 echo "Plotting the genome sweep"
 if build_file_args "genome_sweep.csv"; then
   python ./plot/plot_genome_sweep.py "${args[@]}" --csv "${OUT}/genome_sweep_${SINK}.csv"
   for ext in "${FORMATS[@]}"; do
-    for plot in ratio absolute; do
-      run_job python ./plot/plot_genome_sweep.py "${args[@]}" --plot "$plot" --sink "$SINK" \
-        --out "${OUT}/genome_sweep_${plot}_per_cpu.${ext}"
+    for combo in "${COMBOS[@]}"; do
+      run_job python ./plot/plot_genome_sweep.py "${args[@]}" --unit "${combo%%:*}" \
+        --scale "${combo##*:}" --sink "$SINK" --out "${OUT}/genome_sweep_per_cpu.${ext}"
     done
   done
   wait
+  svgs_to_pdf "${OUT}/genome_sweep_per_cpu"
 fi
 
 # The DuoHash suites, one mask and several masks, as duohash_<suite>, see read_duohash_csv() in
