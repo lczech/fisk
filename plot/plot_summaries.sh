@@ -120,31 +120,11 @@ COMBOS=(
 # Helper functions
 # ------------------------------------------------------------
 
-# Every plot invocation is independent (own CSV, own --out path, no shared
-# state), so we run them concurrently, capped at MAX_JOBS, instead of one at
-# a time. run_job backgrounds a call; every block below that produces files
-# some later step depends on (an inkscape SVG->PDF conversion, or the next
-# section's own plots) is followed by a bare "wait" so those files are
-# guaranteed to exist before anything reads them.
-# nproc is GNU-only (missing on macOS); getconf covers macOS/BSD.
-MAX_JOBS="${MAX_JOBS:-$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
-
-# Block until a job slot frees up. "wait -n" needs bash >= 4.3; the stock
-# macOS bash (3.2) lacks it, so there we drain the whole batch instead.
-wait_any() {
-  if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3) )); then
-    wait -n
-  else
-    wait
-  fi
-}
-
-run_job() {
-  while (( $(jobs -rp | wc -l) >= MAX_JOBS )); do
-    wait_any
-  done
-  "$@" &
-}
+# The plot calls run in parallel, with run_job, see plot/jobs.sh. Every block below that produces
+# files some later step depends on (an inkscape SVG->PDF conversion, or the next section's own
+# plots) is followed by a bare "wait" so those files are guaranteed to exist before anything reads
+# them; the script ends with finish_jobs, which stops it if a call has failed.
+source plot/jobs.sh
 
 # Build the arguments --file A --file B for the given CSV names, one or more, which are searched
 # in the directories given above, in their RUN_SUBDIR. Missing files are skipped so a benchmark
@@ -742,3 +722,5 @@ if [[ "$SINK" == "barrier" ]] && build_file_args "human_genome.csv"; then
     svg_to_pdf "${OUT}/human_genome_per_cpu_${combo%%:*}_${combo##*:}.svg"
   done
 fi
+
+finish_jobs

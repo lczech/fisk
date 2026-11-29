@@ -71,22 +71,9 @@ COMBOS=(
 # Plot calls
 # --------------------------------------------------------------------
 
-# Every plot invocation is independent (own CSV, own --out path, no shared
-# state), so we run them concurrently, capped at MAX_JOBS, instead of one at
-# a time -- run_plot backgrounds each call and "wait" at the very end blocks
-# until they've all finished.
-# nproc is GNU-only (missing on macOS); getconf covers macOS/BSD.
-MAX_JOBS="${MAX_JOBS:-$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
-
-# Block until a job slot frees up. "wait -n" needs bash >= 4.3; the stock
-# macOS bash (3.2) lacks it, so there we drain the whole batch instead.
-wait_any() {
-  if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3) )); then
-    wait -n
-  else
-    wait
-  fi
-}
+# The plot calls run in parallel, with run_job, see plot/jobs.sh; finish_jobs at the end waits for
+# all of them, and stops the script if one has failed.
+source plot/jobs.sh
 
 # Run a plotting script for a given CSV, skipping gracefully (rather than
 # crashing) if that benchmark hasn't been run for this CPU/compiler yet.
@@ -96,10 +83,7 @@ run_plot() {
     warn "${csv} missing, skipping its plot"
     return 0
   fi
-  while (( $(jobs -rp | wc -l) >= MAX_JOBS )); do
-    wait_any
-  done
-  "$@" &
+  run_job "$@"
 }
 
 # Run one plot in each of the given modes (comma-separated, see PLOT_MODES in plot_common.py), as
@@ -254,8 +238,9 @@ for EXT in ${PLOT_FORMATS:-png svg}; do
   done
 done
 
-# Wait for every backgrounded plot job to finish, so that all SVGs exist for the conversion below.
-wait
+# Wait for every backgrounded plot job to finish, so that all SVGs exist for the conversion below,
+# and stop if one has failed.
+finish_jobs
 
 # Convert the SVGs to PDF. Only the SVGs of the current COMBOS, matched by their "_<unit>_<scale>"
 # suffix, not a blind "*.svg" glob: a folder can still hold SVGs of a combo since commented out,
