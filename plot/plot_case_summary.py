@@ -82,7 +82,7 @@ def make_impl_summary_plot(
     require_callback_form(df, "scalars")
 
     # Every bar over the same cases, see the docstring of this file.
-    df = drop_incomplete_variants(df)
+    df = require_complete_variants(df)
 
     # Aggregate per benchmark across all cases, in ns/op space -- converting to the display unit
     # happens below, on the aggregated scalars only. Converting each row to throughput first and
@@ -227,7 +227,7 @@ def make_per_cpu_plot(
         if df.empty:
             raise SystemExit("No variant of the mode in the tables")
     # Every bar of a CPU and compiler over the same cases, see the docstring of this file.
-    df = drop_incomplete_variants(df, group=("cpu", "compiler"))
+    df = require_complete_variants(df, group=("cpu", "compiler"))
     require_callback_form(df, "scalars")
     label_suite = single_suite(df)
 

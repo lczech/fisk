@@ -45,8 +45,10 @@ def require_distinct_runs(paths) -> None:
     """
     Stop unless the result files or folders `paths` of one plot are one run each, so that the plot
     merges none: no path twice; and with several, each in a results/<CPU>/<Compiler> folder (see
-    platform_from_csv_path()), one compiler folder per CPU and compiler family, one CPU per
-    platform, and one sink mode among those in a sink folder.
+    platform_from_csv_path()) of a CPU of CPU_PLATFORMS and a compiler of COMPILER_ORDER, which give
+    its name, color and position, one compiler folder per CPU and compiler family, one CPU per
+    platform, and one sink mode among those in a sink folder. A single path can be of any CPU, such
+    as a run of the CI, shown as "Other".
     """
     resolved = [Path(path).resolve() for path in paths]
     twice = sorted({str(p) for p in resolved if resolved.count(p) > 1})
@@ -61,6 +63,11 @@ def require_distinct_runs(paths) -> None:
         cpu, _, compiler = label.rpartition(", ")
         if not cpu or not compiler:
             raise SystemExit(f"{path} is not in a results/<CPU>/<Compiler> folder: unknown CPU")
+        if infer_platform(label) == "Other":
+            raise SystemExit(f"{path}: the CPU {cpu} is not in CPU_PLATFORMS of plot_common.py")
+        if infer_compiler(label) == "Other":
+            raise SystemExit(f"{path}: the compiler {compiler} is not in COMPILER_ORDER of "
+                             "plot_common.py")
         folders.setdefault((infer_platform(label), infer_compiler(label)), set()).add(label)
         cpus.setdefault(infer_platform(label), set()).add(cpu)
         if folder.resolve().name in SINKS:
@@ -268,13 +275,12 @@ def at_fixed_point(df: pd.DataFrame, keep=(), fixed: dict | None = None) -> pd.D
     return df[keep_rows]
 
 
-def drop_incomplete_variants(df: pd.DataFrame, group=()) -> pd.DataFrame:
+def require_complete_variants(df: pd.DataFrame, group=()) -> pd.DataFrame:
     """
-    Leave out, with a warning, the variants that lack some of the cases of the others, so that the
-    mean of each variant is over the same cases: within each group of the `group` columns (such as
-    the CPU and compiler), every variant needs a row for each case that any variant there has.
+    Stop if a variant lacks some of the cases of the others, so that the mean of each variant is
+    over the same cases: within each group of the `group` columns (such as the CPU and compiler),
+    every variant needs a row for each case that any variant there has. Returns `df`.
     """
-    keep = pd.Series(True, index=df.index)
     groups = df.groupby(list(group), dropna=False) if group else [((), df)]
     for key, rows in groups:
         cases = set(rows["case"].astype(str))
@@ -282,12 +288,11 @@ def drop_incomplete_variants(df: pd.DataFrame, group=()) -> pd.DataFrame:
             missing = cases - set(b_rows["case"].astype(str))
             if missing:
                 where = f" ({', '.join(map(str, key))})" if group else ""
-                warn(
-                    f"Leaving out {benchmark}{where}: it lacks {len(missing)} of the "
-                    f"{len(cases)} cases of the others, such as {sorted(missing)[0]!r}"
+                raise SystemExit(
+                    f"{benchmark}{where} lacks {len(missing)} of the {len(cases)} cases of the "
+                    f"others, such as {sorted(missing)[0]!r}, so its mean would be over other cases"
                 )
-                keep[b_rows.index] = False
-    return df[keep]
+    return df
 
 
 # -------------------------------------------------------------------------------------------------
@@ -1566,8 +1571,7 @@ def compute_axis_limits(values, scale: str, headroom: float = 1.05) -> tuple[flo
       Matplotlib's log tick locator (see apply_yscale()) still places major ticks at the enclosing
       powers of ten regardless, leaving a little blank space near the axis edges.
     Non-finite values are dropped (and non-positive ones too, for "log", since they're undefined
-    on a log axis); an all-filtered/empty input falls back to a fixed placeholder range rather
-    than raising, so a caller can still render an (empty) plot instead of crashing.
+    on a log axis); an empty plot stops the script.
     """
     arr = np.asarray(values, dtype=float)
     arr = arr[np.isfinite(arr)]
@@ -1575,7 +1579,7 @@ def compute_axis_limits(values, scale: str, headroom: float = 1.05) -> tuple[flo
         arr = arr[arr > 0]
 
     if arr.size == 0:
-        return (0.0, 1.0) if scale == "linear" else (0.1, 1.0)
+        raise SystemExit("No values to plot")
 
     vmax = float(arr.max())
     if scale == "linear":

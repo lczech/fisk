@@ -14,8 +14,9 @@ each, in ns per position:
    fastest one of the extraction from packed sequences, that is, packing the whole sequence
    first, and then extracting from it, timed separately.
 Each variant is first taken at the FIXED_POINT of plot_common.py (k = 31, ACGT, LSB, for the fields
-its table has), and averaged over the cases left, which are the masks of the spaced tables; the
-variants without all of those cases, and the external references of the packing, are left out.
+its table has), and averaged over the cases left, which are the masks of the spaced tables; each
+variant needs all of those cases, and the external references of the packing are left out. Each
+directory needs all the tables of INPUTS.
 The variants count with one k-mer per call (the `_scalars` form of the SIMD ones), see
 callback_form() in plot_common.py; those that call back with whole vectors are left out.
 
@@ -71,16 +72,16 @@ NOT_DIRECT_PREFIXES = ("chunked_", "pack_then_", "naive", "missh")
 def load_means(directory, name):
     """
     The mean ns per op of each variant of the table `name` in `directory`, at the FIXED_POINT, over
-    the cases left, see the docstring of this file; None if the table is missing.
+    the cases left, see the docstring of this file.
     """
     path = os.path.join(directory, name + ".csv")
     if not os.path.isfile(path):
-        return None
+        raise SystemExit(f"{path} missing")
     df = at_fixed_point(read_results_csv(path))
     # One k-mer per call: figures show one callback form, see callback_form().
     df = select_callback_form(df, "scalars")
     df = df[~df["benchmark"].str.startswith(EXTERNAL_PREFIXES)]
-    df = drop_incomplete_variants(df)
+    df = require_complete_variants(df)
     require_callback_form(df, "scalars")
     return df.groupby("benchmark")["ns_per_op"].mean()
 
@@ -88,24 +89,24 @@ def load_means(directory, name):
 def load_pivot(directory, unit):
     """
     Return ("kmer_extract_ascii_checked", pivot) for one directory, with pivot index = kind of
-    input, columns = FORMS, values in the display unit; a form that a directory lacks is NaN.
+    input, columns = FORMS, values in the display unit; NaN for the direct form of the unchecked
+    tables, which have none.
     """
     rows = {}
     for label, ascii_name, pack_name, packed_name in INPUTS:
         ascii_means = load_means(directory, ascii_name)
-        if ascii_means is None:
-            continue
         is_chunked = ascii_means.index.str.startswith("chunked_")
         is_direct = ~ascii_means.index.str.startswith(NOT_DIRECT_PREFIXES)
         pack_means = load_means(directory, pack_name)
         packed_means = load_means(directory, packed_name)
+        # The unchecked tables have no direct variants, see the docstring; any other gap is not
+        # by design.
+        if not is_chunked.any() or is_direct.any() != ("unchecked" not in label):
+            raise SystemExit(f"{directory}: unexpected chunked or direct variants in {ascii_name}")
         rows[label] = {
             "direct": ascii_means[is_direct].min() if is_direct.any() else float("nan"),
-            "chunked": ascii_means[is_chunked].min() if is_chunked.any() else float("nan"),
-            "packed": (
-                pack_means.min() + packed_means.min()
-                if pack_means is not None and packed_means is not None else float("nan")
-            ),
+            "chunked": ascii_means[is_chunked].min(),
+            "packed": pack_means.min() + packed_means.min(),
         }
     pivot = pd.DataFrame.from_dict(rows, orient="index", columns=FORMS)
     return "kmer_extract_ascii_checked", convert_for_display(pivot, unit)
@@ -129,15 +130,9 @@ def main():
     add_unit_scale_args(ap)
     args = ap.parse_args()
 
-    # A directory without any table of the chunked extraction is left out. Not an error: expected
-    # while the chunked variants have not been run on a CPU yet.
-    dirs = [
-        d for d in args.dir
-        if any(os.path.isfile(os.path.join(d, a + ".csv")) for _, a, _, _ in INPUTS)
-    ]
+    dirs = args.dir
     if not dirs:
-        warn("Nothing to plot: no directory has a table of the extraction from ASCII")
-        return
+        raise SystemExit("No input directories. Provide --dir ...")
     require_distinct_runs(dirs)
 
     # plot_axis_grid() takes the label of each panel from the directory of its first path.

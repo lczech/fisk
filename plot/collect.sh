@@ -50,7 +50,7 @@ for info in "$indir"/*/*/*/sys_info.txt; do
     run_dir="${plotdir}/${info#"${indir}/"}"
     run_dir="${run_dir%/sys_info.txt}"
     compiler_dir="${run_dir%/*}"
-    label="${compiler_dir#"${indir}/"}"
+    label="${compiler_dir#"${plotdir}/"}"
     label="${label/\//_}"
     run_dirs+=("$run_dir")
     run_labels+=("$label")
@@ -62,6 +62,17 @@ for info in "$indir"/*/*/*/sys_info.txt; do
         destinations+=("${outdir}/${fname%.*}/${label}.${fname##*.}")
     done
 done
+
+# Two plots of one name and label would be copied to one file. (sort and uniq instead of an
+# associative array, which the bash 3.2 of macOS lacks.)
+if ((${#destinations[@]} > 0)); then
+    twice="$(printf '%s\n' "${destinations[@]}" | sort | uniq -d)"
+    if [[ -n "$twice" ]]; then
+        error "Several plots would be collected as the same file:"
+        printf '  %s\n' $twice >&2
+        exit 1
+    fi
+fi
 
 # --------------------------------------------------------------------
 # Copy current plots and report retained stale files

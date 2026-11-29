@@ -31,13 +31,15 @@ fi
 # the folders of old results.
 if [[ $# -eq 0 ]]; then
   [[ -d results ]] || { warn "No results found in results/"; exit 0; }
-  find results -mindepth 4 -maxdepth 4 -name sys_info.txt \
+  # -H: results/ may be a link to the results elsewhere.
+  runs="$(find -H results -mindepth 4 -maxdepth 4 -name sys_info.txt \
       \( -path "*/sum/*" -o -path "*/barrier/*" -o -path "*/write/*" \) \
-      -not -path "results/old_*" -not -path "results/github_*" \
-      | sort | while read -r info; do
+      -not -path "results/old_*" -not -path "results/github_*" | sort)"
+  [[ -n "$runs" ]] || { warn "No runs found in results/"; exit 0; }
+  while read -r info; do
     echo "Plotting ${info%/sys_info.txt}"
     ./plot/plot_run.sh "${info%/sys_info.txt}"
-  done
+  done <<< "$runs"
   exit 0
 fi
 

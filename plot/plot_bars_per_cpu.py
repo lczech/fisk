@@ -7,7 +7,7 @@ per-(benchmark, platform, compiler) mean over cases, and plots a grouped bar cha
 those at the fixed point of plot_common.py (k = 31, ACGT, LSB, the mask set W22L31), for the case
 fields that a suite has and that no --case-filter sets, so that the means are only over the
 remaining fields, such as the masks of a set; each variant needs all the cases of the others, see
-drop_incomplete_variants(). With --mark-other, a short line on each bar shows the mean at another
+require_complete_variants(). With --mark-other, a short line on each bar shows the mean at another
 value of one field, such as the ACGT encoding.
 
 - x-axis: benchmark (implementation name)
@@ -344,7 +344,7 @@ def main(argv=None) -> None:
         `filters`, which are applied."""
         rows = at_fixed_point(rows, keep=set(keep) | {case_key(f) for f in filters})
         rows = apply_case_filters(rows, filters, args.case_default)
-        return drop_incomplete_variants(rows, group=("platform", "compiler"))
+        return require_complete_variants(rows, group=("platform", "compiler"))
 
     all_rows = df
     df = select(all_rows, args.case_filter, ())

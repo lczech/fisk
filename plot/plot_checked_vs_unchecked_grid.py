@@ -124,8 +124,7 @@ def main():
             for compiler, d in entries:
                 paths = [os.path.join(d, f) for f in (unchecked, checked)]
                 if not all(os.path.isfile(p) for p in paths):
-                    warn(f"Skipping {d} in {row}: missing {unchecked} or {checked}")
-                    continue
+                    raise SystemExit(f"{d}: missing {unchecked} or {checked}")
                 _, pivot = load_pair_pivot(*paths, args.unit, "full")
                 pivots[row].setdefault(cpu, {})[compiler] = pivot
 

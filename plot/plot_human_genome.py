@@ -80,14 +80,15 @@ def load(csv_path: str) -> pd.DataFrame:
 
 
 def check_consistent(df: pd.DataFrame) -> None:
-    """Warn if the k-mer counts or checksums of an extraction differ between the runs."""
+    """Stop if the k-mer counts or checksums of an extraction differ between the runs: all runs
+    extract the same k-mers from the same genome."""
     for extraction, rows in df.groupby("extraction"):
         for column, name in (("kmers", "k-mer counts"), ("checksum", "checksums")):
             if rows[column].nunique() > 1:
                 runs = ", ".join(
                     f"{r.cpu} {r.compiler}: {getattr(r, column)}" for r in rows.itertuples()
                 )
-                warn(f"The {name} of {extraction} differ between the runs: {runs}")
+                raise SystemExit(f"The {name} of {extraction} differ between the runs: {runs}")
 
 
 def algorithm_label(algorithm: str) -> str:

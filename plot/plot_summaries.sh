@@ -127,9 +127,9 @@ COMBOS=(
 source plot/jobs.sh
 
 # Build the arguments --file A --file B for the given CSV names, one or more, which are searched
-# in the directories given above, in their RUN_SUBDIR. Missing files are skipped so a benchmark
-# collected on only some CPUs can still be plotted. Without any file, it returns 1, and the caller
-# skips the plots of those CSVs.
+# in the directories given above, in their RUN_SUBDIR. A missing file stops the script: each run
+# of the RUNS has all tables. Without any run, it returns 1, and the caller skips the plots of
+# those CSVs.
 build_file_args() {
   args=()
   local csv_name
@@ -139,14 +139,12 @@ build_file_args() {
       if [[ -f "$f" ]]; then
         args+=( --file "$f" )
       else
-        warn "${csv_name} missing for ${run}, leaving it out of its plots"
+        error "${csv_name} missing for ${run}"
+        exit 1
       fi
     done
   done
-  if ((${#args[@]} == 0)); then
-    warn "$* missing for all CPUs, skipping its plots"
-    return 1
-  fi
+  ((${#args[@]} > 0)) || return 1
 }
 
 # ------------------------------------------------------------

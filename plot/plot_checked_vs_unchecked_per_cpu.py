@@ -9,9 +9,9 @@ kmer_extract_ascii_unchecked.csv and kmer_extract_ascii_checked.csv, or sequence
 and sequence_pack_checked.csv. It keeps the techniques of TECHNIQUES that both tables have (from
 ASCII, the chunked ones), at the fixed point of k, encoding, layout, and mask set (see
 at_fixed_point() in plot_common.py). Each technique is averaged over the remaining cases that both
-tables have (the masks of a mask set), the same for all techniques, see drop_incomplete_variants().
+tables have (the masks of a mask set), the same for all techniques, see require_complete_variants().
 It draws a grid of grouped bar charts: x-axis = technique, two bars per technique = unchecked and
-checked. Directories without both tables are left out.
+checked. Each directory needs both tables, with techniques and cases in both.
 
 The panel label is the CPU and compiler of each directory, e.g. "AMD EPYC 9684X, Clang 17" for
 "results/AMD_EPYC_9684X/Clang_17/sum", see platform_from_csv_path() in plot_common.py.
@@ -115,7 +115,7 @@ def load_pair_pivot(unchecked_path, checked_path, unit, mode):
         [unchecked.assign(form="unchecked"), checked.assign(form="checked")], ignore_index=True
     )
     forms_per_row = df.groupby(["benchmark", "case"])["form"].transform("nunique")
-    df = drop_incomplete_variants(df[forms_per_row == len(FORMS)], group=["form"])
+    df = require_complete_variants(df[forms_per_row == len(FORMS)], group=["form"])
 
     pivot = df.pivot_table(index="benchmark", columns="form", values="ns_per_op", aggfunc="mean")
     pivot = convert_for_display(pivot, unit)
@@ -158,17 +158,13 @@ def main():
         checked_path = os.path.join(d, args.checked)
         missing = [p for p in (unchecked_path, checked_path) if not os.path.isfile(p)]
         if missing:
-            warn(f"Skipping {d}: missing {', '.join(os.path.basename(p) for p in missing)}")
-            continue
+            raise SystemExit(
+                f"{d}: missing {', '.join(os.path.basename(p) for p in missing)}"
+            )
         _, pivot = load_pair_pivot(unchecked_path, checked_path, "ns", args.mode)
         if pivot.empty or len(pivot.columns) < len(FORMS):
-            warn(f"Skipping {d}: no techniques and cases in both tables")
-            continue
+            raise SystemExit(f"{d}: no techniques and cases in both tables")
         checked_of[unchecked_path] = checked_path
-    # Not an error: expected while a pair has not been run on any CPU yet.
-    if not checked_of:
-        warn(f"Nothing to plot: no directory has both {args.unchecked} and {args.checked}")
-        return
 
     # The title names both suites, as the unchecked one without its check.
     name = os.path.splitext(os.path.basename(args.unchecked))[0].replace("_unchecked", "")

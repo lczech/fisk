@@ -74,10 +74,18 @@ def load(csv_path: str) -> pd.DataFrame:
     names = df["benchmark"].str.extract(
         r"^for_each_(spaced_kmer|kmer)_ascii_(checked|unchecked)_(.*)$"
     )
+    unknown = sorted(df.loc[names[0].isna(), "benchmark"].unique())
+    if unknown:
+        raise SystemExit(f"{csv_path}: benchmarks of no series: {unknown}")
     df["series"] = names[0] + "_" + names[1]
     df["algorithm"] = names[2]
     # The callback form, which stops on an unknown one, see callback_form() in plot_common.py.
     df["callback"] = callback_forms(df)
+    # One line per series and callback, of one algorithm.
+    several = df.groupby(["series", "callback"])["algorithm"].nunique()
+    if (several > 1).any():
+        raise SystemExit(f"{csv_path}: several algorithms in one series and callback: "
+                         f"{sorted(several[several > 1].index)}")
     df["length"] = df["case"].str.extract(r"length=(\d+)")[0].astype("int64")
     df["platform"] = platform_from_csv_path(csv_path)
     return df

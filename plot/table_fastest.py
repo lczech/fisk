@@ -28,7 +28,7 @@ from plot_common import (
     FIXED_POINT,
     at_fixed_point,
     benchmark_label,
-    drop_incomplete_variants,
+    require_complete_variants,
     infer_compiler,
     infer_platform,
     platform_compiler_sort_key,
@@ -50,7 +50,7 @@ def fastest(path):
     """The fastest variant of one suite at the fixed point, as (variant, mean ns), the mean over its
     cases."""
     df = at_fixed_point(read_results_csv(path))
-    df = drop_incomplete_variants(df)
+    df = require_complete_variants(df)
     means = df.groupby("benchmark")["ns_per_op"].mean()
     return means.idxmin(), means.min()
 

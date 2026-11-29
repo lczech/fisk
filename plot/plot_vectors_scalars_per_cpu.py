@@ -60,9 +60,14 @@ def _technique_forms(df):
     see callback_form() in plot_common.py; the technique is the name without its form. Variants of
     one form only are left out.
     """
-    rows = df.drop_duplicates("benchmark")
+    # The form of each variant, from all of its rows, which must agree.
+    rows = pd.DataFrame({"benchmark": df["benchmark"], "form": callback_forms(df)})
+    rows = rows.drop_duplicates()
+    if rows["benchmark"].duplicated().any():
+        raise SystemExit(f"Variants with rows of several callback forms: "
+                         f"{sorted(rows.loc[rows['benchmark'].duplicated(), 'benchmark'])}")
     named = {}
-    for name, form in zip(rows["benchmark"], callback_forms(rows)):
+    for name, form in zip(rows["benchmark"], rows["form"]):
         if form is not None and name.endswith("_" + form):
             named[name] = (name.removesuffix("_" + form), form)
     pairs = set(named.values())
@@ -92,7 +97,7 @@ def load_technique_form_pivot(csv_path, unit, mode):
     forms = _technique_forms(df)
     df = df[df["benchmark"].isin(forms.keys())]
     df = parse_case_fields(at_fixed_point(df))
-    df = drop_incomplete_variants(df).copy()
+    df = require_complete_variants(df).copy()
     if df.empty:
         raise ValueError(f"No techniques with both vectors and scalars in {csv_path}")
 

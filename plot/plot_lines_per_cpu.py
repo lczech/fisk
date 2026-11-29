@@ -77,9 +77,17 @@ def load(path, args):
     cpu, _, compiler = raw.rpartition(", ")
     df["cpu"] = cpu or raw
     df["compiler"] = infer_compiler(raw)
+    if df["compiler"].iloc[0] not in COMPILER_LINESTYLES:
+        raise SystemExit(f"{path}: no line style for the compiler of {raw}, see "
+                         "COMPILER_LINESTYLES")
     fixed = {**FIXED_POINT, "encoding": args.encoding, "layout": args.layout}
-    xfield = next((f for f in X_FIELDS if f"{f}=" in str(df["case"].iloc[0])), None)
-    return at_fixed_point(df, keep=(xfield,), fixed=fixed) if xfield else df
+    # The x field: the one field of X_FIELDS that every case has.
+    fields = parse_case_fields(df)
+    xfields = [f for f in X_FIELDS if f in fields.columns]
+    if len(xfields) != 1 or fields[xfields[0]].isna().any():
+        raise SystemExit(f"{path}: expected one of the fields {sorted(X_FIELDS)} in every case, "
+                         f"found {xfields}")
+    return at_fixed_point(df, keep=(xfields[0],), fixed=fixed)
 
 
 def main():
@@ -119,9 +127,11 @@ def main():
     df = select_callback_form(filter_mode(df, args.mode), "scalars")
     require_callback_form(df, "scalars")
     fields = parse_case_fields(df)
-    xfield = next((f for f in X_FIELDS if f in fields.columns), None)
-    if xfield is None:
-        raise SystemExit(f"No case field of {sorted(X_FIELDS)} in {present}")
+    xfields = [f for f in X_FIELDS if f in fields.columns]
+    if len(xfields) != 1:
+        raise SystemExit(f"Expected one case field of {sorted(X_FIELDS)} in {present}, "
+                         f"found {xfields}")
+    xfield = xfields[0]
     df["x"] = pd.to_numeric(fields[xfield])
     df["display_value"] = convert_for_display(df["ns_per_op"], args.unit)
 

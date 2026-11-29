@@ -102,7 +102,7 @@ def load_technique_combo_pivot(csv_paths, unit, mode, fields):
         raise ValueError(f"Expected the tables of one suite in {csv_paths}")
 
     df["combo"] = df[fields].agg("_".join, axis=1) if fields else ""
-    df = drop_incomplete_variants(df, group=("combo",))
+    df = require_complete_variants(df, group=("combo",))
     pivot = df.pivot_table(index="benchmark", columns="combo", values="ns_per_op", aggfunc="mean")
     pivot = pivot[pivot.notna().sum(axis=1) >= 2]
     pivot = convert_for_display(pivot, unit)
