@@ -52,6 +52,7 @@ from plot_common import (
     platform_from_csv_path,
     read_results_csv,
     require_callback_form,
+    require_distinct_runs,
     require_unique_variants,
     select_callback_form,
     single_suite,
@@ -76,7 +77,6 @@ def load(path, args):
     cpu, _, compiler = raw.rpartition(", ")
     df["cpu"] = cpu or raw
     df["compiler"] = infer_compiler(raw)
-    df["source"] = path
     fixed = {**FIXED_POINT, "encoding": args.encoding, "layout": args.layout}
     xfield = next((f for f in X_FIELDS if f"{f}=" in str(df["case"].iloc[0])), None)
     return at_fixed_point(df, keep=(xfield,), fixed=fixed) if xfield else df
@@ -104,6 +104,7 @@ def main():
         if not args.suite:
             parser.error("--dir needs --suite")
         files += [os.path.join(d, f"{args.suite}.csv") for d in args.dir]
+    require_distinct_runs(files)
     present = [f for f in files if os.path.isfile(f)]
     for f in files:
         if f not in present:
@@ -123,10 +124,6 @@ def main():
         raise SystemExit(f"No case field of {sorted(X_FIELDS)} in {present}")
     df["x"] = pd.to_numeric(fields[xfield])
     df["display_value"] = convert_for_display(df["ns_per_op"], args.unit)
-    # One file per CPU and compiler family, as their lines would mix otherwise.
-    sources = df.groupby(["cpu", "compiler"])["source"].nunique()
-    if (sources > 1).any():
-        raise SystemExit(f"Several files of one CPU and compiler: {sorted(sources[sources > 1].index)}")
 
     # The CPUs in the order of the other plots across CPUs, see plot_common.py.
     cpus = sorted(df["cpu"].unique(), key=platform_compiler_sort_key)

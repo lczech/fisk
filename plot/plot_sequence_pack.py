@@ -40,6 +40,7 @@ from plot_common import (
     parse_case_fields,
     platform_from_csv_path,
     read_results_csv,
+    require_distinct_runs,
     warn,
 )
 
@@ -186,9 +187,9 @@ def main(argv=None):
     files = ([args.csv] if args.csv else []) + args.file
     for pattern in args.glob:
         files.extend(sorted(glob.glob(pattern)))
-    files = list(dict.fromkeys(files))
     if not files:
         parser.error("Provide a CSV, --file, or --glob")
+    require_distinct_runs(files)
     if not args.summary and len(files) != 1:
         parser.error("Multiple inputs require --summary")
     df = pd.concat([load_results(path) for path in files], ignore_index=True)

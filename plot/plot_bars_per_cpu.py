@@ -316,6 +316,7 @@ def main(argv=None) -> None:
     files = [f for f in files if f]
     if not files:
         raise SystemExit("No input files. Provide --file ... or --glob ...")
+    require_distinct_runs(files)
 
     dfs = [load_one(f, plot_benchmarks=plot_benchmarks) for f in files]
     df = pd.concat(dfs, ignore_index=True)
@@ -335,11 +336,6 @@ def main(argv=None) -> None:
     # One k-mer per call: figures show one callback form, see callback_form().
     df = select_callback_form(df, "scalars")
     require_unique_variants(df)
-    # One CPU per series: two CPUs of one platform label (or both "Other") would be averaged.
-    cpus = df.groupby(["platform", "compiler"])["raw_label"].nunique()
-    if (cpus > 1).any():
-        raise SystemExit(f"Several CPUs share a platform label: {sorted(cpus[cpus > 1].index)}; "
-                         "add them to PLATFORM_ORDER in plot_common.py")
 
     def case_key(f):
         return re.match(r'^[A-Za-z_][A-Za-z0-9_]*', f).group(0)

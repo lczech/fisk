@@ -346,6 +346,7 @@ def main():
     files = args.csv + args.file
     if not files:
         ap.error("Provide a CSV")
+    require_distinct_runs(files)
 
     def load(path):
         df = read_results_csv(path)

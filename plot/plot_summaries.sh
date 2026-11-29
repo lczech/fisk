@@ -26,8 +26,9 @@ SINK="$1"
 # ------------------------------------------------------------
 
 # Select which CPUs we want in the summary plots, as their folders results/<CPU>/, see
-# scripts/run_benchmarks.sh. Each compiler folder in there is shown, and the results of the sink
-# mode are in its folder in that. CPUs without results yet are left out, with a warning.
+# scripts/run_benchmarks.sh. The newest version of each compiler in there is shown, see RUNS below,
+# and the results of the sink mode are in its folder in that. CPUs without results yet are left out,
+# with a warning.
 ROOT="results"
 CPUS=(
   # "AMD_EPYC_9684X"
@@ -42,25 +43,56 @@ CPUS=(
 # The folder of the results in each of the RUNS. Empty for those that do not depend on the sink.
 RUN_SUBDIR="$SINK"
 
-# The CPU and compiler folders of the CPUS, as <CPU>/<Compiler>; without CPUS, every CPU and
-# compiler with results of this sink mode.
+# The CPU and compiler folders of the CPUS, as <CPU>/<Compiler>; without CPUS, of every CPU folder
+# with results. Of each CPU, the compiler folders as scripts/run_benchmarks.sh names them, such as
+# GCC_15, and of each compiler the newest version only, with a note; other folders, such as
+# DuoHash in a compiler folder or a backup next to it, are not runs. A folder of the sink mode
+# needs its sys_info.txt.
+COMPILER_FAMILIES=( GCC Clang Apple_Clang )
 RUNS=()
-for cpu in ${CPUS[@]+"${CPUS[@]}"}; do
-  found=false
+select_runs() {
+  local cpu="$1" family dir name version newest found=false
   for dir in "${ROOT}/${cpu}"/*/; do
     [[ -d "$dir" ]] || continue
-    dir="${dir%/}"
-    RUNS+=( "${dir#"${ROOT}/"}" )
+    name="$(basename "$dir")"
+    [[ "$name" =~ ^(GCC|Clang|Apple_Clang)_[0-9]+$ ]] \
+      || note "${cpu}/${name} is not a compiler folder, leaving it out"
+  done
+  for family in "${COMPILER_FAMILIES[@]}"; do
+    newest=""
+    for dir in "${ROOT}/${cpu}/${family}"_*/; do
+      [[ -d "$dir" ]] || continue
+      name="$(basename "$dir")"
+      [[ "$name" =~ ^${family}_([0-9]+)$ ]] || continue
+      version="${BASH_REMATCH[1]}"
+      if [[ -z "$newest" ]] || ((version > ${newest##*_})); then
+        [[ -n "$newest" ]] && note "${cpu}: using ${name}, leaving out ${newest}"
+        newest="$name"
+      else
+        note "${cpu}: using ${newest}, leaving out ${name}"
+      fi
+    done
+    [[ -n "$newest" ]] || continue
+    dir="${ROOT}/${cpu}/${newest}/${SINK}"
+    if [[ -d "$dir" && ! -f "${dir}/sys_info.txt" ]]; then
+      error "${dir} has no sys_info.txt"
+      exit 1
+    fi
+    RUNS+=( "${cpu}/${newest}" )
     found=true
   done
   "$found" || warn "No results for ${cpu} yet, leaving it out of the plots"
-done
+}
 if ((${#CPUS[@]} == 0)); then
-  while read -r info; do
-    run="${info#"${ROOT}/"}"
-    RUNS+=( "${run%/*/sys_info.txt}" )
-  done < <(find "$ROOT" -mindepth 4 -maxdepth 4 -path "*/${SINK}/sys_info.txt" | sort)
+  for dir in "${ROOT}"/*/; do
+    [[ -d "$dir" ]] || continue
+    name="$(basename "$dir")"
+    [[ "$name" == old_* || "$name" == github_* || "$name" == _archive ]] || CPUS+=( "$name" )
+  done
 fi
+for cpu in ${CPUS[@]+"${CPUS[@]}"}; do
+  select_runs "$cpu"
+done
 if ((${#RUNS[@]} == 0)); then
   error "No benchmark directories found."
   exit 1
@@ -647,18 +679,17 @@ DUOHASH_SUITES=(
   "multi"
 )
 
-# The CPUs of the DuoHash plots: those of CPUS, but with the Apple M1 Pro for the M5, which has no
-# DuoHash run.
-DUOHASH_CPUS=( "${CPUS[@]/Apple_M5/Apple_M1_Pro}" )
-
 # DuoHash is an external benchmark, independent of the sink mode, with one DuoHash/best_of_3.csv
-# per CPU and compiler next to the sink folders, see results/README.md; plotted once, with the
-# barrier mode, the main one.
+# per CPU and compiler of the RUNS, next to the sink folders, see results/README.md; plotted once,
+# with the barrier mode, the main one.
 args_duohash=()
-for cpu in "${DUOHASH_CPUS[@]}"; do
-  for f in "${ROOT}/${cpu}"/*/DuoHash/best_of_3.csv; do
-    [[ -f "$f" ]] && args_duohash+=( --file "$f" )
-  done
+for run in "${RUNS[@]}"; do
+  f="${ROOT}/${run}/DuoHash/best_of_3.csv"
+  if [[ -f "$f" ]]; then
+    args_duohash+=( --file "$f" )
+  elif [[ "$SINK" == "barrier" ]]; then
+    warn "DuoHash/best_of_3.csv missing for ${run}, leaving it out of the DuoHash plots"
+  fi
 done
 if [[ "$SINK" == "barrier" ]] && ((${#args_duohash[@]} > 0)); then
   echo "Plotting DuoHash"

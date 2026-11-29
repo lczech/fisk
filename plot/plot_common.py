@@ -41,10 +41,45 @@ def platform_from_csv_path(csv_path: str) -> str:
     return f"{d.parent.name}, {d.name}".replace("_", " ")
 
 
+def require_distinct_runs(paths) -> None:
+    """
+    Stop unless the result files or folders `paths` of one plot are one run each, so that the plot
+    merges none: no path twice; and with several, each in a results/<CPU>/<Compiler> folder (see
+    platform_from_csv_path()), one compiler folder per CPU and compiler family, one CPU per
+    platform, and one sink mode among those in a sink folder.
+    """
+    resolved = [Path(path).resolve() for path in paths]
+    twice = sorted({str(p) for p in resolved if resolved.count(p) > 1})
+    if twice:
+        raise SystemExit(f"Given more than once: {twice}")
+    if len(resolved) < 2:
+        return
+    folders, cpus, modes = {}, {}, set()
+    for path in paths:
+        folder = Path(path) if Path(path).is_dir() else Path(path).parent
+        label = platform_from_csv_path(str(folder / "table.csv"))
+        cpu, _, compiler = label.rpartition(", ")
+        if not cpu or not compiler:
+            raise SystemExit(f"{path} is not in a results/<CPU>/<Compiler> folder: unknown CPU")
+        folders.setdefault((infer_platform(label), infer_compiler(label)), set()).add(label)
+        cpus.setdefault(infer_platform(label), set()).add(cpu)
+        if folder.resolve().name in SINKS:
+            modes.add(folder.resolve().name)
+    for platform, names in cpus.items():
+        if len(names) > 1:
+            raise SystemExit(f"Several CPUs are the platform {platform}: {sorted(names)}; add them "
+                             "to CPU_PLATFORMS and PLATFORM_ORDER in plot_common.py")
+    for (platform, family), labels in folders.items():
+        if len(labels) > 1:
+            raise SystemExit(f"Several runs of {platform} with {family}: {sorted(labels)}")
+    if len(modes) > 1:
+        raise SystemExit(f"Results of several sink modes: {sorted(modes)}")
+
+
 # Canonical CPU / compiler orderings, shared by every cross-CPU plot script, so that platforms and
 # compilers appear in the same relative order across every chart in the project regardless of which
 # script produced it. The platforms are CPU models where a family has several, and families
-# otherwise; infer_platform() takes the first that matches, so "M1 Pro" comes before "M1".
+# otherwise, see CPU_PLATFORMS.
 PLATFORM_ORDER = [
     "EPYC 9684X",
     "EPYC 9655",
@@ -96,14 +131,27 @@ def hatch_for_compiler(compiler: str) -> str:
     return COMPILER_HATCHES.get(compiler, "xx")
 
 
+# The platform of each CPU of results/, by the CPU in its label (see platform_from_csv_path()), one
+# of PLATFORM_ORDER; any other CPU, such as that of a CI run, is "Other".
+CPU_PLATFORMS = {
+    "AMD EPYC 9684X": "EPYC 9684X",
+    "AMD EPYC 9655": "EPYC 9655",
+    "AMD Ryzen 7 Pro 4750U": "Ryzen",
+    "Intel Xeon Platinum 8568Y": "Xeon",
+    "Intel Core 7 240H": "Core 7",
+    "Apple M1 Pro": "M1 Pro",
+    "Apple M1": "M1",
+    "Apple M2": "M2",
+    "Apple M3": "M3",
+    "Apple M5": "M5",
+}
+
+
 def infer_platform(raw_label: str) -> str:
-    """Case-insensitive substring match of `raw_label` (e.g. a label of platform_from_csv_path()
-    like "AMD EPYC 9684X, Clang 17") against PLATFORM_ORDER, returning "Other" if none match."""
-    s = raw_label.casefold()
-    for plat in PLATFORM_ORDER:
-        if plat.casefold() in s:
-            return plat
-    return "Other"
+    """The platform of a label of platform_from_csv_path(), such as "AMD EPYC 9684X, Clang 17":
+    that of its CPU in CPU_PLATFORMS, or "Other"."""
+    cpu = raw_label.rpartition(", ")[0] or raw_label
+    return CPU_PLATFORMS.get(cpu, "Other")
 
 
 def infer_compiler(raw_label: str) -> str:

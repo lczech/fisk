@@ -34,6 +34,7 @@ from plot_common import (
     platform_compiler_sort_key,
     platform_from_csv_path,
     read_results_csv,
+    require_distinct_runs,
     warn,
 )
 
@@ -91,6 +92,7 @@ def main():
     args = parser.parse_args()
     if not args.dir:
         parser.error("Provide --dir")
+    require_distinct_runs(args.dir)
 
     rows = []
     for directory in sorted(args.dir, key=lambda d: platform_compiler_sort_key(

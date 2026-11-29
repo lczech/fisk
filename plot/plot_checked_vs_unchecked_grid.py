@@ -101,6 +101,7 @@ def main():
     args = ap.parse_args()
     if not args.dir:
         raise SystemExit("No input directories. Provide --dir ...")
+    require_distinct_runs(args.dir)
 
     # The directories by CPU, in the order of the other plots across CPUs, and within each CPU by
     # compiler family.

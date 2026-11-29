@@ -43,6 +43,7 @@ from plot_common import (
     infer_compiler,
     infer_platform,
     platform_from_csv_path,
+    require_distinct_runs,
     warn,
     ylabel_for_unit,
 )
@@ -126,6 +127,7 @@ def main():
     if not files:
         warn("No CSV files given, nothing to plot")
         return
+    require_distinct_runs(files)
 
     df = pd.concat([load(f) for f in files], ignore_index=True)
     df["platform"] = df["cpu"].map(infer_platform)

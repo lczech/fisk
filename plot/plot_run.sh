@@ -26,10 +26,15 @@ if [[ $# -gt 1 ]]; then
   usage
 fi
 
-# Without a folder: each run in results/<CPU>/<Compiler>/<sink>/, one after the other.
+# Without a folder: each run in results/<CPU>/<Compiler>/<sink>/, one after the other: the folders
+# of the sink modes with their sys_info.txt, not other folders of a compiler, such as DuoHash/, nor
+# the folders of old results.
 if [[ $# -eq 0 ]]; then
   [[ -d results ]] || { warn "No results found in results/"; exit 0; }
-  find results -mindepth 4 -maxdepth 4 -name sys_info.txt | sort | while read -r info; do
+  find results -mindepth 4 -maxdepth 4 -name sys_info.txt \
+      \( -path "*/sum/*" -o -path "*/barrier/*" -o -path "*/write/*" \) \
+      -not -path "results/old_*" -not -path "results/github_*" \
+      | sort | while read -r info; do
     echo "Plotting ${info%/sys_info.txt}"
     ./plot/plot_run.sh "${info%/sys_info.txt}"
   done

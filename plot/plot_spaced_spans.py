@@ -155,6 +155,7 @@ def main():
     args = ap.parse_args()
     if not args.file:
         raise SystemExit("No input files. Provide --file ...")
+    require_distinct_runs(args.file)
 
     entries = [(p, platform_from_csv_path(p)) for p in args.file]
     entries.sort(key=lambda e: platform_compiler_sort_key(e[1]))

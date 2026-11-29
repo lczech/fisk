@@ -45,6 +45,7 @@ from plot_common import (
     platform_from_csv_path,
     read_results_csv,
     require_callback_form,
+    require_distinct_runs,
     require_unique_variants,
     select_callback_form,
     warn,
@@ -320,6 +321,7 @@ def main():
     for pattern in args.glob:
         files.extend(sorted(glob.glob(pattern)))
     files = [f for f in files if f]
+    require_distinct_runs(files)
 
     out_dir = args.out_dir
     Path(out_dir).mkdir(parents=True, exist_ok=True)

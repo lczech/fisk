@@ -144,6 +144,7 @@ def main():
         files.extend(sorted(glob.glob(pattern)))
     if not files:
         raise SystemExit("No input files. Provide --file ... or --glob ...")
+    require_distinct_runs(files)
 
     # The tables of one directory go into one panel.
     groups = {}

@@ -49,6 +49,7 @@ from plot_common import (
     platform_compiler_sort_key,
     platform_from_csv_path,
     read_results_csv,
+    require_distinct_runs,
     warn,
     ylabel_for_unit,
 )
@@ -196,6 +197,7 @@ def main():
     if not files:
         warn("No CSV files given, nothing to plot")
         return
+    require_distinct_runs(files)
     across = len(files) > 1
     if across and args.series is None and args.grid is None:
         parser.error("--series or --grid is required for several CSVs")

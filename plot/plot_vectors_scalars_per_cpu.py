@@ -146,6 +146,7 @@ def main():
         files.extend(sorted(glob.glob(pattern)))
     if not files:
         raise SystemExit("No input files. Provide --file ... or --glob ...")
+    require_distinct_runs(files)
 
     usable = []
     for path in files:

@@ -148,6 +148,7 @@ def main():
     args = ap.parse_args()
     if not args.dir:
         raise SystemExit("No input directories. Provide --dir ...")
+    require_distinct_runs(args.dir)
 
     # Each panel is keyed by the path of its unchecked table, from which plot_axis_grid() takes
     # the label of its directory; the checked table is next to it.

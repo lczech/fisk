@@ -57,6 +57,7 @@ from plot_common import (
     infer_platform,
     platform_from_csv_path,
     read_results_csv,
+    require_distinct_runs,
     warn,
     ylabel_for_unit,
 )
@@ -160,6 +161,7 @@ def main():
     if not files:
         warn("No CSV files given, nothing to plot")
         return
+    require_distinct_runs(files)
 
     df = pd.concat([load(f) for f in files], ignore_index=True)
     if args.csv:

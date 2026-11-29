@@ -138,6 +138,7 @@ def main():
     if not dirs:
         warn("Nothing to plot: no directory has a table of the extraction from ASCII")
         return
+    require_distinct_runs(dirs)
 
     # plot_axis_grid() takes the label of each panel from the directory of its first path.
     paths = [os.path.join(d, INPUTS[0][1] + ".csv") for d in dirs]
