@@ -66,16 +66,15 @@ def line_style(name):
     return BENCHMARK_COLORS.get(name, "black"), "dashed" if pext else "solid"
 
 
-def load_table(csv_path, mode, unit):
-    """Load one CSV, at the fixed point (LSB) and with the variants of `mode`, and return (suite,
-    rows with an integer "span" and the "display_value" in the display unit)."""
+def load_table(csv_path, mode, variants, unit):
+    """Load one CSV, at the fixed point (LSB) and with the variants of `mode` or the given
+    `variants`, see select_variants(), and return (suite, rows with an integer "span" and the
+    "display_value" in the display unit)."""
     df = at_fixed_point(read_results_csv(csv_path), keep=("span",))
     suites = df["suite"].unique()
     if len(suites) != 1:
         raise ValueError(f"Expected exactly one suite in {csv_path}, found {list(suites)}")
-    # One k-mer per call: figures show one callback form, see callback_form().
-    df = select_callback_form(filter_mode(df, mode), "scalars")
-    require_callback_form(df, "scalars")
+    df = select_variants(df, mode, variants)
     df = parse_case_fields(df)
     df["span"] = df["span"].astype(int)
     df["display_value"] = convert_for_display(df["ns_per_op"], unit)
@@ -139,15 +138,21 @@ def main():
         help="One panel with one line per CPU and compiler, instead of one panel per CSV.",
     )
     add_mode_arg(ap)
+    add_variants_arg(ap)
     add_unit_scale_args(ap)
     args = ap.parse_args()
     if not args.file:
         raise SystemExit("No input files. Provide --file ...")
     require_distinct_runs(args.file)
+    if args.variants and args.across_cpus:
+        ap.error("--across-cpus has the variants of for_each_spaced_kmer(), without --variants")
+    form = variants_form(args.variants)
 
     entries = [(p, platform_from_csv_path(p)) for p in args.file]
     entries.sort(key=lambda e: platform_compiler_sort_key(e[1]))
-    loaded = [(label, *load_table(path, args.mode, args.unit)) for path, label in entries]
+    loaded = [
+        (label, *load_table(path, args.mode, args.variants, args.unit)) for path, label in entries
+    ]
     suites = {suite for _, suite, _ in loaded}
     if len(suites) != 1:
         raise ValueError(f"All input files must be from the same suite, found {sorted(suites)}")
@@ -161,6 +166,11 @@ def main():
         else:
             plt.show()
         return
+
+    check_variants(
+        args.variants, {label: set(df["benchmark"]) for label, _, df in loaded},
+        lambda b: label_for_mode(b, args.mode),
+    )
 
     # One shared y-range across all panels, so they are directly comparable.
     all_values = np.concatenate([df["display_value"].values for _, _, df in loaded])
@@ -177,11 +187,11 @@ def main():
         nrows, ncols, figsize=(8 * ncols, 5 * nrows), squeeze=False, layout="constrained",
     )
 
-    # The variants in the order of BENCHMARK_ORDER, then any others in their order of appearance.
+    # The variants in the order of --variants or BENCHMARK_ORDER, then any others in their order of
+    # appearance.
     present = list(dict.fromkeys(b for _, _, df in loaded for b in df["benchmark"]))
-    names = [b for b in BENCHMARK_ORDER if b in present] + [
-        b for b in present if b not in BENCHMARK_ORDER
-    ]
+    order = args.variants or BENCHMARK_ORDER
+    names = [b for b in order if b in present] + [b for b in present if b not in order]
     for idx, (label, _, df) in enumerate(loaded):
         ax = axes[idx // ncols][idx % ncols]
         for boundary in PIECE_BOUNDARIES:
@@ -213,7 +223,7 @@ def main():
             for h, l in zip(*ax.get_legend_handles_labels()):
                 handles.setdefault(l, h)
     fig.legend(handles.values(), handles.keys(), loc="outside lower center", ncol=2 * ncols)
-    fig.suptitle(args.title or suite_title(suite))
+    fig.suptitle(args.title or suite_title(suite, form=form))
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:

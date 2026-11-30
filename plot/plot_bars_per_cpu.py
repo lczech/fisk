@@ -215,8 +215,10 @@ def main(argv=None) -> None:
     )
     ap.add_argument(
         "--benchmark", action="append", default=[],
-        help="Include and order a benchmark (repeatable); overrides the default variant sets.",
+        help="Include and order a benchmark (repeatable); overrides the default variant sets. "
+             "Unlike --variants, without its checks.",
     )
+    add_variants_arg(ap)
     ap.add_argument(
         "--case-filter",
         action="append",
@@ -282,7 +284,11 @@ def main(argv=None) -> None:
     #      Load the data
     # --------------------------------------
 
-    plot_benchmarks = set(args.benchmark) if args.benchmark else benchmarks_for_mode(args.mode)
+    if args.variants and args.benchmark:
+        ap.error("--variants and --benchmark exclude each other")
+    form = variants_form(args.variants)
+    chosen = args.variants or args.benchmark
+    plot_benchmarks = set(chosen) if chosen else benchmarks_for_mode(args.mode)
 
     files: list[str] = list(args.file)
     for pattern in args.glob:
@@ -308,8 +314,10 @@ def main(argv=None) -> None:
             available = sorted(set(pd.concat(dfs)["suite"].astype(str)))
             raise SystemExit(f"No rows for suite='{suite}'. Available suites: {available}")
     suite = single_suite(df, suite)
-    # One k-mer per call: figures show one callback form, see callback_form().
-    df = select_callback_form(df, "scalars")
+    # One k-mer per call, except with --variants: figures show one callback form, see
+    # callback_form().
+    if args.variants is None:
+        df = select_callback_form(df, "scalars")
     require_unique_variants(df)
 
     def case_key(f):
@@ -326,7 +334,13 @@ def main(argv=None) -> None:
     df = select(all_rows, args.case_filter, ())
     if df.empty:
         raise SystemExit(f"No rows left at the fixed point and --case-filter {args.case_filter}")
-    require_callback_form(df, "scalars")
+    if args.variants is None:
+        require_callback_form(df, "scalars")
+    runs = [platform_from_csv_path(f) for f in files]
+    check_variants(
+        args.variants, {r: set(df.loc[df["raw_label"] == r, "benchmark"]) for r in runs},
+        lambda b: label_for_mode(b, args.mode),
+    )
 
     # The rows of --mark-other: the same cases as the bars, but with the other value of its field.
     other_df = None
@@ -353,7 +367,7 @@ def main(argv=None) -> None:
     pivot = aggregate(df)
 
     # Stable benchmark order
-    order = args.benchmark or BENCHMARK_ORDER
+    order = chosen or BENCHMARK_ORDER
     benchmark_order = [b for b in dict.fromkeys(order) if b in pivot.index]
     benchmark_order += [b for b in pivot.index if b not in benchmark_order]
     pivot = pivot.reindex(benchmark_order)
@@ -533,7 +547,7 @@ def main(argv=None) -> None:
     #      Axes and finalization
     # --------------------------------------
 
-    title = args.title or suite_title(suite, files)
+    title = args.title or suite_title(suite, files, form=form)
     if args.panel:
         title = f"({args.panel}) {title}"
 

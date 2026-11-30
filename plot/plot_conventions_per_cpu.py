@@ -72,15 +72,14 @@ def combo_axes(fields):
     return axes, labels, colors
 
 
-def load_tables(csv_paths, mode):
-    """The rows of the tables of one directory, of the variants of `mode`, with their case split
-    into columns, and the convention fields that they vary."""
+def load_tables(csv_paths, mode, variants):
+    """The rows of the tables of one directory, of the variants of `mode` or the given `variants`,
+    see select_variants(), with their case split into columns, and the convention fields that they
+    vary."""
     df = pd.concat([read_results_csv(p) for p in csv_paths], ignore_index=True)
     require_unique_variants(df)
     df = at_fixed_point(df, keep=("encoding", "layout"))
-    # One k-mer per call: figures show one callback form, see callback_form().
-    df = select_callback_form(filter_mode(parse_case_fields(df), mode), "scalars")
-    require_callback_form(df, "scalars")
+    df = select_variants(parse_case_fields(df), mode, variants).copy()
     fields = [f for f in FIELDS if f in df.columns and df[f].nunique() > 1]
     for field, values in FIELDS.items():
         if field not in df.columns:
@@ -89,14 +88,14 @@ def load_tables(csv_paths, mode):
     return df, fields
 
 
-def load_technique_combo_pivot(csv_paths, unit, mode, fields):
+def load_technique_combo_pivot(csv_paths, unit, mode, variants, fields):
     """
     Load the CSVs of one directory and return (suite, pivot), with pivot index = technique,
     columns = the combinations of `fields` present, values in the display unit. Only techniques
     with at least two combinations are kept. The mean over the other case fields is taken in ns/op
     space, and only then converted, see convert_for_display().
     """
-    df, _ = load_tables(csv_paths, mode)
+    df, _ = load_tables(csv_paths, mode, variants)
     suite = single_suite(df)
     if suite is None:
         raise ValueError(f"Expected the tables of one suite in {csv_paths}")
@@ -108,7 +107,7 @@ def load_technique_combo_pivot(csv_paths, unit, mode, fields):
     pivot = convert_for_display(pivot, unit)
 
     axes, _, _ = combo_axes(fields)
-    ordered = [b for b in BENCHMARK_ORDER if b in pivot.index]
+    ordered = [b for b in variants or BENCHMARK_ORDER if b in pivot.index]
     ordered += [b for b in pivot.index if b not in ordered]
     pivot = pivot.reindex(index=ordered, columns=[a for a in axes if a in pivot.columns])
     return suite, pivot
@@ -136,6 +135,7 @@ def main():
         help="Figure title override (default: derived from the suite name).",
     )
     add_mode_arg(ap)
+    add_variants_arg(ap)
     add_unit_scale_args(ap)
     args = ap.parse_args()
 
@@ -145,6 +145,7 @@ def main():
     if not files:
         raise SystemExit("No input files. Provide --file ... or --glob ...")
     require_distinct_runs(files)
+    form = variants_form(args.variants)
 
     # The tables of one directory go into one panel.
     groups = {}
@@ -154,7 +155,7 @@ def main():
     # The conventions that any of the directories vary.
     fields = []
     for paths in groups.values():
-        fields += [f for f in load_tables(paths, args.mode)[1] if f not in fields]
+        fields += [f for f in load_tables(paths, args.mode, args.variants)[1] if f not in fields]
     fields = [f for f in FIELDS if f in fields]
     # Not an error: a suite with one encoding and layout has nothing to compare here.
     if not fields:
@@ -162,7 +163,7 @@ def main():
         return
 
     def load(paths, unit):
-        return load_technique_combo_pivot(paths, unit, args.mode, fields)
+        return load_technique_combo_pivot(paths, unit, args.mode, args.variants, fields)
 
     usable = []
     for paths in groups.values():
@@ -178,6 +179,12 @@ def main():
         )
         return
 
+    check_variants(
+        args.variants,
+        {platform_from_csv_path(p[0]): set(load(p, args.unit)[1].index) for p in groups.values()},
+        lambda b: label_for_mode(b, args.mode),
+    )
+
     _, labels, colors = combo_axes(fields)
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     plot_axis_grid(
@@ -185,6 +192,7 @@ def main():
         "per " + " and ".join(fields),
         out, args.unit, args.scale, args.y_min, args.y_max, args.title,
         xtick_label=lambda t: label_for_mode(t, args.mode), title_vary=fields,
+        title_form=form,
     )
 
 

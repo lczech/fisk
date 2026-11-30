@@ -38,25 +38,26 @@ from plot_common import (
     FIXED_POINT,
     add_mode_arg,
     add_unit_scale_args,
+    add_variants_arg,
     apply_unit_scale_suffix,
     apply_yscale,
     at_fixed_point,
     benchmark_label,
+    check_variants,
     compute_axis_limits,
     convert_for_display,
-    filter_mode,
     infer_compiler,
     infer_platform,
     parse_case_fields,
     platform_compiler_sort_key,
     platform_from_csv_path,
     read_results_csv,
-    require_callback_form,
     require_distinct_runs,
     require_unique_variants,
-    select_callback_form,
+    select_variants,
     single_suite,
     suite_title,
+    variants_form,
     warn,
     ylabel_for_unit,
 )
@@ -106,8 +107,10 @@ def main():
     parser.add_argument("--out", default=None, help="Output image file; if omitted, shows "
                         "interactively")
     add_mode_arg(parser)
+    add_variants_arg(parser)
     add_unit_scale_args(parser)
     args = parser.parse_args()
+    form = variants_form(args.variants)
 
     files = list(args.file)
     if args.dir:
@@ -125,9 +128,15 @@ def main():
     df = pd.concat([load(f, args) for f in present], ignore_index=True)
     require_unique_variants(df)
     suite = single_suite(df)
-    # One k-mer per call: figures show one callback form, see callback_form().
-    df = select_callback_form(filter_mode(df, args.mode), "scalars")
-    require_callback_form(df, "scalars")
+    runs = df[["cpu", "compiler"]].drop_duplicates()
+    df = select_variants(df, args.mode, args.variants).copy()
+    check_variants(
+        args.variants,
+        {f"{r.cpu}, {r.compiler}": set(
+            df.loc[(df["cpu"] == r.cpu) & (df["compiler"] == r.compiler), "benchmark"]
+        ) for r in runs.itertuples()},
+        benchmark_label,
+    )
     fields = parse_case_fields(df)
     xfields = [f for f in X_FIELDS if f in fields.columns]
     if len(xfields) != 1:
@@ -139,7 +148,7 @@ def main():
 
     # The CPUs in the order of the other plots across CPUs, see plot_common.py.
     cpus = sorted(df["cpu"].unique(), key=platform_compiler_sort_key)
-    names = [b for b in BENCHMARK_ORDER if b in set(df["benchmark"])]
+    names = [b for b in args.variants or BENCHMARK_ORDER if b in set(df["benchmark"])]
     names += [b for b in df["benchmark"].drop_duplicates() if b not in names]
     compilers = [c for c in COMPILER_LINESTYLES if c in set(df["compiler"])]
 
@@ -194,7 +203,7 @@ def main():
         for c in compilers
     ]
     labels = [benchmark_label(name) for name in names] + compilers
-    fig.suptitle(args.title or suite_title(suite, present, (xfield,)))
+    fig.suptitle(args.title or suite_title(suite, present, (xfield,), form))
     bottom = legend_height / fig.get_figheight()
     fig.tight_layout(rect=(0, bottom, 1, 1))
     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, bottom), ncol=4,

@@ -196,6 +196,10 @@ def warn(message: str) -> None:
     print(f"{_WARN_PREFIX} {message}", file=sys.stderr)
 
 
+def note(message: str) -> None:
+    print(f"NOTE: {message}", file=sys.stderr)
+
+
 def parse_case_fields(df: pd.DataFrame, column: str = "case") -> pd.DataFrame:
     """
     Split a "case" column of "key1=val1;key2=val2;..." into one new string column
@@ -1363,6 +1367,68 @@ def filter_mode(df: pd.DataFrame, mode: str, main=None, supp=None) -> pd.DataFra
     """The rows of `df` with the variants of `mode`, see benchmarks_for_mode()."""
     keep = benchmarks_for_mode(mode, main, supp)
     return df if keep is None else df[df["benchmark"].isin(keep)]
+
+
+def parse_variants(text: str) -> list[str]:
+    """The names of a comma-separated list of variants, for --variants."""
+    names = text.split(",")
+    if not all(names) or len(set(names)) < len(names):
+        raise argparse.ArgumentTypeError(f"empty or repeated names in {text!r}")
+    return names
+
+
+def add_variants_arg(parser: argparse.ArgumentParser) -> None:
+    """Add the --variants flag of the scripts that make figures with variants of their own, see
+    select_variants() and check_variants()."""
+    parser.add_argument(
+        "--variants", type=parse_variants, default=None, metavar="A,B,...",
+        help="Plot exactly these variants, in this order, instead of those of --mode. Their SIMD "
+             "variants are of one callback form, which can also be the vectors.",
+    )
+
+
+def select_variants(df: pd.DataFrame, mode: str, variants: list[str] | None) -> pd.DataFrame:
+    """The rows of `df` with the given `variants`, see --variants, or without them those of `mode`
+    with one k-mer per call, as figures show one callback form, see callback_form()."""
+    if variants is not None:
+        return df[df["benchmark"].isin(variants)]
+    df = select_callback_form(filter_mode(df, mode), "scalars")
+    require_callback_form(df, "scalars")
+    return df
+
+
+def variants_form(variants: list[str] | None) -> str:
+    """
+    The callback form of the SIMD variants among `variants`, "scalars" without any. Stops if they
+    have both forms: figures never mix them. The scalar variants can be in figures of either form,
+    as they also call a callback that takes vectors with one k-mer at a time.
+    """
+    forms = {f for v in variants or () for f in CALLBACK_FORMS if v.endswith("_" + f)}
+    if len(forms) > 1:
+        raise SystemExit(f"SIMD variants of both callback forms in one figure: {variants}")
+    return forms.pop() if forms else "scalars"
+
+
+def check_variants(variants: list[str] | None, shown: dict, label) -> None:
+    """
+    Check a figure of `variants`, see --variants, without which there is nothing to check. `shown`
+    has the variants in the figure of each run, by the label of the run, and `label` gives the label
+    of a variant in the figure. Stops if two variants have the same label; names the variants that
+    are missing in some or all of the runs in a note, such as those of the Neon arch on x86.
+    """
+    if variants is None:
+        return
+    labels = {}
+    for name in variants:
+        labels.setdefault(label(name), []).append(name)
+    for text, names in labels.items():
+        if len(names) > 1:
+            raise SystemExit(f"Several variants with the label {text!r}: {names}")
+    for name in variants:
+        missing = [run for run, present in shown.items() if name not in present]
+        if missing:
+            where = "all runs" if len(missing) == len(shown) else "; ".join(missing)
+            note(f"No variant {name} in {where}")
 
 
 def label_for_mode(name: str, mode: str) -> str:

@@ -209,6 +209,7 @@ def make_per_cpu_plot(
     title: str,
     outpath: Optional[str],
     benchmarks_keep: Optional[List[str]],
+    variants: Optional[List[str]] = None,
     unit: str = "ops",
     scale: str = "linear",
     y_min: Optional[float] = None,
@@ -218,22 +219,34 @@ def make_per_cpu_plot(
     "compiler" added), with one bar per variant and compiler family, as in
     make_impl_summary_plot(): the mean over the cases, with whiskers at the fastest and slowest.
     The variants share one x-axis across the panels, so that a variant has the same place in each;
-    those that a CPU does not run leave a gap."""
+    those that a CPU does not run leave a gap. With `variants`, see --variants, those in their
+    order, instead of `benchmarks_keep`."""
     import numpy as np
 
     df = pd.concat(frames, ignore_index=True)
+    if variants is not None:
+        benchmarks_keep = variants
     if benchmarks_keep is not None:
         df = df[df["benchmark"].isin(benchmarks_keep)]
         if df.empty:
             raise SystemExit("No variant of the mode in the tables")
     # Every bar of a CPU and compiler over the same cases, see the docstring of this file.
     df = require_complete_variants(df, group=("cpu", "compiler"))
-    require_callback_form(df, "scalars")
+    if variants is None:
+        require_callback_form(df, "scalars")
+    runs = [tuple(f[["cpu", "compiler"]].iloc[0]) for f in frames]
+    check_variants(
+        variants,
+        {f"{cpu}, {compiler}": set(
+            df.loc[(df["cpu"] == cpu) & (df["compiler"] == compiler), "benchmark"]
+        ) for cpu, compiler in runs},
+        benchmark_label,
+    )
     label_suite = single_suite(df)
 
     stats = df.groupby(["cpu", "compiler", "benchmark"])["ns_per_op"].agg(["mean", "min", "max"])
     impls = _apply_order(
-        pd.DataFrame({"benchmark": df["benchmark"].unique()}), BENCHMARK_ORDER
+        pd.DataFrame({"benchmark": df["benchmark"].unique()}), variants or BENCHMARK_ORDER
     )["benchmark"].tolist()
     colors = dict(zip(impls, _colors_for_benchmarks(impls, BENCHMARK_COLORS)))
     cpus = sorted(df["cpu"].unique(), key=platform_compiler_sort_key)
@@ -341,20 +354,26 @@ def main():
              "CPU and compiler of a single CSV)",
     )
     add_mode_arg(ap)
+    add_variants_arg(ap)
     add_unit_scale_args(ap)
     args = ap.parse_args()
 
     files = args.csv + args.file
     if not files:
         ap.error("Provide a CSV")
+    if args.variants and len(files) == 1:
+        ap.error("--variants is for the panels of several CSVs")
+    form = variants_form(args.variants)
     require_distinct_runs(files)
 
     def load(path):
         df = read_results_csv(path)
         if args.suite is not None:
             df = df[df["suite"] == args.suite]
-        # One k-mer per call: figures show one callback form, see callback_form().
-        df = select_callback_form(df, "scalars")
+        # One k-mer per call, except with --variants: figures show one callback form, see
+        # callback_form().
+        if args.variants is None:
+            df = select_callback_form(df, "scalars")
         require_unique_variants(df)
         # Tables without case fields, such as kmer_clark ("n/a"), have nothing to fix.
         if df["case"].astype(str).str.contains("=").all():
@@ -372,8 +391,9 @@ def main():
         if len(suites) > 1:
             ap.error(f"Tables of several suites: {sorted(suites)}")
         make_per_cpu_plot(
-            frames, args.title or suite_title(suites.pop(), files), outpath, benchmarks_keep,
-            unit=args.unit, scale=args.scale, y_min=args.y_min, y_max=args.y_max,
+            frames, args.title or suite_title(suites.pop(), files, form=form), outpath,
+            benchmarks_keep, args.variants, unit=args.unit, scale=args.scale, y_min=args.y_min,
+            y_max=args.y_max,
         )
         return
 

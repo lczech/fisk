@@ -77,23 +77,24 @@ def _technique_forms(df):
     }
 
 
-def load_csv(csv_path, mode):
-    """Load one CSV, with the variants of `mode`."""
-    return filter_mode(read_results_csv(csv_path), mode)
+def load_csv(csv_path, mode, variants):
+    """Load one CSV, with the variants of `mode`, or the given `variants`, of both forms."""
+    df = read_results_csv(csv_path)
+    return filter_mode(df, mode) if variants is None else df[df["benchmark"].isin(variants)]
 
 
-def has_form_rows(csv_path, mode):
+def has_form_rows(csv_path, mode, variants):
     """Whether a CSV has any technique in both forms; older result files do not."""
-    return bool(_technique_forms(load_csv(csv_path, mode)))
+    return bool(_technique_forms(load_csv(csv_path, mode, variants)))
 
 
-def load_technique_form_pivot(csv_path, unit, mode):
+def load_technique_form_pivot(csv_path, unit, mode, variants):
     """
     Load one CSV and return (suite, pivot), with pivot index = technique, columns = FORMS, values
     in the display unit. The mean over cases is taken in ns/op space, and only then converted, see
     convert_for_display().
     """
-    df = load_csv(csv_path, mode)
+    df = load_csv(csv_path, mode, variants)
     forms = _technique_forms(df)
     df = df[df["benchmark"].isin(forms.keys())]
     df = parse_case_fields(at_fixed_point(df))
@@ -111,8 +112,10 @@ def load_technique_form_pivot(csv_path, unit, mode):
     pivot = df.pivot_table(index="technique", columns="form", values="ns_per_op", aggfunc="mean")
     pivot = convert_for_display(pivot, unit)
 
-    # The order of the vectors in BENCHMARK_ORDER, then any others alphabetically.
-    order = [b.removesuffix("_vectors") for b in BENCHMARK_ORDER if b.endswith("_vectors")]
+    # The order of the vectors in --variants or BENCHMARK_ORDER, then any others alphabetically.
+    order = [
+        b.removesuffix("_vectors") for b in variants or BENCHMARK_ORDER if b.endswith("_vectors")
+    ]
     ordered = [t for t in order if t in pivot.index]
     ordered += sorted(t for t in pivot.index if t not in ordered)
     pivot = pivot.reindex(index=ordered, columns=[f for f in FORMS if f in pivot.columns])
@@ -143,6 +146,7 @@ def main():
         help="Figure title override (default: derived from the suite name).",
     )
     add_mode_arg(ap)
+    add_variants_arg(ap)
     add_unit_scale_args(ap)
     args = ap.parse_args()
 
@@ -155,7 +159,7 @@ def main():
 
     usable = []
     for path in files:
-        if has_form_rows(path, args.mode):
+        if has_form_rows(path, args.mode, args.variants):
             usable.append(path)
         else:
             warn(f"Skipping {path}: no techniques with both vectors and scalars")
@@ -164,9 +168,21 @@ def main():
         warn("Nothing to plot: no input file has techniques with both vectors and scalars")
         return
 
+    def load(path, unit):
+        return load_technique_form_pivot(path, unit, args.mode, args.variants)
+
+    # The two forms of a technique share its tick, so there is no label per variant to check.
+    check_variants(
+        args.variants,
+        {platform_from_csv_path(p): {
+            f"{t}_{f}" for t in load(p, args.unit)[1].index for f in FORMS
+        } if p in usable else set() for p in files},
+        lambda b: b,
+    )
+
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     plot_axis_grid(
-        usable, lambda path, unit: load_technique_form_pivot(path, unit, args.mode),
+        usable, load,
         FORM_LABELS, FORM_COLORS, None,
         out, args.unit, args.scale, args.y_min, args.y_max, args.title,
         xtick_label=lambda t: re.sub(r"^(rolling|bytewise)_simd_", "", t), title_form="both",
