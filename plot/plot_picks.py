@@ -3,7 +3,7 @@
 The choice of for_each() and the fastest production variant, per CPU and compiler, as two bars next
 to each other, one panel per block: the k-mers, and the spaced k-mers with one mask and with several
 (W22L31). The fastest bar names its variant where it is another one than the choice. This is the
-data of the tables S-t and S-t_vectors, see manuscript_numbers.py, also for the variants to choose
+data of the tables S-tp and S-tp-vectors, see manuscript_numbers.py, also for the variants to choose
 from.
 
 Usage example:

@@ -11,7 +11,7 @@ loops of for_each_kmer() and for_each_spaced_kmer() with every SIMD arch (for_ea
 one arch, see CandidateSimdArchs), and nothing else is picked by its time, except the fastest
 DuoHash method of each run in S-dr.
 
- - S-t, S-t_vectors: for each CPU and compiler, the variant that for_each() runs, and the fastest
+ - S-tp, S-tp-vectors: for each CPU and compiler, the variant that for_each() runs, and the fastest
    production variant, for the k-mers and the spaced k-mers with one mask and with several, with one
    k-mer per call, and with one SIMD vector of k-mers per call;
  - S-tm: how much slower than the better of the two are the SIMD loop that for_each_kmer() runs and
@@ -223,7 +223,7 @@ class Column:
 
 @dataclass
 class Table:
-    """A table of the manuscript: its name, such as "S-t", its title, caption, columns, and data."""
+    """A table of the manuscript: its name, such as "S-tp", title, caption, columns, and data."""
     name: str
     title: str
     caption: str
@@ -327,7 +327,7 @@ def picks(directories, form):
 
 
 def picks_table(directories, form):
-    """S-t, or S-t_vectors, see the description above."""
+    """S-tp, or S-tp-vectors, see the description above."""
     df = picks(directories, form)
     titles = block_titles(directories)
     rows = []
@@ -356,11 +356,12 @@ def picks_table(directories, form):
         f"Throughput in G (spaced) k-mers/s with {per_call} per call, from ASCII, checked, LSB "
         f"layout, barrier mode, as drawn in S-pf{'_vectors' if form == 'vectors' else ''}. The "
         "fastest production variant is the fastest of the loops of for_each(), with all SIMD "
-        "widths, of which for_each() has one only. The "
-        "spaced k-mers are of the mask set W22L31, one mask at a time (the mean over its masks), "
-        "or all of its masks per position. Each throughput is 1 / the time, which is the best of 5 "
-        "repeats. for_each() chooses its variant by the features of the CPU and the build alone, "
-        "so that the same variant runs for all callbacks. "
+        "widths, of which for_each() has one only. The spaced k-mers are of the mask set W22L31, "
+        "one mask at a time (the mean over its masks), or all of its masks per position. Each "
+        "throughput is 1 / the time, which is the best of 5 repeats. The for_each() pick is the "
+        "algorithm that for_each_kmer() and for_each_spaced_kmer() run, which is their estimate of "
+        "the fastest one: the first one in a fixed order of preference that suits the CPU and the "
+        "build, the same for all callbacks. "
     )
     if form == "vectors":
         caption += (
@@ -370,7 +371,7 @@ def picks_table(directories, form):
         )
     else:
         caption += CALLBACK_NOTE
-    name = "S-t_vectors" if form == "vectors" else "S-t"
+    name = "S-tp-vectors" if form == "vectors" else "S-tp"
     title = "Choice of for_each() and the fastest production variant, " + (
         "SIMD vectors" if form == "vectors" else "one k-mer per call"
     )
@@ -540,7 +541,7 @@ def duohash_table(directories):
         "DuoHash method is the fastest of those of S-dh_single and S-dh_multi in the run, as its "
         "repository has them (built with its flags, -O3 without -march; the best of 3 runs), and "
         "fisk runs the variant that for_each_spaced_kmer() picks. With one mask, both use the "
-        "first mask of the set, not the mean over its masks as in S-t. The DuoHash benchmark of "
+        "first mask of the set, not the mean over its masks as in S-tp. The DuoHash benchmark of "
         "our fork uses random reads of 150 bases, and its methods allocate and store all results "
         "per read; its times are converted from input bases to spaced k-mers. As DuoHash stores "
         "its results, and fisk passes them to a callback, the write mode, where the callback "
@@ -613,7 +614,7 @@ def numbers(directories, all_directories):
                     " (PEXT calls back with one k-mer at a time)"
                     if form == "vectors" and block != "kmers" else ""
                 ), "throughput", nouns[block], values,
-                [f"S-t{suffix}", f"S-pf{suffix}",
+                ["S-tp" + suffix.replace("_", "-"), f"S-pf{suffix}",
                  titles[block] if form == "scalars" else figures[block]],
                 [f"{suite}.csv: variant of for_each() with {form}, {filters}",
                  "for_each_scaling.csv: the choice of for_each()"],
