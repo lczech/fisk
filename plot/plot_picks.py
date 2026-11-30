@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
 The choice of for_each() and the fastest production variant, per CPU and compiler, as two bars next
-to each other, one panel per block: the k-mers, and the spaced k-mers with one mask and with several.
-The fastest bar names its variant where it is another one than the choice. This is the data of the
-tables S-t and S-t_vectors, see manuscript_numbers.py, also for the variants to choose from.
+to each other, one panel per block: the k-mers, and the spaced k-mers with one mask and with several
+(W22L31). The fastest bar names its variant where it is another one than the choice. This is the
+data of the tables S-t and S-t_vectors, see manuscript_numbers.py, also for the variants to choose
+from.
 
 Usage example:
   python plot/plot_picks.py --dir results/AMD_EPYC_9655/Clang_21/barrier \\
@@ -29,7 +30,7 @@ from plot_common import (
 from manuscript_numbers import BLOCKS, block_titles, note_missing, picks, variant_text
 
 # The bars of a panel, by the column of picks().
-BARS = {"pick": "for_each() choice", "fastest": "fastest production variant"}
+BARS = {"pick": "for_each() pick", "fastest": "fastest production variant"}
 BAR_COLORS = {"pick": "#4C72B0", "fastest": "#DD8452"}
 
 

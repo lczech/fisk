@@ -88,10 +88,10 @@ DUOHASH_METHODS = {
 
 # The note on what the callback does, in the captions of the tables with the choice of for_each().
 CALLBACK_NOTE = (
-    "Which variant is the fastest depends on what the callback does with the k-mers: in the barrier "
-    "mode shown here, each k-mer has to be in a register of its own, which the SIMD loops have to "
-    "unpack their vectors for, while they can win with callbacks that store or add up the k-mers, "
-    "see S-tm."
+    "Which variant is the fastest depends on what the callback does with the k-mers: in the "
+    "barrier mode shown here, each k-mer has to be in a register of its own, for which the SIMD "
+    "loops have to unpack their vectors, so that the scalar loop is faster for many k; with "
+    "callbacks that store or add up the k-mers, the SIMD loop is, see S-tm."
 )
 
 
@@ -354,16 +354,19 @@ def picks_table(directories, form):
     per_call = "one SIMD vector of k-mers" if form == "vectors" else "one k-mer"
     caption = (
         f"Throughput in G (spaced) k-mers/s with {per_call} per call, from ASCII, checked, LSB "
-        "layout, barrier mode. The fastest production variant is the fastest of the loops of "
-        "for_each(), with all SIMD widths, of which for_each() has one only. The spaced k-mers are "
-        "of the mask set W22L31, one mask at a time (the mean over its masks), or all of its masks "
-        "per position; each value is 1 / the mean of the best of 5 runs. for_each() chooses its "
-        "variant by the features of the CPU alone, so that the same variant runs for all callbacks. "
+        f"layout, barrier mode, as drawn in S-pf{'_vectors' if form == 'vectors' else ''}. The "
+        "fastest production variant is the fastest of the loops of for_each(), with all SIMD "
+        "widths, of which for_each() has one only. The "
+        "spaced k-mers are of the mask set W22L31, one mask at a time (the mean over its masks), "
+        "or all of its masks per position. Each throughput is 1 / the time, which is the best of 5 "
+        "repeats. for_each() chooses its variant by the features of the CPU and the build alone, "
+        "so that the same variant runs for all callbacks. "
     )
     if form == "vectors":
         caption += (
-            "The scalar loops (PEXT, and the butterfly without SIMD) call back with one k-mer at a "
-            "time also here. The numbers do not include the work of a consumer of the vectors."
+            "The scalar loops (chunked scalar, PEXT, and the butterfly without SIMD) call back "
+            "with one k-mer at a time also here. The numbers do not include the work of a consumer "
+            "of the vectors."
         )
     else:
         caption += CALLBACK_NOTE
@@ -410,15 +413,16 @@ def mode_table(directories):
         Column("pick_worst", "worst", "for_each_kmer() pick (SIMD)", ".2f"),
         Column("scalar_geomean", "geometric mean", "chunked scalar", ".2f"),
         Column("scalar_worst", "worst", "chunked scalar", ".2f"),
-        Column("pick_faster", "SIMD faster", ""),
-        Column("cases", "of cases", ""),
+        Column("pick_faster", "SIMD faster", "", "d"),
+        Column("cases", "of cases", "", "d"),
     ]
     caption = (
-        "Slowdown against the better of the two loops (1.00: the better one), over "
-        f"{len(directories)} CPUs and compilers and all k of a row, k-mers from ASCII, checked, LSB layout, one k-mer "
-        "per call. In the barrier mode each k-mer has to be in a register of its own, which is the "
-        "most demanding for the SIMD loop, as it has to unpack its vectors; in the write mode the "
-        "k-mers are stored, and in the sum mode they are added up."
+        "Slowdown against the better of the two loops (1.00: the better one), over the "
+        f"{len(directories)} runs (CPU and compiler) and all k of a row, k-mers from ASCII, "
+        "checked, LSB layout, one k-mer per call. k = 30 to 32 have loops of their own; k below 8 "
+        "is left out. In the barrier mode each k-mer has to be in a register of its own, which is "
+        "the most demanding for the SIMD loop, as it has to unpack its vectors; in the write mode "
+        "the k-mers are stored, and in the sum mode they are added up."
     )
     return Table("S-tm", "k-mers: the SIMD loop of for_each_kmer() and the scalar loop, by mode",
                  caption, columns, pd.DataFrame(rows))
@@ -462,8 +466,8 @@ def genome_table(directories):
     caption = (
         "Throughput of for_each_kmer() and for_each_spaced_kmer() on the human genome in "
         f"G (spaced) k-mers/s, one k-mer per call, k = {FIXED_POINT['k']} and one mask of W22L31, "
-        "checked, LSB layout, barrier mode: the panels of S-fg. Each value is the fastest of 3 "
-        "passes."
+        "checked, LSB layout, barrier mode: as S-fg, for all CPUs of the tables. Each value is "
+        "the fastest of 3 passes."
     )
     return Table("S-ge", "for_each() on the human genome", caption, columns, pd.DataFrame(rows))
 
@@ -533,13 +537,15 @@ def duohash_table(directories):
     ]
     caption = (
         "Throughput in G spaced k-mers/s, mask set W22L31, from ASCII, unchecked, LSB layout. The "
-        "DuoHash method is the fastest of those of S-dh of the run, as its repository has them, and "
-        "fisk runs the variant that for_each_spaced_kmer() picks. With one mask, both use the first "
-        "mask of the set. The DuoHash benchmark of our fork uses random reads of 150 bases, and "
-        "its methods allocate and store all results per read; its times are converted from input "
-        "bases to spaced k-mers. As DuoHash stores its results, and fisk passes them to a callback, "
-        "the write mode, where the callback stores the k-mers, is the closest comparison, and the "
-        "only place that shows a mode other than barrier, besides S-tm."
+        "DuoHash method is the fastest of those of S-dh_single and S-dh_multi in the run, as its "
+        "repository has them (built with its flags, -O3 without -march; the best of 3 runs), and "
+        "fisk runs the variant that for_each_spaced_kmer() picks. With one mask, both use the "
+        "first mask of the set, not the mean over its masks as in S-t. The DuoHash benchmark of "
+        "our fork uses random reads of 150 bases, and its methods allocate and store all results "
+        "per read; its times are converted from input bases to spaced k-mers. As DuoHash stores "
+        "its results, and fisk passes them to a callback, the write mode, where the callback "
+        "stores the k-mers, is the closest comparison. All other figures and tables show the "
+        "barrier mode only, except S-tm, which compares the modes."
     )
     return Table("S-dr", "fisk and DuoHash", caption, columns, pd.DataFrame(out))
 
@@ -577,7 +583,7 @@ class Number:
         (low, _), (high, _) = self.bounds()
         if self.kind == "throughput":
             return (f"{low:.2f}-{high:.2f} G {self.noun}/s "
-                    f"({1 / high:.3g}-{1 / low:.3g} ns per {UNIT_NOUN_SINGULAR[self.noun]})")
+                    f"({1 / high:#.3g}-{1 / low:#.3g} ns per {UNIT_NOUN_SINGULAR[self.noun]})")
         return f"{low:.1f}-{high:.1f}x"
 
 
@@ -587,9 +593,11 @@ def numbers(directories, all_directories):
     label = run_label
     titles = {"kmers": "M1a", "single": "M1b", "multi": "M1c"}
     nouns = {"kmers": "k-mers", "single": "spaced k-mers", "multi": "spaced k-mers"}
-    what = {"kmers": f"k-mers, k = {FIXED_POINT['k']}", "single": "spaced k-mers, one mask",
-            "multi": f"spaced k-mers, {masks_per_position(directories, FIXED_POINT['mask_set'])} "
-                     "masks per position"}
+    masks_count = masks_per_position(directories, FIXED_POINT["mask_set"])
+    what = {"kmers": f"k-mers, k = {FIXED_POINT['k']}",
+            "single": "spaced k-mers, one mask (mean over the masks of W22L31)",
+            "multi": f"spaced k-mers, {masks_count} masks of W22L31 per position"}
+    conditions = "from ASCII, checked, LSB layout, barrier mode"
     filters = "checked, from ASCII, LSB, barrier"
 
     for form, per_call, suffix in (("scalars", "one k-mer per call", ""),
@@ -600,12 +608,13 @@ def numbers(directories, all_directories):
                 values[label(d)] = pick_and_fastest(d, suite, form)["pick_ns"]
             figures = {"kmers": "S-ka_vectors", "single": "S-ss_vectors", "multi": "S-sm_vectors"}
             out.append(Number(
-                f"{block}_{form}", "Extraction, for_each() pick",
+                f"{block}_{form}", f"for_each() pick, {conditions}",
                 f"{what[block]}, {per_call}" + (
                     " (PEXT calls back with one k-mer at a time)"
                     if form == "vectors" and block != "kmers" else ""
                 ), "throughput", nouns[block], values,
-                [f"S-t{suffix}", titles[block] if form == "scalars" else figures[block]],
+                [f"S-t{suffix}", f"S-pf{suffix}",
+                 titles[block] if form == "scalars" else figures[block]],
                 [f"{suite}.csv: variant of for_each() with {form}, {filters}",
                  "for_each_scaling.csv: the choice of for_each()"],
             ))
@@ -617,7 +626,8 @@ def numbers(directories, all_directories):
             pick = pick_and_fastest(d, suite, "scalars")
             values[label(d)] = single_value(d, suite, "naive") / pick["pick_ns"]
         out.append(Number(
-            f"naive_{block}", "Speedup over the naive loop", f"{what[block]}, for_each() pick",
+            f"naive_{block}", f"Speedup of the for_each() pick over the naive loop, {conditions}",
+            f"{what[block]}, one k-mer per call",
             "ratio", "", values, [titles[block]],
             [f"{suite}.csv: naive / variant of for_each(), one k-mer per call, {filters}"],
         ))
@@ -627,7 +637,8 @@ def numbers(directories, all_directories):
         clark = variant_means(d, "kmer_clark", ["clark_original", "clark_improved"])
         values[label(d)] = clark["clark_original"] / clark["clark_improved"]
     out.append(Number(
-        "clark", "CLARK", "CLARK's loop, original / improved", "ratio", "", values, ["S-cl"],
+        "clark", "CLARK-S", "its loop over spaced k-mers with 3 masks, original / improved by us",
+        "ratio", "", values, ["S-cl"],
         ["kmer_clark.csv: clark_original / clark_improved"],
     ))
 
@@ -639,16 +650,22 @@ def numbers(directories, all_directories):
                 r.run: getattr(r, f"ratio_{mode}") for r in part.itertuples()
             }
             out.append(Number(
-                f"duohash_{masks}_{mode}", "Speedup over the fastest DuoHash method",
-                f"{'one mask' if masks == 'single' else 'several masks'}, W22L31, {mode} mode",
-                "ratio", "", values, ["S-dr", "S-dh"],
+                f"duohash_{masks}_{mode}",
+                "Speedup of the for_each() pick over the fastest DuoHash method, W22L31, "
+                "unchecked, LSB layout",
+                f"{'the first mask of the set' if masks == 'single' else f'{masks_count} masks'}, "
+                f"{mode} mode",
+                "ratio", "", values, ["S-dr"],
                 ["DuoHash/best_of_3.csv: fastest of the methods at W22L31, per spaced k-mer",
                  f"spaced_kmer_extract_ascii_unchecked_{masks}.csv: variant of for_each(), {mode}"],
             ))
 
     for (kind, inp), (noun, header) in GENOME_PANELS.items():
         out.append(Number(
-            f"genome_{kind}_{inp}", "Human genome, for_each()", f"{noun} {header}", "throughput",
+            f"genome_{kind}_{inp}", "Human genome, for_each(), one k-mer per call, checked, LSB "
+            "layout, barrier mode",
+            f"{noun}, {'k = ' + FIXED_POINT['k'] if kind == 'kmers' else 'one mask of W22L31'}, "
+            f"{header}", "throughput",
             noun, {label(d): genome_time(d, kind, inp) for d in directories}, ["S-fg", "S-ge"],
             ["genome_sweep.csv: for_each with scalars, barrier"],
         ))
@@ -664,7 +681,9 @@ def numbers(directories, all_directories):
             raise SystemExit(f"{d}: not one row of {variant} in sequence_pack_unchecked")
         values[label(d)] = rows.iloc[0]["ns_per_op"]
     out.append(Number(
-        "pack", "Packing", "packing ASCII, unchecked, the encoder of for_each()", "throughput",
+        "pack", "Packing ASCII into two-bit codes, unchecked, ACTG, LSB layout",
+        "with the word encoder of for_each(), in the SIMD arch that for_each_kmer() picks",
+        "throughput",
         "nucleotides", values, ["M2"],
         ["sequence_pack_unchecked.csv: direct_double of the arch of for_each(), ACTG, LSB"],
     ))
@@ -672,7 +691,8 @@ def numbers(directories, all_directories):
 
 
 def write_numbers(items, out_dir):
-    """Write the numbers as CSV (all digits), and as a list in Markdown and HTML."""
+    """Write the numbers as CSV (all digits; the values per run in the shown unit), and as a list in
+    Markdown and HTML, with the runs of each range."""
     rows = []
     for n in items:
         (low, low_run), (high, high_run) = n.bounds()
@@ -680,13 +700,21 @@ def write_numbers(items, out_dir):
             "id": n.id, "group": n.group, "what": n.what, "kind": n.kind, "low": low, "high": high,
             "low_run": low_run, "high_run": high_run, "runs": len(n.values),
             "text": n.text(), "shown_in": ", ".join(n.shown_in), "sources": " | ".join(n.sources),
-            "values": "; ".join(f"{r}={v!r}" for r, v in n.values.items()),
+            "values": "; ".join(
+                f"{r}={float(1 / v if n.kind == 'throughput' else v)!r}"
+                for r, v in n.values.items()
+            ),
         })
     base = os.path.join(out_dir, "numbers")
     pd.DataFrame(rows).to_csv(base + ".csv", index=False)
 
     e = html.escape
-    md, page = [], ['<div id="numbers">']
+    intro = (
+        "Ranges over the runs of the figures (CPU and compiler), except for DuoHash, which are "
+        "over those of the tables: "
+        + " | ".join(sorted({f"{len(n.values)} runs: " + "; ".join(n.values) for n in items}))
+    )
+    md, page = [intro, ""], ['<div id="numbers">', f"<p>{e(intro)}.</p>"]
     for group in dict.fromkeys(n.group for n in items):
         md.append(f"\n**{group}**\n")
         page.append(f"<h3>{e(group)}</h3>\n<ul>")
