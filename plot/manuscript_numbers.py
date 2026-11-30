@@ -18,6 +18,8 @@ DuoHash method of each run in S-dr.
    the scalar loop, in each mode of handling the k-mers (barrier, write, sum);
  - S-ge: for_each() on the human genome;
  - S-dr: for_each_spaced_kmer() against the fastest DuoHash method;
+ - S-td-*: all variants of a suite, per CPU and compiler, for each layout (and encoding) and
+   callback form;
  - numbers: the quoted numbers, each with its range over the runs, the figures and tables that show
    it, and its sources.
 
@@ -36,15 +38,18 @@ import math
 import os
 import sys
 from dataclasses import dataclass, field
+from itertools import product
 from pathlib import Path
 
 import pandas as pd
 
 sys.path.insert(0, '.')
 from plot_common import (
+    BENCHMARK_ORDER,
     DUOHASH_FOLDER,
     FIXED_POINT,
     RUN_LOG,
+    SEQUENCE_PACK_ORDER,
     UNIT_NOUN_SINGULAR,
     at_fixed_point,
     benchmark_label,
@@ -61,6 +66,7 @@ from plot_common import (
     read_results_csv,
     require_complete_variants,
     require_distinct_runs,
+    unit_noun_for_suite,
 )
 
 # The SIMD archs of the production variants, in order of their width, and Neon.
@@ -128,15 +134,16 @@ def table(directory, suite):
     return _tables[path]
 
 
-def variant_means(directory, suite, variants, keep=(), case=None):
+def variant_means(directory, suite, variants=None, keep=(), case=None, fixed=None):
     """
-    The mean time in ns of each of the `variants` that the table has, over the cases at the fixed
-    point (except for the fields in `keep`), each over the same cases; with `case`, only over the
-    rows of the case fields given, such as {"mask": "0"}.
+    The mean time in ns of each of the `variants` (default: all) that the table has, over the cases
+    at the fixed point, or `fixed` (except for the fields in `keep`), each over the same cases;
+    with `case`, only over the rows of the case fields given, such as {"mask": "0"}.
     """
     df = table(directory, suite)
-    df = df[df["benchmark"].isin(variants)]
-    df = at_fixed_point(df, keep=keep)
+    if variants is not None:
+        df = df[df["benchmark"].isin(variants)]
+    df = at_fixed_point(df, keep=keep, fixed=fixed)
     if case:
         fields = df["case"].map(lambda c: parse_case(str(c)))
         for key, value in case.items():
@@ -201,10 +208,20 @@ def note_missing(directories, form):
 
 
 def variant_text(name):
-    """The label of a variant in the tables: without its callback form, which the table states."""
+    """The label of a variant in the tables, in one line: without its callback form, which the table
+    states."""
     for form in ("_scalars", "_vectors"):
         name = name.removesuffix(form)
-    return benchmark_label(name)
+    return benchmark_label(name).replace("\n", " ")
+
+
+def significant(value, digits=3):
+    """A positive number with the given number of significant digits, without an exponent."""
+    decimals = max(0, digits - 1 - math.floor(math.log10(value)))
+    # The rounding can carry over to one digit more, such as 9.996 to 10.00.
+    if round(value, decimals) >= 10 ** (math.floor(math.log10(value)) + 1):
+        decimals = max(0, decimals - 1)
+    return f"{value:.{decimals}f}"
 
 
 # -------------------------------------------------------------------------------------------------
@@ -213,12 +230,14 @@ def variant_text(name):
 
 @dataclass
 class Column:
-    """A column of a table: its key in the data, its header, the header of its group, if any, and
-    the format of its numbers, such as ".2f", or none for text."""
+    """A column of a table: its key in the data, its header, the header of its group, if any, the
+    format of its numbers, such as ".2f", or "sig3" for three significant digits, or none for text,
+    and whether its largest number is bold. A missing number is a dash."""
     key: str
     header: str
     group: str = ""
     format: str = ""
+    bold_max: bool = False
 
 
 @dataclass
@@ -229,17 +248,24 @@ class Table:
     caption: str
     columns: list
     df: pd.DataFrame
+    csv: pd.DataFrame = None  # The data of the CSV, if not `df`.
 
-    def cells(self):
-        """The rows as text, rounded."""
-        return [
-            [format(row[c.key], c.format) if c.format else str(row[c.key]) for c in self.columns]
-            for _, row in self.df.iterrows()
-        ]
+    def cells(self, bold=lambda text: text):
+        """The rows as text, rounded, with `bold` applied to the cells of the largest numbers."""
+        def cell(row, c):
+            if not c.format:
+                return str(row[c.key])
+            if pd.isna(row[c.key]):
+                return "-"
+            text = (
+                significant(row[c.key]) if c.format == "sig3" else format(row[c.key], c.format)
+            )
+            return bold(text) if c.bold_max and row[c.key] == self.df[c.key].max() else text
+        return [[cell(row, c) for c in self.columns] for _, row in self.df.iterrows()]
 
     def write(self, out_dir):
         base = os.path.join(out_dir, self.name)
-        self.df.to_csv(base + ".csv", index=False)
+        (self.df if self.csv is None else self.csv).to_csv(base + ".csv", index=False)
         with open(base + ".md", "w") as f:
             f.write(self.markdown())
         with open(base + ".html", "w") as f:
@@ -250,7 +276,7 @@ class Table:
 
     def markdown(self):
         heads = [f"{c.group}: {c.header}" if c.group else c.header for c in self.columns]
-        rows = [heads, ["---"] * len(heads)] + self.cells()
+        rows = [heads, ["---"] * len(heads)] + self.cells(lambda text: f"**{text}**")
         lines = ["| " + " | ".join(r) + " |" for r in rows]
         return f"**{self.name}. {self.title}.** {self.caption}\n\n" + "\n".join(lines) + "\n"
 
@@ -275,8 +301,11 @@ class Table:
             ) + "</tr>")
         out.append("<tr>" + "".join(f"<th>{e(c.header)}</th>" for c in self.columns) + "</tr>")
         out.append("</thead>\n<tbody>")
-        for row in self.cells():
-            out.append("<tr>" + "".join(f"<td>{e(cell)}</td>" for cell in row) + "</tr>")
+        for row in self.cells(lambda text: "\0" + text):
+            out.append("<tr>" + "".join(
+                f"<td><strong>{e(cell[1:])}</strong></td>" if cell.startswith("\0")
+                else f"<td>{e(cell)}</td>" for cell in row
+            ) + "</tr>")
         out.append("</tbody>\n</table>\n")
         return "\n".join(out)
 
@@ -294,7 +323,12 @@ class Table:
             ) + r" \\")
         out.append(" & ".join(tex(c.header) for c in self.columns) + r" \\")
         out.append(r"\hline")
-        out += [" & ".join(tex(cell) for cell in row) + r" \\" for row in self.cells()]
+        out += [
+            " & ".join(
+                rf"\textbf{{{tex(cell[1:])}}}" if cell.startswith("\0") else tex(cell)
+                for cell in row
+            ) + r" \\" for row in self.cells(lambda text: "\0" + text)
+        ]
         out.append(r"\end{tabular}")
         return "\n".join(out) + "\n"
 
@@ -551,6 +585,117 @@ def duohash_table(directories):
     return Table("S-dr", "fisk and DuoHash", caption, columns, pd.DataFrame(out))
 
 
+# The suites of the detail tables, by their name in the tables, with their title and the encodings
+# and layouts to show, where the suite varies them.
+DETAIL_SUITES = {
+    "kmers-ascii": ("kmer_extract_ascii_checked", "k-mers from ASCII, checked", ["acgt"]),
+    "kmers-packed": ("kmer_extract_packed_checked", "k-mers from packed input, checked", [None]),
+    "spaced-ascii-single": (
+        "spaced_kmer_extract_ascii_checked_single", "spaced k-mers from ASCII, checked, one mask",
+        [None]
+    ),
+    "spaced-ascii-multi": (
+        "spaced_kmer_extract_ascii_checked_multi",
+        "spaced k-mers from ASCII, checked, several masks per position", [None]
+    ),
+    "spaced-packed-single": (
+        "spaced_kmer_extract_packed_checked_single",
+        "spaced k-mers from packed input, checked, one mask", [None]
+    ),
+    "spaced-packed-multi": (
+        "spaced_kmer_extract_packed_checked_multi",
+        "spaced k-mers from packed input, checked, several masks per position", [None]
+    ),
+    "pack-unchecked": (
+        "sequence_pack_unchecked", "packing ASCII, unchecked", ["acgt", "actg"]
+    ),
+    "pack-checked": ("sequence_pack_checked", "packing ASCII, checked", ["acgt", "actg"]),
+}
+
+
+def detail_table(directories, name, suite, title, encoding, layout, form):
+    """
+    One detail table: every variant of `suite` with the callback `form` (and the scalar ones, which
+    are the same in both forms), for the runs of `directories`, at the fixed point with `layout`
+    (and `encoding`, if any), in G items/s; "form" is None for the packing.
+    """
+    fixed = {**FIXED_POINT, "layout": layout}
+    if encoding:
+        fixed["encoding"] = encoding
+    masks = masks_per_position(directories, FIXED_POINT["mask_set"])
+    order = SEQUENCE_PACK_ORDER if suite.startswith("sequence_pack") else BENCHMARK_ORDER
+    means = {}
+    for directory in sorted_runs(directories):
+        values = variant_means(directory, suite, fixed=fixed)
+        if form:
+            other = "_vectors" if form == "scalars" else "_scalars"
+            values = values[[not v.endswith(other) for v in values.index]]
+        means[directory] = values
+    variants = set().union(*(m.index for m in means.values()))
+    variants = sorted(variants, key=lambda v: (
+        order.index(v) if v in order else len(order), v
+    ))
+    labels = [variant_text(v) for v in variants]
+    if len(set(labels)) < len(labels):
+        raise SystemExit(f"Several variants with one label in {suite}: {sorted(labels)}")
+
+    columns = [Column("variant", "Variant")]
+    data, rows = {"variant": labels}, []
+    for directory, values in means.items():
+        fields = run_fields(directory)
+        key = f"{fields['cpu']}, {fields['compiler']}"
+        columns.append(Column(key, fields["compiler"], fields["cpu"], "sig3", bold_max=True))
+        data[key] = [1.0 / values[v] if v in values.index else float("nan") for v in variants]
+        rows += [
+            {"variant": v, "cpu": fields["cpu"], "compiler": fields["compiler"],
+             "ns": values[v], "g_per_s": 1.0 / values[v]}
+            for v in variants if v in values.index
+        ]
+    noun = unit_noun_for_suite(suite)
+    parameters = [f"k = {FIXED_POINT['k']}"] if suite.startswith("kmer_extract") else []
+    if suite.endswith("_single"):
+        parameters.append("the mean over the masks of W22L31")
+    elif suite.endswith("_multi"):
+        parameters.append(f"the {masks} masks of W22L31")
+    if encoding:
+        parameters.append(f"{encoding.upper()} encoding")
+    parameters += [f"{layout.upper()} layout"]
+    if form:
+        parameters.append("one k-mer per call" if form == "scalars" else "SIMD vectors")
+        parameters.append("barrier mode")
+    caption = (
+        f"Throughput in G {noun}/s, {', '.join(parameters)}; the best of 5 repeats. The largest "
+        "value of each CPU and compiler is bold; a dash means that the CPU does not run the "
+        "variant, such as those with AVX-512."
+    )
+    if form == "vectors":
+        caption += (
+            " The scalar variants, without a SIMD arch, call back with one k-mer at a time also "
+            "with a callback that takes vectors; they are the same as in the table of one k-mer "
+            "per call."
+        )
+    if suite.startswith("kmer_extract_packed"):
+        caption += " The narrow-width helpers run for k up to 29 only."
+    if suite == "sequence_pack_unchecked" and (encoding, layout) != ("actg", "lsb"):
+        caption += " The external packers, which run in ACTG and LSB only, are not in this table."
+    return Table(name, f"All variants: {title}", caption, columns, pd.DataFrame(data),
+                 csv=pd.DataFrame(rows))
+
+
+def detail_tables(directories):
+    """The S-td tables, see the description above, of all suites, layouts, and forms."""
+    tables = []
+    for name, (suite, title, encodings) in DETAIL_SUITES.items():
+        forms = [None] if suite.startswith("sequence_pack") else ["scalars", "vectors"]
+        for encoding, layout, form in product(encodings, ["lsb", "msb"], forms):
+            parts = [name] + ([encoding] if encoding and len(encodings) > 1 else [])
+            parts += [layout] + (["vectors"] if form == "vectors" else [])
+            tables.append(detail_table(
+                directories, "S-td-" + "-".join(parts), suite, title, encoding, layout, form
+            ))
+    return tables
+
+
 # -------------------------------------------------------------------------------------------------
 #     Quoted Numbers
 # -------------------------------------------------------------------------------------------------
@@ -584,7 +729,8 @@ class Number:
         (low, _), (high, _) = self.bounds()
         if self.kind == "throughput":
             return (f"{low:.2f}-{high:.2f} G {self.noun}/s "
-                    f"({1 / high:#.3g}-{1 / low:#.3g} ns per {UNIT_NOUN_SINGULAR[self.noun]})")
+                    f"({significant(1 / high)}-{significant(1 / low)} ns per "
+                    f"{UNIT_NOUN_SINGULAR[self.noun]})")
         return f"{low:.1f}-{high:.1f}x"
 
 
@@ -767,6 +913,7 @@ def main():
     for result in (
         picks_table(all_dirs, "scalars"), picks_table(all_dirs, "vectors"),
         mode_table(all_dirs), genome_table(all_dirs), duohash_table(all_dirs),
+        *detail_tables(all_dirs),
     ):
         result.write(args.out_dir)
     write_numbers(numbers(args.dir, all_dirs), args.out_dir)
