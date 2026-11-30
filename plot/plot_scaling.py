@@ -29,6 +29,7 @@ If --out is omitted, shows interactively.
 
 import argparse
 import glob
+import math
 import re
 import sys
 from pathlib import Path
@@ -47,11 +48,13 @@ from plot_common import (
     convert_for_display,
     infer_compiler,
     infer_platform,
+    legend_by_cpu,
     platform_compiler_sort_key,
     platform_from_csv_path,
     read_results_csv,
     require_distinct_runs,
     suite_title,
+    title_and_legend,
     warn,
     ylabel_for_unit,
 )
@@ -122,7 +125,8 @@ def plot_grid(df, keys, args):
     ncols = 2
     nrows = (len(keys) + ncols - 1) // ncols
     fig, axes = plt.subplots(
-        nrows, ncols, figsize=(14, 5 * nrows), sharex=True, sharey=True, squeeze=False
+        nrows, ncols, figsize=(14, 5 * nrows), sharex=True, sharey=True, squeeze=False,
+        layout="constrained",
     )
     platforms = sorted(df["platform"].unique(), key=platform_compiler_sort_key)
     callbacks = [args.callback] if args.callback else list(CALLBACKS)
@@ -162,18 +166,24 @@ def plot_grid(df, keys, args):
     axes[0][0].set_ylim(args.y_min if args.y_min is not None else y_min,
                         args.y_max if args.y_max is not None else y_max)
 
-    # The CPUs and compilers, and the two callbacks if there are both, in one legend below the
+    # The CPUs and compilers, and the two callbacks if there are both, in one legend above the
     # panels.
     handles, labels = axes.flat[0].get_legend_handles_labels()
+    legend = legend_by_cpu([
+        (infer_platform(p), infer_compiler(p), handle, label)
+        for p, handle, label in zip(platforms, handles, labels)
+    ])
     if len(callbacks) > 1:
-        handles += [
+        # In a column of their own.
+        rows = len(legend["labels"]) // legend["ncol"]
+        legend["handles"] += [
             plt.Line2D([], [], color="0.3", linewidth=2, marker="."),
             plt.Line2D([], [], color="0.3", linewidth=1, alpha=0.45),
         ]
-        labels += ["one k-mer at a time", "with vectors"]
-    fig.legend(handles, labels, loc="lower center", ncol=5, fontsize=11)
-    fig.suptitle(suite_title("for_each_scaling", form=args.callback))
-    fig.tight_layout(rect=(0, 0.06 + 0.04 / nrows, 1, 1))
+        legend["labels"] += ["one k-mer at a time", "with vectors"]
+        legend["ncol"] += math.ceil(2 / rows)
+    title = suite_title("for_each_scaling", form=args.callback)
+    title_and_legend(fig, title, **legend, handlelength=3)
     return fig
 
 

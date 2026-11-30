@@ -28,6 +28,7 @@ import pandas as pd
 sys.path.insert(0, '.')
 from plot_common import (
     COMPILER_ORDER,
+    LABEL_HEADROOM,
     PLATFORM_ORDER,
     add_unit_scale_args,
     apply_unit_scale_suffix,
@@ -38,11 +39,13 @@ from plot_common import (
     hatch_for_compiler,
     infer_compiler,
     infer_platform,
+    label_bar,
     parse_case_fields,
     platform_from_csv_path,
     read_results_csv,
     require_distinct_runs,
     suite_title,
+    title_and_legend,
     warn,
     ylabel_for_unit,
 )
@@ -129,7 +132,9 @@ def main():
         else len(PLATFORM_ORDER), c))
     families = order(df["family"].unique(), COMPILER_ORDER)
 
-    fig, axes = plt.subplots(2, 2, figsize=(max(10, 1.6 * len(cpus) * 2 + 2), 9), sharey=True)
+    fig, axes = plt.subplots(
+        2, 2, figsize=(max(13, 1.6 * len(cpus) * 2 + 2), 9), layout="constrained"
+    )
     width = 0.8 / len(families)
     values = convert_for_display(df["ns_per_op"], args.unit)
     for ax, ((kind, inp), title) in zip(axes.flat, PANELS.items()):
@@ -144,17 +149,20 @@ def main():
                     color=color_for_platform(infer_platform(cpu)),
                     hatch=hatch_for_compiler(family), edgecolor="white", linewidth=0, zorder=3,
                 )
+                value = values[rows.index[0]]
+                label_bar(ax, i - 0.4 + width * (j + 0.5), value, value)
         ax.set_xticks(range(len(cpus)), [
             infer_platform(c) if infer_platform(c) != "Other" else c for c in cpus
         ])
         ax.set_xlim(-0.6, len(cpus) - 0.4)
         ax.set_title(title)
         ax.grid(True, axis="y", which="major", linestyle="--", alpha=0.5, zorder=0)
-
-    apply_yscale(axes[0, 0], args.scale)
-    y_min, y_max = compute_axis_limits(values, args.scale, headroom=1.15)
-    axes[0, 0].set_ylim(args.y_min if args.y_min is not None else y_min,
-                        args.y_max if args.y_max is not None else y_max)
+        apply_yscale(ax, args.scale)
+        y_min, y_max = compute_axis_limits(
+            values[part.index], args.scale, LABEL_HEADROOM[args.scale]
+        )
+        ax.set_ylim(args.y_min if args.y_min is not None else y_min,
+                    args.y_max if args.y_max is not None else y_max)
     # The panels of k-mers in the first row, those of spaced k-mers in the second, see PANELS.
     for ax, noun in zip(axes[:, 0], ("k-mers", "spaced k-mers")):
         ax.set_ylabel(ylabel_for_unit(args.unit, noun=noun))
@@ -162,12 +170,8 @@ def main():
         mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(f), edgecolor="white",
                           linewidth=0, label=f) for f in families
     ]
-    fig.suptitle(suite_title("genome_sweep"))
-
-    # Below the title, so that it covers no data.
-    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.955),
-               ncol=len(handles), frameon=False)
-    fig.tight_layout(rect=(0, 0, 1, 0.92))
+    labels = [h.get_label() for h in handles]
+    title_and_legend(fig, suite_title("genome_sweep"), handles, labels, len(handles))
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:

@@ -4,8 +4,8 @@ Lines over a case parameter, one panel per CPU, with both compilers in each pane
 suites over k, and the bit extraction over the mask weight (popcount) or the number of blocks
 (runs). Each variant has its color; Clang is a solid line, GCC a dashed one (GCC 14 and 15 count
 as GCC). The variants that re-extract each k-mer anew, dashed in the single-run plots, are marked
-with crosses instead. The panels share their y-axis, and one legend below them names the variants
-and the compilers.
+with crosses instead. Each panel has its own y-range, and one legend above them names the variants and
+the compilers.
 
 Reads one suite from each given result folder (--dir results/<CPU>/<Compiler>/<mode> with
 --suite), or the given CSVs (--file). Nothing is averaged: each point is one case. The k-mer
@@ -47,7 +47,6 @@ from plot_common import (
     compute_axis_limits,
     convert_for_display,
     infer_compiler,
-    infer_platform,
     parse_case_fields,
     platform_compiler_sort_key,
     platform_from_csv_path,
@@ -57,6 +56,7 @@ from plot_common import (
     select_variants,
     single_suite,
     suite_title,
+    title_and_legend,
     variants_form,
     warn,
     ylabel_for_unit,
@@ -154,13 +154,8 @@ def main():
 
     ncols = 2 if len(cpus) > 1 else 1
     nrows = math.ceil(len(cpus) / ncols)
-    # The legend below the panels, in four columns, gets its own height, of about a third of an
-    # inch per row.
-    legend_rows = math.ceil((len(names) + len(compilers)) / 4)
-    legend_height = 0.32 * legend_rows + 0.2
     fig, axes = plt.subplots(
-        nrows, ncols, figsize=(7.5 * ncols, 4.6 * nrows + legend_height),
-        sharey=True, squeeze=False,
+        nrows, ncols, figsize=(7.5 * ncols, 4.6 * nrows), squeeze=False, layout="constrained",
     )
     label, xlim = X_FIELDS[xfield]
     for ax, cpu in zip(axes.flat, cpus):
@@ -179,19 +174,17 @@ def main():
                     linestyle=COMPILER_LINESTYLES[compiler], marker=marker, markersize=4,
                     linewidth=1.6,
                 )
-        ax.set_title(infer_platform(cpu) if infer_platform(cpu) != "Other" else cpu)
+        ax.set_title(cpu)
         ax.set_xlim(*xlim)
+        ax.set_xlabel(label)
+        ax.set_ylabel(ylabel_for_unit(args.unit, suite))
         ax.grid(True, which="both", linestyle="--", alpha=0.4)
         apply_yscale(ax, args.scale)
-    for ax in axes[-1]:
-        ax.set_xlabel(label)
-    for ax in axes[:, 0]:
-        ax.set_ylabel(ylabel_for_unit(args.unit, suite))
+        y_min, y_max = compute_axis_limits(part["display_value"], args.scale)
+        ax.set_ylim(args.y_min if args.y_min is not None else y_min,
+                    args.y_max if args.y_max is not None else y_max)
     for ax in list(axes.flat)[len(cpus):]:
         ax.set_visible(False)
-    y_min, y_max = compute_axis_limits(df["display_value"], args.scale)
-    axes[0, 0].set_ylim(args.y_min if args.y_min is not None else y_min,
-                        args.y_max if args.y_max is not None else y_max)
 
     # One legend for all panels: the variants by color (and crosses), then the compilers.
     handles = [
@@ -203,11 +196,8 @@ def main():
         for c in compilers
     ]
     labels = [benchmark_label(name) for name in names] + compilers
-    fig.suptitle(args.title or suite_title(suite, present, (xfield,), form))
-    bottom = legend_height / fig.get_figheight()
-    fig.tight_layout(rect=(0, bottom, 1, 1))
-    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, bottom), ncol=4,
-               frameon=False, handlelength=3, fontsize=11)
+    title = args.title or suite_title(suite, present, (xfield,), form)
+    title_and_legend(fig, title, handles, labels, 4, handlelength=3)
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:

@@ -120,16 +120,16 @@ echo "Plotting the figures of the main text"
 # M1: the extraction from ASCII, checked: k-mers, spaced k-mers with one mask and with several, and
 # spaced k-mers over the span, with the default algorithm of for_each_spaced_kmer() on each CPU.
 files kmer_extract_ascii_checked
-figure M1a "${BARS[@]}" "${args[@]}" \
+figure M1a "${BARS[@]}" "${args[@]}" --panel a \
   --variants "rolling_scalar_table,chunked_scalar$(archs chunked_simd_ _scalars)"
 SPACED_MAIN="naive,chunked_scalar_pext,chunked_scalar_butterfly"
 SPACED_MAIN+="$(archs chunked_simd_butterfly_ _scalars)"
 files spaced_kmer_extract_ascii_checked_single
-figure M1b "${BARS[@]}" "${args[@]}" --variants "$SPACED_MAIN"
+figure M1b "${BARS[@]}" "${args[@]}" --panel b --variants "$SPACED_MAIN"
 files spaced_kmer_extract_ascii_checked_multi
-figure M1c "${BARS[@]}" "${args[@]}" --variants "$SPACED_MAIN"
+figure M1c "${BARS[@]}" "${args[@]}" --panel c --variants "$SPACED_MAIN"
 files spaced_kmer_extract_ascii_checked_spans
-figure M1d ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus
+figure M1d ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus --panel d
 
 # M2: packing, in the convention of the external packers.
 PACKERS="butterfly_scalar$(archs direct_double_ "")"

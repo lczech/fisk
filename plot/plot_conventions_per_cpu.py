@@ -9,9 +9,10 @@ suite of a pair, are refused. Takes k and the multi-mask set at their FIXED_POIN
 (31, W22L31); averages over the masks left, with each variant of a combination over the same cases
 (the others are left out with a warning); and draws a grid of grouped bar charts: x-axis =
 technique, one bar per combination of the conventions that the suite varies, which are the encoding
-and the layout, or one of them; with --vary, of that one only, with the other at the fixed point. Only techniques benchmarked with at least two combinations are
-shown, as the others have nothing to compare here; directories without any such technique (e.g.
-results from before the encoding and layout were recorded) are skipped.
+and the layout, or one of them; with --vary, of that one only, with the other at the fixed point.
+Only techniques benchmarked with at least two combinations are shown, as the others have nothing to
+compare here; directories without any such technique (e.g. results from before the encoding and
+layout were recorded) are skipped.
 
 The panel label is the CPU and compiler of each CSV, e.g.
 "results/AMD_EPYC_9684X/Clang_17/sum/kmer_extract_ascii_checked.csv" -> "AMD EPYC 9684X, Clang 17",

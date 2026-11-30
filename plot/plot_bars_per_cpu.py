@@ -392,7 +392,9 @@ def main(argv=None) -> None:
     values = pivot.values.flatten()
     if others is not None:
         values = np.concatenate([values, others.values.flatten()])
-    default_y_min, default_y_max = compute_axis_limits(values, args.scale)
+    default_y_min, default_y_max = compute_axis_limits(
+        values, args.scale, LABEL_HEADROOM[args.scale]
+    )
     YMIN = args.y_min if args.y_min is not None else default_y_min
     if args.y_max is not None:
         YLIM = args.y_max
@@ -411,7 +413,11 @@ def main(argv=None) -> None:
     group_width = 0.8
     bar_w = group_width / max(1, len(series))
 
-    fig, ax = plt.subplots(figsize=(max(10, 0.9 * len(benchmarks) + 4), 6))
+    # The axes are at least 4 inches high above the rotated labels of the benchmarks.
+    labels = [label_for_mode(b, args.mode) for b in benchmarks]
+    label_lines = [line for label in labels for line in label.split("\n")]
+    fig_height = 4.6 + 0.095 * max(map(len, label_lines))
+    fig, ax = plt.subplots(figsize=(max(10, 0.9 * len(benchmarks) + 4), fig_height))
 
     # for j, s in enumerate(series):
     #     vals = pivot[s].values
@@ -457,6 +463,9 @@ def main(argv=None) -> None:
         # keeps the same proportions it was originally tuned at (YMAX ~= 10, in ns/op) at whatever
         # scale/unit the axis ends up at.
         cut_scale = YMAX / 10.0
+        for xi, v in zip(xpos, vals):
+            if pd.notna(v) and v <= YMAX:
+                label_bar(ax, xi, v, v, fontsize=9)
         for xi, shown_v, true_v, bar in zip(xpos, plot_vals, vals, bars):
             if pd.notna(true_v) and true_v > YMAX:
                 x_left = bar.get_x()
@@ -551,11 +560,10 @@ def main(argv=None) -> None:
     if args.panel:
         title = f"({args.panel}) {title}"
 
+    title = wrap_title(title, fig.get_figwidth() - 2)
     ax.set_title(title)
     ax.set_ylabel(ylabel_for_unit(args.unit, suite))
     ax.set_xticks(x)
-    labels = [label_for_mode(b, args.mode) for b in benchmarks]
-
     ax.set_xticklabels(labels, rotation=45, ha="right")
 
     apply_yscale(ax, args.scale)
@@ -566,28 +574,29 @@ def main(argv=None) -> None:
 
     ax.grid(axis="y", linestyle="--", alpha=0.3)
 
-    handles, leg_labels = ax.get_legend_handles_labels()
+    # A column per CPU, with its compilers below each other.
+    legend = legend_by_cpu([
+        (*s.split(" | ", 1), handle, label)
+        for s, handle, label in zip(series, *ax.get_legend_handles_labels())
+    ])
     if others is not None:
-        handles.append(Line2D([], [], color="black", linewidth=1.6))
-        leg_labels.append(args.mark_label or args.mark_other)
+        # In a column of its own.
+        rows = len(legend["labels"]) // legend["ncol"]
+        legend["handles"] += [Line2D([], [], color="black", linewidth=1.6)]
+        legend["labels"] += [args.mark_label or args.mark_other]
+        legend["handles"] += [mpl.patches.Patch(visible=False)] * (rows - 1)
+        legend["labels"] += [""] * (rows - 1)
+        legend["ncol"] += 1
     if not args.no_legend:
-        columns = 2 if len(leg_labels) > 5 else 3
         placement = {"loc": "upper right"}
         if args.legend_outside:
-            # Above the axes, in up to five columns, with the figure taller by the legend, so that
-            # the axes keep their height.
-            columns = min(len(leg_labels), 5)
-            rows = math.ceil(len(leg_labels) / columns)
-            fig.set_size_inches(fig.get_figwidth(), fig.get_figheight() + 0.45 * rows + 0.6)
-            placement = {"loc": "lower center", "bbox_to_anchor": (0.5, 1.02)}
-            ax.set_title(title, pad=56 + 20 * rows)
-        ax.legend(
-            handles,
-            leg_labels,
-            title="CPU / Compiler",
-            ncol=columns,
-            **placement,
-        )
+            # Above the axes, with the figure taller by the legend, so that the axes keep their
+            # height.
+            rows = len(legend["labels"]) // legend["ncol"]
+            fig.set_size_inches(fig.get_figwidth(), fig.get_figheight() + 0.35 * rows)
+            placement = {"loc": "lower center", "bbox_to_anchor": (0.5, 1.0), "frameon": False}
+            ax.set_title(title, pad=14 + 19 * rows)
+        ax.legend(**legend, **placement)
 
     # ax.margins(x=0)
     if len(labels) > 0:

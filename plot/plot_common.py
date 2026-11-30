@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import math
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
@@ -1799,6 +1800,79 @@ def apply_yscale(ax, scale: str) -> None:
         ax.set_yscale("linear")
 
 
+def significant(value, digits=3):
+    """A positive number with the given number of significant digits, without an exponent."""
+    decimals = max(0, digits - 1 - math.floor(math.log10(value)))
+    # The rounding can carry over to one digit more, such as 9.996 to 10.00.
+    if round(value, decimals) >= 10 ** (math.floor(math.log10(value)) + 1):
+        decimals = max(0, decimals - 1)
+    return f"{value:.{decimals}f}"
+
+
+def label_bar(ax, x, y, value, text=None, fontsize=10, offset=2) -> None:
+    """Write the value of a bar, with two significant digits, or `text`, upright, `offset` points
+    above (x, y), the end of the bar or of its whisker; the limits of the axis leave room for it
+    with LABEL_HEADROOM."""
+    ax.annotate(
+        text or significant(value, 2), (x, y), xytext=(0, offset), textcoords="offset points",
+        ha="center", va="bottom", rotation=90, fontsize=fontsize, zorder=5, annotation_clip=False,
+    )
+
+
+# The headroom of the y-axis of bars with values above them, for compute_axis_limits(), by scale.
+LABEL_HEADROOM = {"linear": 1.18, "log": 1.6}
+
+
+def wrap_title(title: str, width: float) -> str:
+    """The title of a figure in two lines if it is wider than `width` inches, broken at the comma or
+    colon nearest to its middle."""
+    size = mpl.font_manager.FontProperties(size=mpl.rcParams["figure.titlesize"])
+    path = mpl.textpath.TextPath((0, 0), title, size=size.get_size_in_points())
+    breaks = [m.end() for m in re.finditer(r"[,:] ", title)]
+    if path.get_extents().width / 72 <= width or not breaks:
+        return title
+    at = min(breaks, key=lambda i: abs(i - len(title) / 2))
+    return f"{title[:at].rstrip()}\n{title[at:]}"
+
+
+def title_and_legend(fig, title: str, handles, labels, ncol: int, **kwargs) -> None:
+    """Add the title and, below it, the legend to a figure with constrained layout, above its
+    panels, which keep their size, as the figure grows by the height of both. (The legend places
+    "outside" of constrained layout overlap with the title.)"""
+    text = fig.suptitle(wrap_title(title, fig.get_figwidth() - 0.4), va="top")
+    legend = fig.legend(handles, labels, ncol=ncol, loc="upper center", frameon=False,
+                        borderaxespad=0, **kwargs)
+    renderer = fig.canvas.get_renderer()
+    text_height, legend_height = (
+        artist.get_window_extent(renderer).height / fig.dpi for artist in (text, legend)
+    )
+    pad = 0.1
+    total = text_height + legend_height + 3 * pad
+    height = fig.get_figheight() + total
+    fig.set_figheight(height)
+    text.set_y(1 - pad / height)
+    legend.set_bbox_to_anchor((0.5, 1 - (2 * pad + text_height) / height))
+    for artist in (text, legend):
+        artist.set_in_layout(False)
+    fig.get_layout_engine().set(rect=(0, 0, 1, 1 - total / height))
+
+
+def legend_by_cpu(entries) -> dict:
+    """
+    The handles, labels and number of columns of a legend of CPUs and compilers, with a column per
+    CPU, and its compilers (Clang, GCC) below each other. `entries` are (platform, compiler, handle,
+    label); a compiler that a CPU does not have leaves an empty place.
+    """
+    cpus = list(dict.fromkeys(e[0] for e in entries))
+    compilers = [c for c in [*COMPILER_ORDER, "Other"] if any(e[1] == c for e in entries)]
+    found = {e[:2]: e[2:] for e in entries}
+    empty = (mpl.patches.Patch(visible=False), "")
+    # The legend fills its columns from top to bottom.
+    places = [found.get((cpu, c), empty) for cpu in cpus for c in compilers]
+    return {"handles": [h for h, _ in places], "labels": [l for _, l in places],
+            "ncol": len(cpus)}
+
+
 def add_unit_scale_args(parser: argparse.ArgumentParser) -> None:
     """Add the --unit/--scale/--y-max/--y-min flags shared by every ns_per_op plotting script, so
     names/defaults/help text can't drift between scripts."""
@@ -1838,6 +1912,8 @@ def apply_unit_scale_suffix(
     root, ext = os.path.splitext(path)
     sink_part = f"_{sink}" if sink else ""
     return f"{root}{sink_part}_{unit}_{scale}{ext}"
+
+
 BENCHMARK_COLORS.update(PACKED_KMER_VARIANT_COLORS)
 
 
@@ -1885,26 +1961,15 @@ def plot_axis_grid(
 
 def draw_axis_grid(
     loaded, axis_labels, axis_colors, title, outpath, unit, scale, y_min, y_max,
-    xtick_label=lambda t: t, noun=None, ncols=2, value_text=None, headroom=1.0,
+    xtick_label=lambda t: t, noun=None, ncols=2, value_text=None,
 ):
     """
     The figure of plot_axis_grid(), of the panels `loaded`, as (panel title, suite, pivot), in at
     most `ncols` columns. `axis_labels`/`axis_colors` map each axis value to its legend label and bar
     color; `xtick_label` maps a technique to its tick label; the unit of the axis is that of the
-    suite, or `noun`, see ylabel_for_unit(). The value of each bar is written above it, or the text
-    `value_text(panel title, technique, axis value, value)`; `headroom` scales the room for it.
+    suite, or `noun`, see ylabel_for_unit(). Each panel has its own y-range. The value of each bar
+    is written above it, or the text `value_text(panel title, technique, axis value, value)`.
     """
-    # One shared y-range across all panels, so they are directly comparable.
-    all_values = np.concatenate([pivot.values.ravel() for _, _, pivot in loaded])
-    axis_y_min, axis_y_max = compute_axis_limits(all_values, scale)
-    # Extra top headroom for the rotated value labels above each bar, as in
-    # plot_spaced_kmer_extract.py.
-    axis_y_max *= (1.3 if scale == "log" else 1.1) * headroom
-    if y_min is not None:
-        axis_y_min = y_min
-    if y_max is not None:
-        axis_y_max = y_max
-
     n = len(loaded)
     ncols = min(n, ncols)
     nrows = (n + ncols - 1) // ncols
@@ -1931,6 +1996,7 @@ def draw_axis_grid(
         axis_names = list(pivot.columns)
         bar_width = 0.8 / max(1, len(axis_names))
         offsets = [(j - (len(axis_names) - 1) / 2.0) * bar_width for j in range(len(axis_names))]
+        axis_y_min, axis_y_max = compute_axis_limits(pivot.values, scale, LABEL_HEADROOM[scale])
 
         for j, axis_name in enumerate(axis_names):
             vals = pivot[axis_name].values
@@ -1938,37 +2004,33 @@ def draw_axis_grid(
                 x + offsets[j], np.nan_to_num(vals, nan=0.0), width=bar_width,
                 label=axis_labels[axis_name], color=axis_colors[axis_name],
             )
-            # Multiplicative headroom on "log", additive on "linear", as in
-            # plot_spaced_kmer_extract.py.
             for technique, bar, val in zip(techniques, bars, vals):
                 if pd.notna(val):
-                    text = f"{val:.2f}"
-                    if value_text is not None:
-                        text = value_text(label, technique, axis_name, val)
-                    label_y = (
-                        val * 1.02 if scale == "log"
-                        else val + (axis_y_max - axis_y_min) * 0.01
-                    )
-                    ax.text(
-                        bar.get_x() + bar.get_width() / 2.0, label_y, text,
-                        ha="center", va="bottom", rotation=90, fontsize=9,
-                    )
+                    text = value_text and value_text(label, technique, axis_name, val)
+                    label_bar(ax, bar.get_x() + bar.get_width() / 2.0, val, val, text)
+                    if text and scale == "linear":
+                        # Room for the text, of about 0.08 inches per character, in axes of at least
+                        # 0.65 of the height of the panel.
+                        axes_height = 0.65 * panel_height
+                        room = axes_height - min(0.08 * len(text) + 0.15, 0.8 * axes_height)
+                        axis_y_max = max(axis_y_max, val * axes_height / room)
 
         ax.set_title(label)
         ax.set_ylabel(ylabel_for_unit(unit, suite, noun))
         ax.set_xticks(x)
         ax.set_xticklabels([xtick_label(t) for t in techniques], rotation=45, ha="right")
-        ax.set_ylim(axis_y_min, axis_y_max)
+        ax.set_ylim(
+            y_min if y_min is not None else axis_y_min, y_max if y_max is not None else axis_y_max
+        )
         ax.grid(axis="y", linestyle="--", alpha=0.3)
 
     # Hide unused grid cells, if any.
     for idx in range(n, nrows * ncols):
         axes[idx // ncols][idx % ncols].axis("off")
 
-    # One shared legend below all panels, instead of one per panel, where it would cover bar labels.
+    # One legend for all panels, below the title, where it covers no bar.
     handles, labels = axes[0][0].get_legend_handles_labels()
-    fig.suptitle(title)
-    fig.legend(handles, labels, loc="outside lower center", ncol=len(labels))
+    title_and_legend(fig, title, handles, labels, len(labels))
 
     if outpath:
         fig.savefig(outpath, dpi=300)

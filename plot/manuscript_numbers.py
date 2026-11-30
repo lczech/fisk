@@ -68,6 +68,7 @@ from plot_common import (
     read_results_csv,
     require_complete_variants,
     require_distinct_runs,
+    significant,
     unit_noun_for_suite,
 )
 
@@ -216,15 +217,6 @@ def variant_text(name):
     for form in ("_scalars", "_vectors"):
         name = name.removesuffix(form)
     return benchmark_label(name).replace("\n", " ")
-
-
-def significant(value, digits=3):
-    """A positive number with the given number of significant digits, without an exponent."""
-    decimals = max(0, digits - 1 - math.floor(math.log10(value)))
-    # The rounding can carry over to one digit more, such as 9.996 to 10.00.
-    if round(value, decimals) >= 10 ** (math.floor(math.log10(value)) + 1):
-        decimals = max(0, decimals - 1)
-    return f"{value:.{decimals}f}"
 
 
 # -------------------------------------------------------------------------------------------------

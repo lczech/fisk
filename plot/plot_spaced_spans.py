@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """
-Spaced k-mer extraction over the span of the mask: one line per variant, one panel per
-CPU/compiler.
+Spaced k-mer extraction over the span of the mask: one line per variant and compiler, one panel per
+CPU.
 
 Reads the span sweep suites, spaced_kmer_extract_<input>_<check>_spans.csv, with one mask per span
 from 1 to 128, see spaced_mask_for_span() (benchmarks/spaced_masks.hpp), at the layout of the
 FIXED_POINT of plot_common.py (LSB). Light vertical lines mark where the number of pieces of a mask
 grows, see SpacedKmerMask (include/fisk/core/types.hpp): from one piece up to span 32 to five pieces
-up to span 128. One CSV gives a single panel, several give a grid, with one shared y-range.
+up to span 128. One CSV gives a single panel, several give a grid of the CPUs, each with its own
+y-range, with solid lines for Clang and dashed ones for GCC.
 
-The panel label is the CPU and compiler of each CSV, e.g. "AMD EPYC 9684X, Clang 17" for
-results/AMD_EPYC_9684X/Clang_17/sum/, see platform_from_csv_path() in plot_common.py.
+The panel label is the CPU of each CSV, e.g. "AMD EPYC 9684X" for
+results/AMD_EPYC_9684X/Clang_17/sum/, see platform_from_csv_path() in plot_common.py; that of a
+single CSV has the compiler as well.
 
 With --across-cpus, all CSVs go into one panel instead, with one line per CPU and compiler (colored
 by CPU, solid for Clang and dashed for GCC), of the variant that for_each_spaced_kmer() runs there,
@@ -50,20 +52,24 @@ PIECE_BOUNDARIES = [32, 57, 85, 113]
 
 SIMD_ARCHS = ["scalar", "sse2", "avx2", "avx512", "neon"]
 
+# The line styles of the compilers, for the variants and for the SIMD PEXT ones.
+LINESTYLES = {"Clang": ("solid", "dotted"), "GCC": ("dashed", "dashdot")}
 
-def line_style(name):
+
+def line_style(name, compiler=None):
     """
-    The color and line style of a variant. BENCHMARK_COLORS gives the SIMD butterfly variants of
+    The color and line style of a variant, with the style of the compiler, if given. BENCHMARK_COLORS gives the SIMD butterfly variants of
     all archs one color, as the bar plots name the arch on the x-axis; here, they take the color of
     their arch in their callback form instead, that of the chunked k-mer variants of
-    BENCHMARK_COLORS. The SIMD PEXT variants are dashed.
+    BENCHMARK_COLORS. The SIMD PEXT variants have a line style of their own.
     """
+    styles = LINESTYLES[compiler] if compiler else ("solid", "dashed")
     for arch in SIMD_ARCHS:
         for form in CALLBACK_FORMS:
             if name.endswith(f"_simd_butterfly_{arch}_{form}"):
-                return BENCHMARK_COLORS[f"chunked_simd_{arch}_{form}"], "solid"
+                return BENCHMARK_COLORS[f"chunked_simd_{arch}_{form}"], styles[0]
     pext = any(name.endswith(f"_simd_pext_{form}") for form in CALLBACK_FORMS)
-    return BENCHMARK_COLORS.get(name, "black"), "dashed" if pext else "solid"
+    return BENCHMARK_COLORS.get(name, "black"), styles[pext]
 
 
 def load_table(csv_path, mode, variants, unit):
@@ -83,10 +89,10 @@ def load_table(csv_path, mode, variants, unit):
 
 def plot_across_cpus(entries, loaded, suite, args):
     """One panel with one line per CPU and compiler, see the --across-cpus help."""
-    fig, ax = plt.subplots(figsize=(11, 6), layout="constrained")
+    fig, ax = plt.subplots(figsize=(14, 6), layout="constrained")
     for boundary in PIECE_BOUNDARIES:
         ax.axvline(boundary + 0.5, color="0.8", linewidth=1, zorder=0)
-    values = []
+    values, legend = [], []
     for (path, label), (_, _, df) in zip(entries, loaded):
         algorithm = for_each_algorithm(path, suite)
         if algorithm is None:
@@ -95,11 +101,12 @@ def plot_across_cpus(entries, loaded, suite, args):
         g = df[df["benchmark"] == choice].sort_values("span")
         what = benchmark_label(choice)
         platform, compiler = infer_platform(label), infer_compiler(label)
-        ax.plot(
+        line, = ax.plot(
             g["span"], g["display_value"], color=color_for_platform(platform),
-            linestyle="dashed" if compiler == "GCC" else "solid", linewidth=1.8,
+            linestyle="dashed" if compiler == "GCC" else "solid", linewidth=2.4,
             label=f"{platform} / {compiler}: {what}",
         )
+        legend.append((platform, compiler, line, line.get_label()))
         values.extend(g["display_value"])
     y_min, y_max = compute_axis_limits(np.array(values), args.scale)
     ax.set_xlabel("Span of the mask")
@@ -109,11 +116,9 @@ def plot_across_cpus(entries, loaded, suite, args):
     ax.set_ylim(args.y_min if args.y_min is not None else y_min,
                 args.y_max if args.y_max is not None else y_max)
     ax.grid(True, which="both", linestyle="--", alpha=0.5)
-    fig.legend(loc="outside lower center", ncol=2, fontsize=11)
-    fig.suptitle(
-        args.title
-        or f"{suite_title(suite)}: default algorithm per CPU and compiler"
-    )
+    title = args.title or f"{suite_title(suite)}: default algorithm"
+    title = f"({args.panel}) {title}" if args.panel else title
+    title_and_legend(fig, title, **legend_by_cpu(legend), handlelength=3, fontsize=11)
     return fig
 
 
@@ -135,7 +140,12 @@ def main():
     )
     ap.add_argument(
         "--across-cpus", action="store_true",
-        help="One panel with one line per CPU and compiler, instead of one panel per CSV.",
+        help="One panel with one line per CPU and compiler, instead of one panel per CPU.",
+    )
+    ap.add_argument(
+        "--panel", default=None,
+        help="With --across-cpus: the letter of the plot as a panel of a figure, such as a, before "
+             "the title.",
     )
     add_mode_arg(ap)
     add_variants_arg(ap)
@@ -146,6 +156,8 @@ def main():
     require_distinct_runs(args.file)
     if args.variants and args.across_cpus:
         ap.error("--across-cpus has the variants of for_each_spaced_kmer(), without --variants")
+    if args.panel and not args.across_cpus:
+        ap.error("--panel is for --across-cpus")
     form = variants_form(args.variants)
 
     entries = [(p, platform_from_csv_path(p)) for p in args.file]
@@ -161,7 +173,7 @@ def main():
         fig = plot_across_cpus(entries, loaded, suite, args)
         out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
         if out:
-            fig.savefig(out, dpi=300, bbox_inches="tight")
+            fig.savefig(out, dpi=300)
             print(f"Wrote {out}")
         else:
             plt.show()
@@ -172,15 +184,20 @@ def main():
         lambda b: label_for_mode(b, args.mode),
     )
 
-    # One shared y-range across all panels, so they are directly comparable.
-    all_values = np.concatenate([df["display_value"].values for _, _, df in loaded])
-    y_min, y_max = compute_axis_limits(all_values, args.scale)
-    if args.y_min is not None:
-        y_min = args.y_min
-    if args.y_max is not None:
-        y_max = args.y_max
+    # The runs of a CPU share its panel, as (compiler, rows), by the label of the panel. A single
+    # run has its compiler in that label, and no line style for it.
+    panels = {}
+    for label, _, df in loaded:
+        cpu, _, compiler = label.rpartition(", ")
+        compiler = infer_compiler(compiler)
+        if len(loaded) == 1:
+            panels[label.replace("_", " ")] = [(None, df)]
+        elif compiler in LINESTYLES:
+            panels.setdefault(cpu, []).append((compiler, df))
+        else:
+            raise SystemExit(f"No line style for the compiler of {label}, see LINESTYLES")
 
-    n = len(loaded)
+    n = len(panels)
     ncols = 1 if n == 1 else 2
     nrows = (n + ncols - 1) // ncols
     fig, axes = plt.subplots(
@@ -192,42 +209,56 @@ def main():
     present = list(dict.fromkeys(b for _, _, df in loaded for b in df["benchmark"]))
     order = args.variants or BENCHMARK_ORDER
     names = [b for b in order if b in present] + [b for b in present if b not in order]
-    for idx, (label, _, df) in enumerate(loaded):
+    for idx, (label, runs) in enumerate(panels.items()):
         ax = axes[idx // ncols][idx % ncols]
         for boundary in PIECE_BOUNDARIES:
             ax.axvline(boundary + 0.5, color="0.8", linewidth=1, zorder=0)
         for name in names:
-            g = df[df["benchmark"] == name].sort_values("span")
-            if g.empty:
-                continue
-            color, linestyle = line_style(name)
-            ax.plot(
-                g["span"], g["display_value"],
-                label=label_for_mode(name, args.mode),
-                color=color, linestyle=linestyle, linewidth=1.5,
-            )
-        ax.set_title(label.replace("_", " "))
+            for compiler, df in runs:
+                g = df[df["benchmark"] == name].sort_values("span")
+                if g.empty:
+                    continue
+                color, linestyle = line_style(name, compiler)
+                ax.plot(
+                    g["span"], g["display_value"], color=color, linestyle=linestyle, linewidth=1.5,
+                )
+        ax.set_title(label)
         ax.set_xlabel("Span of the mask")
         ax.set_ylabel(ylabel_for_unit(args.unit, suite))
-        ax.set_xlim(1, df["span"].max())
+        ax.set_xlim(1, max(df["span"].max() for _, df in runs))
         apply_yscale(ax, args.scale)
-        ax.set_ylim(y_min, y_max)
+        y_min, y_max = compute_axis_limits(
+            np.concatenate([df["display_value"].values for _, df in runs]), args.scale
+        )
+        ax.set_ylim(args.y_min if args.y_min is not None else y_min,
+                    args.y_max if args.y_max is not None else y_max)
         ax.grid(True, which="both", linestyle="--", alpha=0.5)
     for idx in range(n, nrows * ncols):
         axes[idx // ncols][idx % ncols].set_visible(False)
 
-    # One legend for all panels, as they share their variants and colors.
-    handles = {}
-    for row in axes:
-        for ax in row:
-            for h, l in zip(*ax.get_legend_handles_labels()):
-                handles.setdefault(l, h)
-    fig.legend(handles.values(), handles.keys(), loc="outside lower center", ncol=2 * ncols)
-    fig.suptitle(args.title or suite_title(suite, form=form))
+    # One legend for all panels, as they share their variants and colors: the variants, then the
+    # compilers.
+    shown = [c for c in LINESTYLES if any(c == r[0] for runs in panels.values() for r in runs)]
+    handles, labels = [], []
+    for name in names:
+        # The variants in the line style of Clang where the panels have several compilers, but the
+        # SIMD PEXT ones in theirs.
+        color, linestyle = line_style(name, "Clang" if shown else None)
+        handles.append(plt.Line2D([], [], color=color, linestyle=linestyle, linewidth=1.5))
+        labels.append(label_for_mode(name, args.mode))
+    for compiler in shown:
+        handles.append(
+            plt.Line2D([], [], color="0.4", linestyle=LINESTYLES[compiler][0], linewidth=1.5)
+        )
+        labels.append(compiler)
+    title_and_legend(
+        fig, args.title or suite_title(suite, form=form), handles, labels, 2 * ncols,
+        handlelength=3,
+    )
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:
-        fig.savefig(out, dpi=300, bbox_inches="tight")
+        fig.savefig(out, dpi=300)
         print(f"Wrote {out}")
     else:
         plt.show()

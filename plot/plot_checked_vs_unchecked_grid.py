@@ -5,14 +5,13 @@ spaced k-mers with a single mask, with multiple masks), one column per CPU. Each
 techniques on the x-axis, with the callback of one k-mer at a time: the scalar loop (from ASCII the
 chunked one, from packed input the bytewise one; for spaced k-mers with PEXT and with the
 butterfly network), and the SIMD loop of each arch. Each technique has up to four bars: the
-unchecked (light) and checked (dark) form, for each compiler (Clang plain, GCC hatched), in the
+checked (dark) and unchecked (light) form, for each compiler (Clang plain, GCC hatched), in the
 color of the CPU.
 
 The values are those of plot_checked_vs_unchecked_per_cpu.py: at the fixed point of k, encoding,
 layout, and mask set, averaged over the masks that both forms have, see load_pair_pivot() there. The
 CPU and compiler come from the result folders, see platform_from_csv_path() in plot_common.py; the
-compilers of a CPU share its column, and are told apart by their family only. Rows share their
-y-range, so that the CPUs of a row compare directly.
+compilers of a CPU share its column, and are told apart by their family only.
 
 Usage example:
   python plot/plot_checked_vs_unchecked_grid.py --input ascii \\
@@ -36,7 +35,7 @@ import pandas as pd
 # See https://stackoverflow.com/a/22956038
 sys.path.insert(0, '.')
 from plot_common import *
-from plot_checked_vs_unchecked_per_cpu import FORMS, SIMD_ARCHS, load_pair_pivot
+from plot_checked_vs_unchecked_per_cpu import SIMD_ARCHS, load_pair_pivot
 
 mpl.rcParams["hatch.linewidth"] = 0.7
 
@@ -56,6 +55,9 @@ ROWS = {
         "packed": "spaced_kmer_extract_packed_unchecked_multi.csv",
     },
 }
+
+# The forms, in the order of the bars.
+FORMS = ["checked", "unchecked"]
 
 # The techniques of each row and input, in plot order; each CPU has those of its archs.
 LOOP = {"ascii": "chunked", "packed": "bytewise"}
@@ -128,18 +130,17 @@ def main():
                 _, pivot = load_pair_pivot(*paths, args.unit, "full")
                 pivots[row].setdefault(cpu, {})[compiler] = pivot
 
-    fig, axes = plt.subplots(
-        len(ROWS), len(cpus), figsize=(4.6 * len(cpus), 4.6 * len(ROWS)), squeeze=False,
-        layout="constrained",
-    )
     loop = LOOP[args.input]
+    # The rows with room for their rotated tick labels.
+    heights = [
+        3.8 + 0.09 * max(len(tick_label(t)) for t in techniques(row, loop)) for row in ROWS
+    ]
+    fig, axes = plt.subplots(
+        len(ROWS), len(cpus), figsize=(5.2 * len(cpus), sum(heights)), squeeze=False,
+        layout="constrained", gridspec_kw={"height_ratios": heights},
+    )
     for r, row in enumerate(ROWS):
         order = techniques(row, loop)
-        values = [
-            v for cpu in pivots[row].values() for p in cpu.values()
-            for v in p.reindex(index=[t for t in order if t in p.index]).values.ravel()
-        ]
-        y_min, y_max = compute_axis_limits(np.array(values, dtype=float), args.scale)
         for c, cpu in enumerate(cpus):
             ax = axes[r][c]
             apply_yscale(ax, args.scale)
@@ -149,47 +150,57 @@ def main():
                     for form in FORMS]
             width = 0.8 / len(bars)
             color = color_for_platform(infer_platform(cpu))
+            values = []
             for i, (compiler, form) in enumerate(bars):
                 pivot = per_compiler.get(compiler)
                 if pivot is None:
                     continue
                 vals = pivot.reindex(index=shown)[form].values
+                values.extend(vals)
+                xpos = np.arange(len(shown)) - 0.4 + width * (i + 0.5)
                 ax.bar(
-                    np.arange(len(shown)) - 0.4 + width * (i + 0.5), vals, width=width,
+                    xpos, vals, width=width,
                     color=lighter(color) if form == "unchecked" else color,
                     hatch=hatch_for_compiler(compiler), edgecolor="white", linewidth=0,
                     zorder=3,
                 )
+                for x, value in zip(xpos, vals):
+                    if pd.notna(value):
+                        label_bar(ax, x, value, value, fontsize=9)
             ax.set_xticks(range(len(shown)), [tick_label(t) for t in shown], rotation=45,
                           ha="right")
             ax.set_xlim(-0.6, len(shown) - 0.4)
+            y_min, y_max = compute_axis_limits(values, args.scale, LABEL_HEADROOM[args.scale])
             ax.set_ylim(
                 args.y_min if args.y_min is not None else y_min,
                 args.y_max if args.y_max is not None else y_max,
             )
             ax.grid(True, axis="y", which="major", linestyle="--", alpha=0.5, zorder=0)
             if r == 0:
-                ax.set_title(infer_platform(cpu) if infer_platform(cpu) != "Other" else cpu)
+                ax.set_title(cpu)
             if c == 0:
                 suite = os.path.splitext(ROWS[row][args.input])[0]
                 name = row
                 if suite.endswith("_multi"):
                     masks = masks_per_position(args.dir, FIXED_POINT["mask_set"])
                     name = row.replace("several masks", f"{masks} masks per position")
+                name = name.replace(", ", ",\n")
                 ax.set_ylabel(f"{name}\n{ylabel_for_unit(args.unit, suite)}")
 
     # The forms by shade and the compilers by hatch, in gray, as the colors are those of the CPUs.
     handles = [
-        mpl.patches.Patch(facecolor=lighter("#707070"), label="unchecked (light)"),
         mpl.patches.Patch(facecolor="#707070", label="checked (dark)"),
+        mpl.patches.Patch(facecolor=lighter("#707070"), label="unchecked (light)"),
     ] + [
         mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(c), edgecolor="white",
                           linewidth=0, label=c)
         for c in compilers
     ]
-    fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False)
     input_name = {"ascii": "from ASCII", "packed": "from packed input"}[args.input]
-    fig.suptitle(args.title or f"Checked vs. unchecked, {input_name}")
+    title_and_legend(
+        fig, args.title or f"Checked vs. unchecked, {input_name}", handles,
+        [h.get_label() for h in handles], len(handles),
+    )
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:

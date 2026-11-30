@@ -41,16 +41,16 @@ sys.path.insert(0, '.')
 from plot_common import *
 
 
-FORMS = ["vectors", "scalars"]
+FORMS = ["scalars", "vectors"]
 
 FORM_LABELS = {
-    "vectors": "vectors",
     "scalars": "single k-mers (scalars)",
+    "vectors": "vectors",
 }
 
 FORM_COLORS = {
-    "vectors": "#4C72B0",
     "scalars": "#DD8452",
+    "vectors": "#4C72B0",
 }
 
 

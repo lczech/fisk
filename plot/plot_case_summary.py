@@ -3,7 +3,8 @@
 Per-variant bars of one result table, with min/max whiskers: one bar per variant, the mean over the
 cases of the table, and the whiskers at the fastest and slowest case. Given the tables of several
 CPUs and compilers (one suite), one panel per CPU instead, with a bar per variant and compiler
-family: Clang plain, GCC hatched; all panels share their axes.
+family: Clang plain, GCC hatched; the panels share their x-axis. Bars of a single case each, such as
+those of one mask set, have no whiskers there.
 
 The variants are compared at the FIXED_POINT of plot_common.py (k = 31, ACGT, LSB, the mask set
 W22L31, for the fields the table has), so the cases left to average over are those that do not
@@ -256,9 +257,7 @@ def make_per_cpu_plot(
         return convert_for_display(stats[column], unit)
     means = display("mean")
     lo, hi = (display("min"), display("max")) if unit == "ns" else (display("max"), display("min"))
-    axis_y_min, axis_y_max = compute_axis_limits(np.concatenate([lo.values, hi.values]), scale)
-    axis_y_min = y_min if y_min is not None else axis_y_min
-    axis_y_max = y_max if y_max is not None else axis_y_max
+    whiskers = (df.groupby(["cpu", "compiler", "benchmark"]).size() > 1).any()
 
     # The panels stacked, at full width, so that a variant lines up across the CPUs and its label
     # is written once; two columns only for a few variants, where the labels stay short.
@@ -266,7 +265,8 @@ def make_per_cpu_plot(
     nrows = -(-len(cpus) // ncols)
     width = 16 if ncols == 2 else max(12, 0.45 * len(impls) + 3)
     fig, axes = plt.subplots(
-        nrows, ncols, figsize=(width, 3.0 * nrows + 3.2), sharex=True, sharey=True, squeeze=False
+        nrows, ncols, figsize=(width, 3.4 * nrows + 3.2), sharex=True, squeeze=False,
+        layout="constrained",
     )
     x = np.arange(len(impls))
     group_width = 0.8
@@ -286,17 +286,26 @@ def make_per_cpu_plot(
                 xpos, rows["mean"], width=bar_w, color=[colors[b] for b in impls],
                 hatch=hatch_for_compiler(compiler), edgecolor="white", linewidth=0, zorder=3,
             )
-            ax.errorbar(
-                xpos, rows["mean"], yerr=[rows["mean"] - rows["lo"], rows["hi"] - rows["mean"]],
-                fmt="none", ecolor="black", elinewidth=0.8, capsize=2, zorder=4,
-            )
+            if whiskers:
+                ax.errorbar(
+                    xpos, rows["mean"], yerr=[rows["mean"] - rows["lo"], rows["hi"] - rows["mean"]],
+                    fmt="none", ecolor="black", elinewidth=0.8, capsize=2, zorder=4,
+                )
+            for xi, row in zip(xpos, rows.itertuples()):
+                if pd.notna(row.mean):
+                    label_bar(ax, xi, row.hi, row.mean, fontsize=9, offset=4 if whiskers else 2)
+        apply_yscale(ax, scale)
+        axis_y_min, axis_y_max = compute_axis_limits(
+            np.concatenate([lo.loc[cpu].values, hi.loc[cpu].values]), scale, LABEL_HEADROOM[scale]
+        )
+        ax.set_ylim(
+            y_min if y_min is not None else axis_y_min, y_max if y_max is not None else axis_y_max
+        )
         ax.set_title(cpu)
         ax.grid(axis="y", linestyle="--", alpha=0.3, zorder=0)
     for ax in axes.flat[len(cpus):]:
         ax.set_visible(False)
 
-    apply_yscale(axes[0][0], scale)
-    axes[0][0].set_ylim(axis_y_min, axis_y_max)
     fig.supylabel(ylabel_for_unit(unit, label_suite))
     # The labels of the variants under the lowest panel of each column only (shared x-axis).
     for col in range(ncols):
@@ -310,13 +319,9 @@ def make_per_cpu_plot(
                           linewidth=0, label=c)
         for c in COMPILER_ORDER if c in df["compiler"].unique()
     ]
-    handles.append(mpl.lines.Line2D([], [], color="black", linewidth=0.8, label="min/max"))
-    # The legend under the title, above the panels.
-    fig.suptitle(title)
-    top = 1 - 1.0 / fig.get_figheight()
-    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, top + 0.1 / fig.get_figheight()),
-               ncol=len(handles), frameon=False)
-    fig.tight_layout(rect=(0, 0, 1, top))
+    if whiskers:
+        handles.append(mpl.lines.Line2D([], [], color="black", linewidth=0.8, label="min/max"))
+    title_and_legend(fig, title, handles, [h.get_label() for h in handles], len(handles))
 
     if outpath:
         fig.savefig(outpath, dpi=200)

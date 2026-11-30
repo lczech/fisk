@@ -26,6 +26,7 @@ from plot_common import (
     convert_for_display,
     draw_axis_grid,
     require_distinct_runs,
+    significant,
 )
 from manuscript_numbers import BLOCKS, block_titles, note_missing, picks, variant_text
 
@@ -76,7 +77,7 @@ def main():
 
     def value_text(title, run, bar, value):
         name = names[title, run] if bar == "fastest" else None
-        return f"{value:.2f}" + (f" {name}" if name else "")
+        return significant(value, 2) + (f" {name}" if name else "")
 
     title = "Default algorithm and fastest production variant, from ASCII, checked, " + (
         "SIMD vectors" if args.callback == "vectors" else "one k-mer per call"
@@ -85,7 +86,6 @@ def main():
         loaded, BARS, BAR_COLORS, title,
         apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink),
         args.unit, args.scale, args.y_min, args.y_max, ncols=1, value_text=value_text,
-        headroom=1.35,
     )
 
 
