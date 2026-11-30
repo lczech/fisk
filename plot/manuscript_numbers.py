@@ -389,7 +389,7 @@ def picks_table(directories, form):
     per_call = "one SIMD vector of k-mers" if form == "vectors" else "one k-mer"
     caption = (
         f"Throughput in G (spaced) k-mers/s with {per_call} per call, from ASCII, checked, LSB "
-        f"layout, barrier mode, as drawn in S-pf{'_vectors' if form == 'vectors' else ''}. The "
+        f"layout, barrier mode, as drawn in S-pf{'-vectors' if form == 'vectors' else ''}. The "
         "fastest production variant is the fastest of the loops of for_each(), with all SIMD "
         "widths, of which for_each() has one only. The spaced k-mers are of the mask set W22L31, "
         "one mask at a time (the mean over its masks), or all of its masks per position. Each "
@@ -573,7 +573,7 @@ def duohash_table(directories):
     ]
     caption = (
         "Throughput in G spaced k-mers/s, mask set W22L31, from ASCII, unchecked, LSB layout. The "
-        "DuoHash method is the fastest of those of S-dh_single and S-dh_multi in the run, as its "
+        "DuoHash method is the fastest of those of S-dh-single and S-dh-multi in the run, as its "
         "repository has them (built with its flags, -O3 without -march; the best of 3 runs), and "
         "fisk runs the variant that for_each_spaced_kmer() picks. With one mask, both use the "
         "first mask of the set, not the mean over its masks as in S-tp. The DuoHash benchmark of "
@@ -753,19 +753,19 @@ def numbers(directories, all_directories):
     filters = "checked, from ASCII, LSB, barrier"
 
     for form, per_call, suffix in (("scalars", "one k-mer per call", ""),
-                                   ("vectors", "SIMD vectors", "_vectors")):
+                                   ("vectors", "SIMD vectors", "-vectors")):
         for block, suite in BLOCKS.items():
             values = {}
             for d in directories:
                 values[label(d)] = pick_and_fastest(d, suite, form)["pick_ns"]
-            figures = {"kmers": "S-ka_vectors", "single": "S-ss_vectors", "multi": "S-sm_vectors"}
+            figures = {"kmers": "S-ka-vectors", "single": "S-ss-vectors", "multi": "S-sm-vectors"}
             out.append(Number(
                 f"{block}_{form}", f"for_each() pick, {conditions}",
                 f"{what[block]}, {per_call}" + (
                     " (PEXT calls back with one k-mer at a time)"
                     if form == "vectors" and block != "kmers" else ""
                 ), "throughput", nouns[block], values,
-                ["S-tp" + suffix.replace("_", "-"), f"S-pf{suffix}",
+                [f"S-tp{suffix}", f"S-pf{suffix}",
                  titles[block] if form == "scalars" else figures[block]],
                 [f"{suite}.csv: variant of for_each() with {form}, {filters}",
                  "for_each_scaling.csv: the choice of for_each()"],

@@ -2,12 +2,11 @@
 set -euo pipefail
 
 # Make the figures and tables of the manuscript and its supplement, for the results of the barrier
-# mode, into figures/Manuscript/. The figures are named after their figure, e.g.
-# M1a_barrier_ops_linear.png, as PNG, SVG and PDF (the formats are in PLOT_FORMATS, if set, such as
-# "png"); the variants of each figure are listed here, in plot order; plot_summaries.sh has the
-# plots of all others. The figures of the extraction come with one k-mer per call, and those named
-# *_vectors with one SIMD vector of k-mers per call, where the scalar variants call back with one
-# k-mer at a time as well. The tables, and the numbers that the text quotes, are made by
+# mode, into figures/Manuscript/. The files are named after their figure, e.g. M1a.png, as PNG, SVG
+# and PDF (the formats are in PLOT_FORMATS, if set, such as "png"); the variants of each figure are
+# listed here, in plot order; plot_summaries.sh has the plots of all others. The figures of the
+# extraction come with one k-mer per call, and those named *-vectors with one SIMD vector of k-mers
+# per call, where the scalar variants call back with one k-mer at a time as well. The tables, and the numbers that the text quotes, are made by
 # manuscript_numbers.py, which also says where they use other modes.
 
 # Change to top level of git repo.
@@ -51,14 +50,28 @@ noted_call() {
   return "$status"
 }
 
-# Make the figure <name> with the given command, for each format, with --sink and --out, and the
-# further arguments of the call that depend on them, appended.
+# Run one call of the figure of the given name for the format <ext>, and name its file after the
+# figure only, as each figure has one sink, unit and scale, which the plot scripts add to the name.
+figure_call() {
+  local name="$1" ext="$2"
+  shift 2
+  noted_call "$name" "$@" --unit "$UNIT" --scale "$SCALE" --sink "$SINK" \
+    --out "${OUT}/${name}.${ext}" &&
+    mv "${OUT}/${name}_${SINK}_${UNIT}_${SCALE}.${ext}" "${OUT}/${name}.${ext}"
+}
+
+# Make the figure <name> with the given command, for each format.
+FIGURES=" "
 figure() {
   local name="$1" ext
   shift
+  if [[ "$FIGURES" == *" $name "* ]]; then
+    error "There are two figures named ${name}"
+    exit 1
+  fi
+  FIGURES+="$name "
   for ext in "${FORMATS[@]}"; do
-    run_job noted_call "$name" python "$@" --unit "$UNIT" --scale "$SCALE" --sink "$SINK" \
-      --out "${OUT}/${name}.${ext}"
+    run_job figure_call "$name" "$ext" python "$@"
   done
 }
 
@@ -142,7 +155,7 @@ UNIT=ns SCALE=log figure S-ke "${LINES[@]}" --suite kmer_extract_ascii_checked \
 # The figures of both callback forms.
 for form in scalars vectors; do
   suffix=""
-  [[ "$form" == "vectors" ]] && suffix="_vectors"
+  [[ "$form" == "vectors" ]] && suffix="-vectors"
 
   # S-ka, S-kp: k-mers from ASCII and from packed sequences, over k.
   figure "S-ka${suffix}" "${LINES[@]}" --suite kmer_extract_ascii_checked \
@@ -179,7 +192,7 @@ figure S-sv ./plot/plot_vectors_scalars_per_cpu.py "${args[@]}" --variants "${bo
 
 # S-cu: checked and unchecked side by side, from ASCII and from packed sequences.
 for input in ascii packed; do
-  figure "S-cu_${input}" ./plot/plot_checked_vs_unchecked_grid.py "${dir_args[@]}" \
+  figure "S-cu-${input}" ./plot/plot_checked_vs_unchecked_grid.py "${dir_args[@]}" \
     --input "$input"
 done
 
@@ -211,7 +224,7 @@ figure S-bw "${LINES[@]}" --suite bit_extract_weights --variants "$BIT_EXTRACT"
 figure S-bb "${LINES[@]}" --suite bit_extract_blocks --variants "$BIT_EXTRACT"
 for cases in weights blocks; do
   files "bit_extract_${cases}"
-  figure "S-bo_${cases}" "${BARS[@]}" "${args[@]}" --variants "$BIT_EXTRACT"
+  figure "S-bo-${cases}" "${BARS[@]}" "${args[@]}" --variants "$BIT_EXTRACT"
 done
 
 # ------------------------------------------------------------
@@ -232,9 +245,9 @@ for run in "${RUNS[@]}"; do
   fi
 done
 if ((${#args_duohash[@]} > 0)); then
-  figure S-dh_single "${BARS[@]}" "${args_duohash[@]}" --suite duohash_single \
+  figure S-dh-single "${BARS[@]}" "${args_duohash[@]}" --suite duohash_single \
     --variants "naive,FSH,ISSH"
-  figure S-dh_multi "${BARS[@]}" "${args_duohash[@]}" --suite duohash_multi \
+  figure S-dh-multi "${BARS[@]}" "${args_duohash[@]}" --suite duohash_multi \
     --variants "naive,FSH,ISSH,FSH_multi,MISSH_v1,MISSH_col,MISSH_row"
 fi
 
@@ -250,7 +263,7 @@ echo "Writing the tables and numbers, and plotting the choice of for_each()"
 
 # S-pf: the choice of for_each() and the fastest production variant, the data of S-tp.
 figure S-pf ./plot/plot_picks.py "${table_dirs[@]}"
-figure S-pf_vectors ./plot/plot_picks.py "${table_dirs[@]}" --callback vectors
+figure S-pf-vectors ./plot/plot_picks.py "${table_dirs[@]}" --callback vectors
 
 # S-tp, S-tp-vectors, S-tm, S-ge, S-dr, the detail tables S-td-*, and the numbers that the text
 # quotes.
