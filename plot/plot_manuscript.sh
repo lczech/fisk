@@ -88,8 +88,10 @@ for cpu in "${TABLE_CPUS[@]}"; do
   select_runs "$cpu"
 done
 table_args=( "${dir_args[@]}" )
+table_dirs=( "${dir_args[@]}" )
 for run in "${RUNS[@]}"; do
   table_args+=( --extra-dir "${ROOT}/${run}/${RUN_SUBDIR}" )
+  table_dirs+=( --dir "${ROOT}/${run}/${RUN_SUBDIR}" )
 done
 RUNS=( "${figure_runs[@]}" )
 
@@ -241,11 +243,16 @@ files kmer_clark
 figure S-cl "${BARS[@]}" "${args[@]}" --variants "clark_original,clark_improved"
 
 # ------------------------------------------------------------
-# Tables and numbers
+# Tables, numbers, and the figure of the choice of for_each()
 # ------------------------------------------------------------
 
+echo "Writing the tables and numbers, and plotting the choice of for_each()"
+
+# S-pf: the choice of for_each() and the fastest production variant, the data of S-t.
+figure S-pf ./plot/plot_picks.py "${table_dirs[@]}"
+figure S-pf_vectors ./plot/plot_picks.py "${table_dirs[@]}" --callback vectors
+
 # S-t, S-t_vectors, S-tm, S-ge, S-dr, and the numbers that the text quotes.
-echo "Writing the tables and numbers"
 run_job noted_call tables python ./plot/manuscript_numbers.py "${table_args[@]}" --out-dir "$OUT"
 
 # ------------------------------------------------------------

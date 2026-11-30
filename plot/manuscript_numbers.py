@@ -398,8 +398,8 @@ def mode_table(directories):
                     losses["pick"].append(times[pick] / best)
                     losses["scalar"].append(times["chunked_scalar"] / best)
                     pick_wins += times[pick] < times["chunked_scalar"]
-            row = {"k": k_name, "mode": mode, "runs": len(directories), "cases": len(losses["pick"]),
-                   "pick_faster": pick_wins}
+            row = {"k": k_name, "mode": mode, "runs": len(directories),
+                   "cases": len(losses["pick"]), "pick_faster": pick_wins}
             for name, values in losses.items():
                 row[f"{name}_geomean"] = math.exp(sum(map(math.log, values)) / len(values))
                 row[f"{name}_worst"] = max(values)
@@ -414,8 +414,8 @@ def mode_table(directories):
         Column("cases", "of cases", ""),
     ]
     caption = (
-        f"Slowdown against the better of the two loops (1.00: the better one), over {len(directories)} "
-        "CPUs and compilers and all k of a row, k-mers from ASCII, checked, LSB layout, one k-mer "
+        "Slowdown against the better of the two loops (1.00: the better one), over "
+        f"{len(directories)} CPUs and compilers and all k of a row, k-mers from ASCII, checked, LSB layout, one k-mer "
         "per call. In the barrier mode each k-mer has to be in a register of its own, which is the "
         "most demanding for the SIMD loop, as it has to unpack its vectors; in the write mode the "
         "k-mers are stored, and in the sum mode they are added up."

@@ -1830,11 +1830,9 @@ def plot_axis_grid(
     (encoding, layout) combinations.
 
     `load_pivot(csv_path, unit)` returns (suite, pivot), for one entry of `csv_paths`, with pivot
-    index = technique, columns = axis values in display order, values in the display unit.
-    `axis_labels`/`axis_colors` map each axis value to its legend label and bar color;
-    `xtick_label` maps a technique to its tick label. The title is `title`, or that of the suite,
-    see suite_title() with `title_vary` and `title_form`, and `default_title`, if any, after it; the
-    unit of the axis is that of the suite, or `noun`, see ylabel_for_unit().
+    index = technique, columns = axis values in display order, values in the display unit. The title
+    is `title`, or that of the suite, see suite_title() with `title_vary` and `title_form`, and
+    `default_title`, if any, after it. See draw_axis_grid() for the rest.
     """
     entries = [(p, platform_from_csv_path(p if isinstance(p, str) else p[0])) for p in csv_paths]
     entries.sort(key=lambda e: platform_compiler_sort_key(e[1]))
@@ -1848,20 +1846,40 @@ def plot_axis_grid(
     if len(suites) != 1:
         raise ValueError(f"All input files must be from the same suite, found {sorted(suites)}")
     suite = suites.pop()
+    if title is None:
+        paths = [p if isinstance(p, str) else p[0] for p in csv_paths]
+        title = suite_title(suite, paths, title_vary, title_form)
+        title += f": {default_title}" if default_title else ""
+    draw_axis_grid(
+        loaded, axis_labels, axis_colors, title, outpath, unit, scale, y_min, y_max,
+        xtick_label=xtick_label, noun=noun,
+    )
 
+
+def draw_axis_grid(
+    loaded, axis_labels, axis_colors, title, outpath, unit, scale, y_min, y_max,
+    xtick_label=lambda t: t, noun=None, ncols=2, value_text=None, headroom=1.0,
+):
+    """
+    The figure of plot_axis_grid(), of the panels `loaded`, as (panel title, suite, pivot), in at
+    most `ncols` columns. `axis_labels`/`axis_colors` map each axis value to its legend label and bar
+    color; `xtick_label` maps a technique to its tick label; the unit of the axis is that of the
+    suite, or `noun`, see ylabel_for_unit(). The value of each bar is written above it, or the text
+    `value_text(panel title, technique, axis value, value)`; `headroom` scales the room for it.
+    """
     # One shared y-range across all panels, so they are directly comparable.
     all_values = np.concatenate([pivot.values.ravel() for _, _, pivot in loaded])
     axis_y_min, axis_y_max = compute_axis_limits(all_values, scale)
     # Extra top headroom for the rotated value labels above each bar, as in
     # plot_spaced_kmer_extract.py.
-    axis_y_max *= 1.3 if scale == "log" else 1.1
+    axis_y_max *= (1.3 if scale == "log" else 1.1) * headroom
     if y_min is not None:
         axis_y_min = y_min
     if y_max is not None:
         axis_y_max = y_max
 
     n = len(loaded)
-    ncols = 1 if n == 1 else 2
+    ncols = min(n, ncols)
     nrows = (n + ncols - 1) // ncols
     # At least 8 x 6 inches per panel; more for many bars, and for long, rotated technique labels,
     # such as those of all variants of the spaced suites.
@@ -1877,7 +1895,7 @@ def plot_axis_grid(
         layout="constrained",
     )
 
-    for idx, (label, _, pivot) in enumerate(loaded):
+    for idx, (label, suite, pivot) in enumerate(loaded):
         ax = axes[idx // ncols][idx % ncols]
         apply_yscale(ax, scale)
 
@@ -1895,14 +1913,17 @@ def plot_axis_grid(
             )
             # Multiplicative headroom on "log", additive on "linear", as in
             # plot_spaced_kmer_extract.py.
-            for bar, val in zip(bars, vals):
+            for technique, bar, val in zip(techniques, bars, vals):
                 if pd.notna(val):
+                    text = f"{val:.2f}"
+                    if value_text is not None:
+                        text = value_text(label, technique, axis_name, val)
                     label_y = (
                         val * 1.02 if scale == "log"
                         else val + (axis_y_max - axis_y_min) * 0.01
                     )
                     ax.text(
-                        bar.get_x() + bar.get_width() / 2.0, label_y, f"{val:.2f}",
+                        bar.get_x() + bar.get_width() / 2.0, label_y, text,
                         ha="center", va="bottom", rotation=90, fontsize=9,
                     )
 
@@ -1919,10 +1940,6 @@ def plot_axis_grid(
 
     # One shared legend below all panels, instead of one per panel, where it would cover bar labels.
     handles, labels = axes[0][0].get_legend_handles_labels()
-    if title is None:
-        paths = [p if isinstance(p, str) else p[0] for p in csv_paths]
-        title = suite_title(suite, paths, title_vary, title_form)
-        title += f": {default_title}" if default_title else ""
     fig.suptitle(title)
     fig.legend(handles, labels, loc="outside lower center", ncol=len(labels))
 
