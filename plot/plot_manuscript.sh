@@ -118,7 +118,7 @@ LINES=( ./plot/plot_lines_per_cpu.py "${dir_args[@]}" )
 echo "Plotting the figures of the main text"
 
 # M1: the extraction from ASCII, checked: k-mers, spaced k-mers with one mask and with several, and
-# spaced k-mers over the span, with the variant that for_each_spaced_kmer() picks on each CPU.
+# spaced k-mers over the span, with the default algorithm of for_each_spaced_kmer() on each CPU.
 files kmer_extract_ascii_checked
 figure M1a "${BARS[@]}" "${args[@]}" \
   --variants "rolling_scalar_table,chunked_scalar$(archs chunked_simd_ _scalars)"
@@ -136,6 +136,7 @@ PACKERS="butterfly_scalar$(archs direct_double_ "")"
 EXTERNAL="fastdna_pext_unordered,fastdna_pext_unordered_unroll2,cute_mul,cute_movemask"
 files sequence_pack_unchecked
 figure M2 "${BARS[@]}" "${args[@]}" --case-filter encoding=actg --case-filter layout=lsb \
+  --title "Packing ASCII into two-bit codes, unchecked, ACTG, LSB layout" \
   --variants "${PACKERS},${EXTERNAL}"
 
 # ------------------------------------------------------------
@@ -157,7 +158,7 @@ for form in scalars vectors; do
   suffix=""
   [[ "$form" == "vectors" ]] && suffix="-vectors"
 
-  # S-ka, S-kp: k-mers from ASCII and from packed sequences, over k.
+  # S-ka, S-kp: k-mers from ASCII and from packed input, over k.
   figure "S-ka${suffix}" "${LINES[@]}" --suite kmer_extract_ascii_checked \
     --variants "rolling_scalar_table,chunked_scalar$(archs chunked_simd_ "_$form")"
   figure "S-kp${suffix}" "${LINES[@]}" --suite kmer_extract_packed_checked \
@@ -171,7 +172,7 @@ for form in scalars vectors; do
   files spaced_kmer_extract_ascii_checked_multi
   figure "S-sm${suffix}" ./plot/plot_case_summary.py "${args[@]}" --variants "$spaced"
 
-  # S-xa, S-xp: spaced k-mers from ASCII and from packed sequences, over the span.
+  # S-xa, S-xp: spaced k-mers from ASCII and from packed input, over the span.
   files spaced_kmer_extract_ascii_checked_spans
   figure "S-xa${suffix}" ./plot/plot_spaced_spans.py "${args[@]}" --mode main --variants \
     "chunked_scalar_pext,chunked_scalar_butterfly$(archs chunked_simd_butterfly_ "_$form")"
@@ -179,7 +180,7 @@ for form in scalars vectors; do
   figure "S-xp${suffix}" ./plot/plot_spaced_spans.py "${args[@]}" --mode main --variants \
     "bytewise_scalar_pext,bytewise_scalar_butterfly$(archs bytewise_simd_butterfly_ "_$form")"
 
-  # S-fl: for_each() over the input length.
+  # S-fl: for_each_kmer() and for_each_spaced_kmer() over the input length.
   files for_each_scaling
   figure "S-fl${suffix}" ./plot/plot_scaling.py "${args[@]}" --grid all --min-length 64 \
     --callback "$form"
@@ -190,13 +191,13 @@ files spaced_kmer_extract_ascii_checked_single
 both="$(archs chunked_simd_butterfly_ _scalars)$(archs chunked_simd_butterfly_ _vectors)"
 figure S-sv ./plot/plot_vectors_scalars_per_cpu.py "${args[@]}" --variants "${both#,}"
 
-# S-cu: checked and unchecked side by side, from ASCII and from packed sequences.
+# S-cu: checked and unchecked side by side, from ASCII and from packed input.
 for input in ascii packed; do
   figure "S-cu-${input}" ./plot/plot_checked_vs_unchecked_grid.py "${dir_args[@]}" \
     --input "$input"
 done
 
-# S-fg: for_each() on the genome, one k-mer per call.
+# S-fg: for_each_kmer() and for_each_spaced_kmer() on the genome, one k-mer per call.
 files genome_sweep
 figure S-fg ./plot/plot_genome_sweep.py "${args[@]}"
 
@@ -251,17 +252,17 @@ if ((${#args_duohash[@]} > 0)); then
     --variants "naive,FSH,ISSH,FSH_multi,MISSH_v1,MISSH_col,MISSH_row"
 fi
 
-# S-cl: CLARK's k-mer loop, as it is and improved.
+# S-cl: the k-mer loop of CLARK, as it is and improved.
 files kmer_clark
 figure S-cl "${BARS[@]}" "${args[@]}" --variants "clark_original,clark_improved"
 
 # ------------------------------------------------------------
-# Tables, numbers, and the figure of the choice of for_each()
+# Tables, numbers, and the figure of the default algorithms
 # ------------------------------------------------------------
 
-echo "Writing the tables and numbers, and plotting the choice of for_each()"
+echo "Writing the tables and numbers, and plotting the default algorithms"
 
-# S-pf: the choice of for_each() and the fastest production variant, the data of S-tp.
+# S-pf: the default algorithm and the fastest production variant, the data of S-tp.
 figure S-pf ./plot/plot_picks.py "${table_dirs[@]}"
 figure S-pf-vectors ./plot/plot_picks.py "${table_dirs[@]}" --callback vectors
 

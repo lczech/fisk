@@ -1554,7 +1554,7 @@ SUITE_UNIT_NOUN = {
     "bit_extract_weights": "bit extractions",
     "char_encoder"       : "nucleotides",
     "for_each_scaling"   : "k-mers",
-    "kmer_clark"         : "k-mers",
+    "kmer_clark"         : "positions",
     "duohash_single"     : "spaced k-mers",
     "duohash_multi"      : "spaced k-mers",
 }
@@ -1572,6 +1572,7 @@ UNIT_NOUN_SINGULAR = {
     "spaced k-mers"        : "spaced k-mer",
     "nucleotides"          : "nucleotide",
     "bit extractions"      : "bit extraction",
+    "positions"            : "position",
     "k-mers and spaced k-mers": "k-mer or spaced k-mer",
 }
 
@@ -1626,26 +1627,41 @@ def without_check(suite: str) -> str:
     return re.sub(r"_(un)?checked(?=_|$)", "", suite)
 
 
+# What the axis label of a suite says in addition to its unit.
+SUITE_AXIS_NOTES = {"kmer_clark": "3 masks per position"}
+
+
 def ylabel_for_unit(unit: str, suite: str | None = None, noun: str | None = None) -> str:
     """Y-axis label for the selected --unit, both with the noun of the suite, or the given `noun`:
     "Time per <noun> [ns]" for "ns", such as "Time per k-mer [ns]", or "Throughput [G <noun>/s]"
-    for "ops"."""
+    for "ops"; with the note of the suite in SUITE_AXIS_NOTES, if any, in a second line."""
     noun = noun or unit_noun_for_suite(suite)
+    note = f"\n{SUITE_AXIS_NOTES[suite]}" if suite in SUITE_AXIS_NOTES else ""
     if unit == "ns":
-        return f"Time per {UNIT_NOUN_SINGULAR[noun]} [ns]"
-    return f"Throughput [{THROUGHPUT_PREFIX} {noun}/s]"
+        return f"Time per {UNIT_NOUN_SINGULAR[noun]} [ns]{note}"
+    return f"Throughput [{THROUGHPUT_PREFIX} {noun}/s]{note}"
 
 
 # The title of each suite: what it extracts, from which input, with which check. suite_title()
-# adds the parameters of a figure: k, the masks, and the callback form.
+# adds the parameters of a figure: k, the masks, the values on the x-axis, and the callback form.
 SUITE_TITLES = {
-    "bit_extract_blocks" : "Bit extraction over the number of blocks",
-    "bit_extract_weights": "Bit extraction over the mask weight",
+    "bit_extract_blocks" : "Bit extraction",
+    "bit_extract_weights": "Bit extraction",
     "char_encoder"       : "Encoding characters to two-bit codes",
-    "for_each_scaling"   : "for_each() over the input length",
-    "kmer_clark"         : "k-mers from ASCII: CLARK and fisk",
-    "duohash_single"     : "Spaced k-mers in DuoHash's benchmark, one mask",
-    "duohash_multi"      : "Spaced k-mers in DuoHash's benchmark, all masks of a set",
+    "for_each_scaling"   : "k-mers and spaced k-mers from ASCII over the input length, k = 31 and "
+                           "one mask of W22L31",
+    "genome_sweep"       : "k-mers and spaced k-mers of the human genome, checked, k = 31 and "
+                           "one mask of W22L31",
+    "kmer_clark"         : "Spaced k-mers from ASCII with 3 masks: CLARK, original and improved",
+    "duohash_single"     : "Spaced k-mers with DuoHash, one mask",
+    "duohash_multi"      : "Spaced k-mers with DuoHash",
+}
+# The field of the bit extraction suites, with what the title says where it is the x-axis of a
+# figure, and where the figure shows the mean over it.
+BIT_EXTRACT_FIELDS = {
+    "bit_extract_blocks" : ("runs", " over the number of blocks",
+                            ", mean over the numbers of blocks"),
+    "bit_extract_weights": ("popcount", " over the mask weight", ", mean over the mask weights"),
 }
 _INPUT_TITLES = {"ascii": "from ASCII", "packed": "from packed input"}
 for _check in ("checked", "unchecked", "checked and unchecked"):
@@ -1689,10 +1705,12 @@ def suite_title(suite: str, paths=(), vary=(), form: str | None = None) -> str:
     """
     The title of a figure of `suite` (or of a pair of suites, see single_suite()), see
     SUITE_TITLES, with its parameters: k = 31 at the fixed point for the suites with k, one mask at
-    a time for the single-mask suites, the span for the span sweeps, the number of masks per position for the multi-mask ones
-    (from the logs of the runs of `paths`, at the mask set of the fixed point, or of every set if
-    the figure shows them), and ", SIMD vectors" for the callback with vectors, or both forms.
-    `vary` are the case fields that the figure shows, which are not fixed, such as k on the x-axis.
+    a time for the single-mask suites, the span for the span sweeps, the number of masks per
+    position for the multi-mask ones (from the logs of the runs of `paths`, at the mask set of the
+    fixed point, or of every set if the figure shows them), the number of masks of the set for
+    DuoHash, the field of the bit extraction, and ", SIMD vectors" for the callback with vectors, or
+    both forms. `vary` are the case fields that the figure shows, which are not fixed, such as k on
+    the x-axis.
     """
     if suite not in SUITE_TITLES:
         raise SystemExit(f"No title for the suite {suite!r}, see SUITE_TITLES in plot_common.py")
@@ -1702,8 +1720,17 @@ def suite_title(suite: str, paths=(), vary=(), form: str | None = None) -> str:
     )
     if "k" in fields and "k" not in vary:
         title += f", k = {FIXED_POINT['k']}"
-    if suite.startswith("duohash"):
-        pass  # DuoHash's titles name their masks, see SUITE_TITLES.
+    if suite in BIT_EXTRACT_FIELDS:
+        field, over, mean = BIT_EXTRACT_FIELDS[suite]
+        title += over if field in vary else mean
+    if suite == "duohash_multi":
+        # DuoHash has no log of its own, and the masks of the runs of fisk next to it.
+        runs = [Path(p).parent.parent / "barrier" for p in paths]
+        mask_set = FIXED_POINT["mask_set"]
+        title += (f", {masks_per_position(runs, mask_set)} masks of "
+                  f"{DUOHASH_MASK_SETS[int(mask_set)]}")
+    elif suite == "duohash_single":
+        pass  # Its title names the mask, see SUITE_TITLES.
     elif suite.endswith("_single"):
         title += ", one mask at a time"
     elif suite.endswith("_spans"):

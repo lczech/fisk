@@ -456,10 +456,10 @@ fi
 # fi
 
 # ------------------------------------------------------------
-# Genome sweep: for_each(), one k-mer per call, on the genome
+# Genome sweep: for_each_kmer() and for_each_spaced_kmer(), one k-mer per call, on the genome
 # ------------------------------------------------------------
 
-# The throughput of for_each() of each CPU and compiler, in four panels (k-mers and spaced k-mers,
+# The throughput of these functions of each CPU and compiler, in four panels (k-mers and spaced k-mers,
 # from ASCII and from packed input), and the plotted rows as one table.
 echo "Plotting the genome sweep"
 if build_file_args "genome_sweep.csv"; then

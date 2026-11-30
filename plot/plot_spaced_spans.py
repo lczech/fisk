@@ -112,7 +112,7 @@ def plot_across_cpus(entries, loaded, suite, args):
     fig.legend(loc="outside lower center", ncol=2, fontsize=11)
     fig.suptitle(
         args.title
-        or f"{suite_title(suite)}: the variant of for_each_spaced_kmer() per CPU and compiler"
+        or f"{suite_title(suite)}: default algorithm per CPU and compiler"
     )
     return fig
 

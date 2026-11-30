@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-The choice of for_each() and the fastest production variant, per CPU and compiler, as two bars next
-to each other, one panel per block: the k-mers, and the spaced k-mers with one mask and with several
-(W22L31). The fastest bar names its variant where it is another one than the choice. This is the
-data of the tables S-tp and S-tp-vectors, see manuscript_numbers.py, also for the variants to choose
-from.
+The default algorithm, which for_each_kmer() and for_each_spaced_kmer() run, and the fastest
+production variant, per CPU and compiler, as two bars next to each other, one panel per block: the
+k-mers, and the spaced k-mers with one mask and with several (W22L31). The fastest bar names its
+variant where it is another one than the default. This is the data of the tables S-tp and
+S-tp-vectors, see manuscript_numbers.py, also for the variants to choose from.
 
 Usage example:
   python plot/plot_picks.py --dir results/AMD_EPYC_9655/Clang_21/barrier \\
@@ -30,7 +30,7 @@ from plot_common import (
 from manuscript_numbers import BLOCKS, block_titles, note_missing, picks, variant_text
 
 # The bars of a panel, by the column of picks().
-BARS = {"pick": "for_each() pick", "fastest": "fastest production variant"}
+BARS = {"pick": "default algorithm", "fastest": "fastest production variant"}
 BAR_COLORS = {"pick": "#4C72B0", "fastest": "#DD8452"}
 
 
@@ -41,7 +41,7 @@ def short_name(variant):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="The choice of for_each() and the fastest production variant"
+        description="The default algorithm and the fastest production variant"
     )
     parser.add_argument(
         "--dir", action="append", default=[],
@@ -78,7 +78,7 @@ def main():
         name = names[title, run] if bar == "fastest" else None
         return f"{value:.2f}" + (f" {name}" if name else "")
 
-    title = "for_each() and the fastest production variant, from ASCII, checked, " + (
+    title = "Default algorithm and fastest production variant, from ASCII, checked, " + (
         "SIMD vectors" if args.callback == "vectors" else "one k-mer per call"
     )
     draw_axis_grid(

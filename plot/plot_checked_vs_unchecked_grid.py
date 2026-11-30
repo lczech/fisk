@@ -3,7 +3,7 @@
 Checked vs. unchecked, for one input (ASCII or packed), as a grid: one row per extraction (k-mers,
 spaced k-mers with a single mask, with multiple masks), one column per CPU. Each panel has the main
 techniques on the x-axis, with the callback of one k-mer at a time: the scalar loop (from ASCII the
-chunked one, from packed sequences the bytewise one; for spaced k-mers with PEXT and with the
+chunked one, from packed input the bytewise one; for spaced k-mers with PEXT and with the
 butterfly network), and the SIMD loop of each arch. Each technique has up to four bars: the
 unchecked (light) and checked (dark) form, for each compiler (Clang plain, GCC hatched), in the
 color of the CPU.
@@ -43,15 +43,15 @@ mpl.rcParams["hatch.linewidth"] = 0.7
 # The rows: the extraction, and the unchecked table of each input, whose checked table has
 # "_checked" for "_unchecked".
 ROWS = {
-    "K-mers": {
+    "k-mers": {
         "ascii":  "kmer_extract_ascii_unchecked.csv",
         "packed": "kmer_extract_packed_unchecked.csv",
     },
-    "Spaced k-mers, single mask": {
+    "Spaced k-mers, one mask": {
         "ascii":  "spaced_kmer_extract_ascii_unchecked_single.csv",
         "packed": "spaced_kmer_extract_packed_unchecked_single.csv",
     },
-    "Spaced k-mers, multiple masks": {
+    "Spaced k-mers, several masks": {
         "ascii":  "spaced_kmer_extract_ascii_unchecked_multi.csv",
         "packed": "spaced_kmer_extract_packed_unchecked_multi.csv",
     },
@@ -62,7 +62,7 @@ LOOP = {"ascii": "chunked", "packed": "bytewise"}
 
 
 def techniques(row: str, loop: str) -> list[str]:
-    if row == "K-mers":
+    if row == "k-mers":
         return [f"{loop}_scalar"] + [f"{loop}_simd_{arch}_scalars" for arch in SIMD_ARCHS]
     return [f"{loop}_scalar_pext", f"{loop}_scalar_butterfly"] + [
         f"{loop}_simd_butterfly_{arch}_scalars" for arch in SIMD_ARCHS
@@ -172,7 +172,11 @@ def main():
                 ax.set_title(infer_platform(cpu) if infer_platform(cpu) != "Other" else cpu)
             if c == 0:
                 suite = os.path.splitext(ROWS[row][args.input])[0]
-                ax.set_ylabel(f"{row}\n{ylabel_for_unit(args.unit, suite)}")
+                name = row
+                if suite.endswith("_multi"):
+                    masks = masks_per_position(args.dir, FIXED_POINT["mask_set"])
+                    name = row.replace("several masks", f"{masks} masks per position")
+                ax.set_ylabel(f"{name}\n{ylabel_for_unit(args.unit, suite)}")
 
     # The forms by shade and the compilers by hatch, in gray, as the colors are those of the CPUs.
     handles = [
@@ -184,7 +188,7 @@ def main():
         for c in compilers
     ]
     fig.legend(handles=handles, loc="outside lower center", ncol=len(handles), frameon=False)
-    input_name = {"ascii": "from ASCII", "packed": "from packed sequences"}[args.input]
+    input_name = {"ascii": "from ASCII", "packed": "from packed input"}[args.input]
     fig.suptitle(args.title or f"Checked vs. unchecked, {input_name}")
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)

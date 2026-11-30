@@ -42,6 +42,7 @@ from plot_common import (
     platform_from_csv_path,
     read_results_csv,
     require_distinct_runs,
+    suite_title,
     warn,
     ylabel_for_unit,
 )
@@ -56,7 +57,7 @@ PANELS = {
     ("spaced_kmers", "packed") : "Spaced k-mers from packed input",
 }
 
-# The variant of for_each() with one k-mer per call, of each kind.
+# The rows of for_each_kmer() and for_each_spaced_kmer() with one k-mer per call, of each kind.
 FOR_EACH = {
     "kmers"        : "for_each_kmer_scalars",
     "spaced_kmers" : "for_each_spaced_kmer_scalars",
@@ -64,8 +65,8 @@ FOR_EACH = {
 
 
 def load(csv_path: str) -> pd.DataFrame:
-    """The for_each() row of each panel of one CSV, with the algorithm that for_each() picks (the
-    estimate of the case), and the CPU and compiler."""
+    """The row of FOR_EACH for each panel of one CSV, with the algorithm that it runs (the estimate
+    of the case), and the CPU and compiler."""
     df = parse_case_fields(read_results_csv(csv_path))
     cpu, _, compiler = platform_from_csv_path(csv_path).rpartition(", ")
     rows = []
@@ -161,7 +162,7 @@ def main():
         mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(f), edgecolor="white",
                           linewidth=0, label=f) for f in families
     ]
-    fig.suptitle("Genome sweep: for_each(), one k-mer per call")
+    fig.suptitle(suite_title("genome_sweep"))
 
     # Below the title, so that it covers no data.
     fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.955),

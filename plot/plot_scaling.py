@@ -51,6 +51,7 @@ from plot_common import (
     platform_from_csv_path,
     read_results_csv,
     require_distinct_runs,
+    suite_title,
     warn,
     ylabel_for_unit,
 )
@@ -171,9 +172,7 @@ def plot_grid(df, keys, args):
         ]
         labels += ["one k-mer at a time", "with vectors"]
     fig.legend(handles, labels, loc="lower center", ncol=5, fontsize=11)
-    fig.suptitle(
-        "for_each() over the input length" + (", SIMD vectors" if callbacks == ["vectors"] else "")
-    )
+    fig.suptitle(suite_title("for_each_scaling", form=args.callback))
     fig.tight_layout(rect=(0, 0.06 + 0.04 / nrows, 1, 1))
     return fig
 
