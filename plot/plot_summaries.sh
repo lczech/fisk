@@ -439,7 +439,7 @@ if build_file_args "for_each_scaling.csv"; then
 fi
 
 # ------------------------------------------------------------
-# Modes and the fastest algorithms
+# Modes
 # ------------------------------------------------------------
 
 # The modes compared to the barrier mode, from all three mode folders; not made at the moment.
@@ -454,11 +454,6 @@ fi
 #       --out "${OUT}/sink_modes_per_cpu.${ext}"
 #   done
 # fi
-
-# The fastest variant of each CPU and compiler, with the choice of for_each(), as a table.
-echo "Writing the table of the fastest algorithms"
-python ./plot/table_fastest.py "${dir_args[@]}" --csv "${OUT}/fastest_${SINK}.csv" \
-  --md "${OUT}/fastest_${SINK}.md" --tex "${OUT}/fastest_${SINK}.tex"
 
 # ------------------------------------------------------------
 # Genome sweep: for_each(), one k-mer per call, on the genome

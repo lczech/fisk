@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Make the figures of the manuscript and its supplement, for the results of the barrier mode, into
-# figures/Manuscript/, named after their figure, e.g. M1a_barrier_ops_linear.png, as PNG, SVG and
-# PDF (the formats are in PLOT_FORMATS, if set, such as "png"). The variants of each figure are
-# listed here, in plot order; plot_summaries.sh has the plots of all others. The figures of the
-# extraction come with one k-mer per call, and those named *_vectors with one SIMD vector of k-mers
-# per call, where the scalar variants call back with one k-mer at a time as well.
+# Make the figures and tables of the manuscript and its supplement, for the results of the barrier
+# mode, into figures/Manuscript/. The figures are named after their figure, e.g.
+# M1a_barrier_ops_linear.png, as PNG, SVG and PDF (the formats are in PLOT_FORMATS, if set, such as
+# "png"); the variants of each figure are listed here, in plot order; plot_summaries.sh has the
+# plots of all others. The figures of the extraction come with one k-mer per call, and those named
+# *_vectors with one SIMD vector of k-mers per call, where the scalar variants call back with one
+# k-mer at a time as well. The tables, and the numbers that the text quotes, are made by
+# manuscript_numbers.py, which also says where they use other modes.
 
 # Change to top level of git repo.
 # This ensures that the script can be called from any directory.
@@ -77,6 +79,19 @@ dir_args=()
 for run in "${RUNS[@]}"; do
   dir_args+=( --dir "${ROOT}/${run}/${RUN_SUBDIR}" )
 done
+
+# The tables have all CPUs of the figures, and these.
+TABLE_CPUS=( "AMD_EPYC_9684X" "Intel_Core_7_240H" )
+figure_runs=( "${RUNS[@]}" )
+RUNS=()
+for cpu in "${TABLE_CPUS[@]}"; do
+  select_runs "$cpu"
+done
+table_args=( "${dir_args[@]}" )
+for run in "${RUNS[@]}"; do
+  table_args+=( --extra-dir "${ROOT}/${run}/${RUN_SUBDIR}" )
+done
+RUNS=( "${figure_runs[@]}" )
 
 BARS=( ./plot/plot_bars_per_cpu.py --mode main --legend-outside )
 LINES=( ./plot/plot_lines_per_cpu.py "${dir_args[@]}" )
@@ -224,6 +239,14 @@ fi
 # S-cl: CLARK's k-mer loop, as it is and improved.
 files kmer_clark
 figure S-cl "${BARS[@]}" "${args[@]}" --variants "clark_original,clark_improved"
+
+# ------------------------------------------------------------
+# Tables and numbers
+# ------------------------------------------------------------
+
+# S-t, S-t_vectors, S-tm, S-ge, S-dr, and the numbers that the text quotes.
+echo "Writing the tables and numbers"
+run_job noted_call tables python ./plot/manuscript_numbers.py "${table_args[@]}" --out-dir "$OUT"
 
 # ------------------------------------------------------------
 # PDFs and notes
