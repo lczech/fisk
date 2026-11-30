@@ -5,7 +5,8 @@ suites over k, and the bit extraction over the mask weight (popcount) or the num
 (runs). Each variant has its color; Clang is a solid line, GCC a dashed one (GCC 14 and 15 count
 as GCC). The variants that re-extract each k-mer anew, dashed in the single-run plots, are marked
 with crosses instead. Each panel has its own y-range, and one legend above them names the variants and
-the compilers.
+the compilers. With --split-compilers, a row of panels per CPU, with one y-range, and a column per
+compiler; the re-extracting variants are dashed there.
 
 Reads one suite from each given result folder (--dir results/<CPU>/<Compiler>/<mode> with
 --suite), or the given CSVs (--file). Nothing is averaged: each point is one case. The k-mer
@@ -47,6 +48,7 @@ from plot_common import (
     compute_axis_limits,
     convert_for_display,
     infer_compiler,
+    legend_with_compilers,
     parse_case_fields,
     platform_compiler_sort_key,
     platform_from_csv_path,
@@ -106,6 +108,8 @@ def main():
                         "the suite, see suite_title())")
     parser.add_argument("--out", default=None, help="Output image file; if omitted, shows "
                         "interactively")
+    parser.add_argument("--split-compilers", action="store_true",
+                        help="One row of panels per CPU, and one column per compiler")
     add_mode_arg(parser)
     add_variants_arg(parser)
     add_unit_scale_args(parser)
@@ -152,30 +156,48 @@ def main():
     names += [b for b in df["benchmark"].drop_duplicates() if b not in names]
     compilers = [c for c in COMPILER_LINESTYLES if c in set(df["compiler"])]
 
-    ncols = 2 if len(cpus) > 1 else 1
-    nrows = math.ceil(len(cpus) / ncols)
+    split = args.split_compilers
+    # The panels, as (CPU, compilers).
+    if split:
+        panels = [(cpu, [c]) for cpu in cpus for c in compilers]
+        ncols = len(compilers)
+    else:
+        panels = [(cpu, compilers) for cpu in cpus]
+        ncols = 2 if len(cpus) > 1 else 1
+    nrows = math.ceil(len(panels) / ncols)
+
+    def style(name, compiler):
+        """The line style and marker of a variant: re-extracting variants, dashed in the single-run
+        plots and with --split-compilers, get crosses where the line style shows the compiler."""
+        dashed = BENCHMARK_LINESTYLES.get(name) == "dashed"
+        if split:
+            return "dashed" if dashed else "solid", "."
+        return COMPILER_LINESTYLES[compiler], "x" if dashed else "."
+
     fig, axes = plt.subplots(
         nrows, ncols, figsize=(7.5 * ncols, 4.6 * nrows), squeeze=False, layout="constrained",
     )
     label, xlim = X_FIELDS[xfield]
-    for ax, cpu in zip(axes.flat, cpus):
+    # A margin at both ends, for the markers.
+    margin = 0.015 * (xlim[1] - xlim[0])
+    for ax, (cpu, shown) in zip(axes.flat, panels):
         part = df[df["cpu"] == cpu]
+        if part[part["compiler"].isin(shown)].empty:
+            ax.set_visible(False)
+            continue
         for name in names:
-            # Re-extracting variants, dashed in the single-run plots, get crosses here, as the
-            # line style shows the compiler.
-            marker = "x" if BENCHMARK_LINESTYLES.get(name) == "dashed" else "."
-            for compiler in compilers:
+            for compiler in shown:
                 g = part[(part["benchmark"] == name) & (part["compiler"] == compiler)]
                 if g.empty:
                     continue
                 g = g.sort_values("x")
+                linestyle, marker = style(name, compiler)
                 ax.plot(
                     g["x"], g["display_value"], color=BENCHMARK_COLORS.get(name, "black"),
-                    linestyle=COMPILER_LINESTYLES[compiler], marker=marker, markersize=4,
-                    linewidth=1.6,
+                    linestyle=linestyle, marker=marker, markersize=4, linewidth=1.6,
                 )
-        ax.set_title(cpu)
-        ax.set_xlim(*xlim)
+        ax.set_title(f"{cpu}, {shown[0]}" if split else cpu)
+        ax.set_xlim(xlim[0] - margin, xlim[1] + margin)
         ax.set_xlabel(label)
         ax.set_ylabel(ylabel_for_unit(args.unit, suite))
         ax.grid(True, which="both", linestyle="--", alpha=0.4)
@@ -183,21 +205,26 @@ def main():
         y_min, y_max = compute_axis_limits(part["display_value"], args.scale)
         ax.set_ylim(args.y_min if args.y_min is not None else y_min,
                     args.y_max if args.y_max is not None else y_max)
-    for ax in list(axes.flat)[len(cpus):]:
+    for ax in list(axes.flat)[len(panels):]:
         ax.set_visible(False)
 
-    # One legend for all panels: the variants by color (and crosses), then the compilers.
-    handles = [
-        Line2D([], [], color=BENCHMARK_COLORS.get(name, "black"), linewidth=1.6,
-               marker="x" if BENCHMARK_LINESTYLES.get(name) == "dashed" else ".")
-        for name in names
-    ] + [
-        Line2D([], [], color="0.4", linestyle=COMPILER_LINESTYLES[c], linewidth=1.6)
+    # One legend for all panels: the variants by color (and crosses or dashes), then the compilers.
+    handles = []
+    for name in names:
+        linestyle, marker = style(name, "Clang")
+        handles.append(Line2D([], [], color=BENCHMARK_COLORS.get(name, "black"), linewidth=1.6,
+                              linestyle=linestyle, marker=marker))
+    compiler_handles = [
+        Line2D([], [], color="black", linestyle=COMPILER_LINESTYLES[c], linewidth=1.6)
         for c in compilers
     ]
-    labels = [benchmark_label(name) for name in names] + compilers
+    labels = [benchmark_label(name) for name in names]
     title = args.title or suite_title(suite, present, (xfield,), form)
-    title_and_legend(fig, title, handles, labels, 4, handlelength=3)
+    title_and_legend(
+        fig, title, **legend_with_compilers(
+            handles, labels, [] if split else compiler_handles, [] if split else compilers
+        ), handlelength=3,
+    )
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:

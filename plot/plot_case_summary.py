@@ -293,10 +293,10 @@ def make_per_cpu_plot(
                 )
             for xi, row in zip(xpos, rows.itertuples()):
                 if pd.notna(row.mean):
-                    label_bar(ax, xi, row.hi, row.mean, fontsize=9, offset=4 if whiskers else 2)
+                    label_bar(ax, xi, row.hi, row.mean, bar_w, offset=4 if whiskers else 2)
         apply_yscale(ax, scale)
         axis_y_min, axis_y_max = compute_axis_limits(
-            np.concatenate([lo.loc[cpu].values, hi.loc[cpu].values]), scale, LABEL_HEADROOM[scale]
+            np.concatenate([lo.loc[cpu].values, hi.loc[cpu].values]), scale
         )
         ax.set_ylim(
             y_min if y_min is not None else axis_y_min, y_max if y_max is not None else axis_y_max
@@ -306,7 +306,7 @@ def make_per_cpu_plot(
     for ax in axes.flat[len(cpus):]:
         ax.set_visible(False)
 
-    fig.supylabel(ylabel_for_unit(unit, label_suite))
+    ylabel = fig.supylabel(ylabel_for_unit(unit, label_suite))
     # The labels of the variants under the lowest panel of each column only (shared x-axis).
     for col in range(ncols):
         visible = [axes[r][col] for r in range(nrows) if axes[r][col].get_visible()]
@@ -322,6 +322,11 @@ def make_per_cpu_plot(
     if whiskers:
         handles.append(mpl.lines.Line2D([], [], color="black", linewidth=0.8, label="min/max"))
     title_and_legend(fig, title, handles, [h.get_label() for h in handles], len(handles))
+    fit_bar_labels(fig, y_max=y_max)
+    # The label of the y-axes at the middle of the panels.
+    fig.draw_without_rendering()
+    boxes = [ax.get_position() for ax in axes.flat[:len(cpus)]]
+    ylabel.set_y((min(b.y0 for b in boxes) + max(b.y1 for b in boxes)) / 2)
 
     if outpath:
         fig.savefig(outpath, dpi=200)

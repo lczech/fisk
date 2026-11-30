@@ -28,7 +28,6 @@ import pandas as pd
 sys.path.insert(0, '.')
 from plot_common import (
     COMPILER_ORDER,
-    LABEL_HEADROOM,
     PLATFORM_ORDER,
     add_unit_scale_args,
     apply_unit_scale_suffix,
@@ -36,6 +35,7 @@ from plot_common import (
     color_for_platform,
     compute_axis_limits,
     convert_for_display,
+    fit_bar_labels,
     hatch_for_compiler,
     infer_compiler,
     infer_platform,
@@ -150,7 +150,7 @@ def main():
                     hatch=hatch_for_compiler(family), edgecolor="white", linewidth=0, zorder=3,
                 )
                 value = values[rows.index[0]]
-                label_bar(ax, i - 0.4 + width * (j + 0.5), value, value)
+                label_bar(ax, i - 0.4 + width * (j + 0.5), value, value, width)
         ax.set_xticks(range(len(cpus)), [
             infer_platform(c) if infer_platform(c) != "Other" else c for c in cpus
         ])
@@ -158,9 +158,8 @@ def main():
         ax.set_title(title)
         ax.grid(True, axis="y", which="major", linestyle="--", alpha=0.5, zorder=0)
         apply_yscale(ax, args.scale)
-        y_min, y_max = compute_axis_limits(
-            values[part.index], args.scale, LABEL_HEADROOM[args.scale]
-        )
+        # The rows, of the k-mers and of the spaced k-mers, have one range each.
+        y_min, y_max = compute_axis_limits(values[df["kind"] == kind], args.scale)
         ax.set_ylim(args.y_min if args.y_min is not None else y_min,
                     args.y_max if args.y_max is not None else y_max)
     # The panels of k-mers in the first row, those of spaced k-mers in the second, see PANELS.
@@ -172,6 +171,7 @@ def main():
     ]
     labels = [h.get_label() for h in handles]
     title_and_legend(fig, suite_title("genome_sweep"), handles, labels, len(handles))
+    fit_bar_labels(fig, [list(row) for row in axes], args.y_max)
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:

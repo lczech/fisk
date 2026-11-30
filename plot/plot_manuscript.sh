@@ -145,13 +145,16 @@ figure M2 "${BARS[@]}" "${args[@]}" --case-filter encoding=actg --case-filter la
 
 echo "Plotting the figures of the extraction"
 
-# S-ke: the character encoders, rolling and re-extracting, over k, as time per k-mer on a log scale,
-# as the variants differ by orders of magnitude.
+# S-ke, S-ke-ops: the character encoders, rolling and re-extracting, over k, as time per k-mer and as
+# throughput, on a log scale, as the variants differ by orders of magnitude.
 ENCODERS="rolling_scalar_ifs,rolling_scalar_switch,rolling_scalar_ascii,rolling_scalar_table"
 ENCODERS+=",reextract_scalar_ifs,reextract_scalar_switch,reextract_scalar_ascii"
 ENCODERS+=",reextract_scalar_table"
-UNIT=ns SCALE=log figure S-ke "${LINES[@]}" --suite kmer_extract_ascii_checked \
-  --variants "${ENCODERS},chunked_scalar"
+ENCODERS+=",chunked_scalar"
+UNIT=ns SCALE=log figure S-ke "${LINES[@]}" --split-compilers --suite kmer_extract_ascii_checked \
+  --variants "$ENCODERS"
+SCALE=log figure S-ke-ops "${LINES[@]}" --split-compilers --suite kmer_extract_ascii_checked \
+  --variants "$ENCODERS"
 
 # The figures of both callback forms.
 for form in scalars vectors; do
@@ -217,12 +220,19 @@ files sequence_pack_unchecked
 figure S-ce ./plot/plot_conventions_per_cpu.py "${args[@]}" --mode main --vary encoding \
   --variants "butterfly_scalar,fold_scalar,pext_scalar$(archs direct_double_ "")"
 
-# S-bw, S-bb, S-bo: the bit extraction over the weight and over the blocks of the mask, and the
-# means of both.
-BIT_EXTRACT="pext,bit_loop,byte_lookup,block_shift,block_shift_unrolled2,block_shift_unrolled4"
-BIT_EXTRACT+=",block_shift_unrolled8,butterfly"
-figure S-bw "${LINES[@]}" --suite bit_extract_weights --variants "$BIT_EXTRACT"
-figure S-bb "${LINES[@]}" --suite bit_extract_blocks --variants "$BIT_EXTRACT"
+# S-bw, S-bb, S-bo: the bit extraction over the weight and over the blocks of the mask, also on a log
+# scale (S-bw-log, S-bb-log), and the means of both.
+BIT_EXTRACT="pext,bit_loop,byte_lookup,butterfly,block_shift,block_shift_unrolled2"
+BIT_EXTRACT+=",block_shift_unrolled4,block_shift_unrolled8"
+for spec in "S-bw weights" "S-bb blocks"; do
+  read -r name cases <<< "$spec"
+  for scale in linear log; do
+    suffix=""
+    [[ "$scale" == "log" ]] && suffix="-log"
+    SCALE="$scale" figure "${name}${suffix}" "${LINES[@]}" --split-compilers \
+      --suite "bit_extract_${cases}" --variants "$BIT_EXTRACT"
+  done
+done
 for cases in weights blocks; do
   files "bit_extract_${cases}"
   figure "S-bo-${cases}" "${BARS[@]}" "${args[@]}" --variants "$BIT_EXTRACT"

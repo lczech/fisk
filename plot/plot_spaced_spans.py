@@ -118,7 +118,7 @@ def plot_across_cpus(entries, loaded, suite, args):
     ax.grid(True, which="both", linestyle="--", alpha=0.5)
     title = args.title or f"{suite_title(suite)}: default algorithm"
     title = f"({args.panel}) {title}" if args.panel else title
-    title_and_legend(fig, title, **legend_by_cpu(legend), handlelength=3, fontsize=11)
+    title_and_legend(fig, title, **legend_by_cpu(legend), handlelength=3)
     return fig
 
 
@@ -246,13 +246,12 @@ def main():
         color, linestyle = line_style(name, "Clang" if shown else None)
         handles.append(plt.Line2D([], [], color=color, linestyle=linestyle, linewidth=1.5))
         labels.append(label_for_mode(name, args.mode))
-    for compiler in shown:
-        handles.append(
-            plt.Line2D([], [], color="0.4", linestyle=LINESTYLES[compiler][0], linewidth=1.5)
-        )
-        labels.append(compiler)
+    compiler_handles = [
+        plt.Line2D([], [], color="black", linestyle=LINESTYLES[c][0], linewidth=1.5) for c in shown
+    ]
     title_and_legend(
-        fig, args.title or suite_title(suite, form=form), handles, labels, 2 * ncols,
+        fig, args.title or suite_title(suite, form=form),
+        **legend_with_compilers(handles, labels, compiler_handles, shown, 2 * ncols),
         handlelength=3,
     )
 

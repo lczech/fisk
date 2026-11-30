@@ -125,7 +125,7 @@ def plot_grid(df, keys, args):
     ncols = 2
     nrows = (len(keys) + ncols - 1) // ncols
     fig, axes = plt.subplots(
-        nrows, ncols, figsize=(14, 5 * nrows), sharex=True, sharey=True, squeeze=False,
+        nrows, ncols, figsize=(14, 5 * nrows), sharex=True, squeeze=False,
         layout="constrained",
     )
     platforms = sorted(df["platform"].unique(), key=platform_compiler_sort_key)
@@ -160,11 +160,14 @@ def plot_grid(df, keys, args):
         ax.set_xlabel("Input length [nucleotides]")
     for ax, key in zip(axes.flat, keys):
         ax.set_ylabel(ylabel_for_unit(args.unit, noun=SERIES_NOUNS[key]))
-    apply_yscale(axes[0][0], args.scale)
-    plotted = df[df["series"].isin(keys) & df["callback"].isin(callbacks)]
-    y_min, y_max = compute_axis_limits(plotted["display_value"], args.scale)
-    axes[0][0].set_ylim(args.y_min if args.y_min is not None else y_min,
-                        args.y_max if args.y_max is not None else y_max)
+    # The panels of the k-mers have one range, and those of the spaced k-mers.
+    for ax, key in zip(axes.flat, keys):
+        same = [k for k in keys if SERIES_NOUNS[k] == SERIES_NOUNS[key]]
+        plotted = df[df["series"].isin(same) & df["callback"].isin(callbacks)]
+        y_min, y_max = compute_axis_limits(plotted["display_value"], args.scale)
+        apply_yscale(ax, args.scale)
+        ax.set_ylim(args.y_min if args.y_min is not None else y_min,
+                    args.y_max if args.y_max is not None else y_max)
 
     # The CPUs and compilers, and the two callbacks if there are both, in one legend above the
     # panels.

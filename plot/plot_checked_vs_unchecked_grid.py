@@ -166,11 +166,11 @@ def main():
                 )
                 for x, value in zip(xpos, vals):
                     if pd.notna(value):
-                        label_bar(ax, x, value, value, fontsize=9)
+                        label_bar(ax, x, value, value, width)
             ax.set_xticks(range(len(shown)), [tick_label(t) for t in shown], rotation=45,
                           ha="right")
             ax.set_xlim(-0.6, len(shown) - 0.4)
-            y_min, y_max = compute_axis_limits(values, args.scale, LABEL_HEADROOM[args.scale])
+            y_min, y_max = compute_axis_limits(values, args.scale)
             ax.set_ylim(
                 args.y_min if args.y_min is not None else y_min,
                 args.y_max if args.y_max is not None else y_max,
@@ -180,7 +180,7 @@ def main():
                 ax.set_title(cpu)
             if c == 0:
                 suite = os.path.splitext(ROWS[row][args.input])[0]
-                name = row
+                name = f"{row}, k = {FIXED_POINT['k']}" if row == "k-mers" else row
                 if suite.endswith("_multi"):
                     masks = masks_per_position(args.dir, FIXED_POINT["mask_set"])
                     name = row.replace("several masks", f"{masks} masks per position")
@@ -201,6 +201,7 @@ def main():
         fig, args.title or f"Checked vs. unchecked, {input_name}", handles,
         [h.get_label() for h in handles], len(handles),
     )
+    fit_bar_labels(fig, y_max=args.y_max)
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:

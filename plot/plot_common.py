@@ -1721,6 +1721,8 @@ def suite_title(suite: str, paths=(), vary=(), form: str | None = None) -> str:
     )
     if "k" in fields and "k" not in vary:
         title += f", k = {FIXED_POINT['k']}"
+    elif tuple(vary) == ("k",):  # The x-axis.
+        title += ", over k"
     if suite in BIT_EXTRACT_FIELDS:
         field, over, mean = BIT_EXTRACT_FIELDS[suite]
         title += over if field in vary else mean
@@ -1753,10 +1755,9 @@ def compute_axis_limits(values, scale: str, headroom: float = 1.05) -> tuple[flo
     Data-driven (y_min, y_max) for an axis showing `values` (already converted to display units)
     on the given `scale` ("linear" or "log"):
     - linear: floor at 0, ceiling at max(values) * headroom.
-    - log: floor and ceiling both get the same proportional headroom below/above the data's real
-      (positive) min/max. The limits themselves need not land on a round power of ten --
-      Matplotlib's log tick locator (see apply_yscale()) still places major ticks at the enclosing
-      powers of ten regardless, leaving a little blank space near the axis edges.
+    - log: from the tick below the (positive) min to the tick above the max, see apply_yscale(), so
+      that the lowest and highest values are between labeled ticks, with a margin of 5% of the
+      height on both sides.
     Non-finite values are dropped (and non-positive ones too, for "log", since they're undefined
     on a log axis); an empty plot stops the script.
     """
@@ -1772,8 +1773,19 @@ def compute_axis_limits(values, scale: str, headroom: float = 1.05) -> tuple[flo
     if scale == "linear":
         return 0.0, vmax * headroom
 
-    vmin = float(arr.min())
-    return vmin / headroom, vmax * headroom
+    def tick(value, above):
+        """The tick next to `value`: the smallest one at or above it, or the largest at or below."""
+        decade = 10.0 ** math.floor(math.log10(value))
+        steps = [decade * step for step in (1, 2, 5, 10)]
+        if above:
+            return next(s for s in steps if s >= value * (1 - 1e-9))
+        return next(s for s in reversed(steps) if s <= value * (1 + 1e-9))
+
+    low, high = tick(float(arr.min()), above=False), tick(vmax, above=True)
+    if low == high:
+        low /= 2
+    margin = (high / low) ** 0.05
+    return low / margin, high * margin
 
 
 def _log_tick_formatter(value: float, _pos=None) -> str:
@@ -1809,18 +1821,68 @@ def significant(value, digits=3):
     return f"{value:.{decimals}f}"
 
 
-def label_bar(ax, x, y, value, text=None, fontsize=10, offset=2) -> None:
-    """Write the value of a bar, with two significant digits, or `text`, upright, `offset` points
-    above (x, y), the end of the bar or of its whisker; the limits of the axis leave room for it
-    with LABEL_HEADROOM."""
-    ax.annotate(
+# The width of the printed figures in inches, and the font sizes there, in points: of the values of
+# the bars, where they are as wide as that, and of the legends.
+PRINT_WIDTH = 6.7
+PRINT_LABEL_SIZE = 6
+PRINT_LEGEND_SIZE = 6.5
+
+
+def print_size(fig, points: float) -> float:
+    """The font size in a figure that has `points` when the figure is printed at PRINT_WIDTH."""
+    return points * fig.get_figwidth() / PRINT_WIDTH
+
+
+def label_bar(ax, x, y, value, width, text=None, offset=2) -> None:
+    """Write the value of a bar of the given `width`, with two significant digits, or `text`,
+    upright, `offset` points above (x, y), the end of the bar or of its whisker. fit_bar_labels()
+    sets its size."""
+    label = ax.annotate(
         text or significant(value, 2), (x, y), xytext=(0, offset), textcoords="offset points",
-        ha="center", va="bottom", rotation=90, fontsize=fontsize, zorder=5, annotation_clip=False,
+        ha="center", va="bottom", rotation=90, zorder=5, annotation_clip=False,
     )
+    label.bar_width = width
 
 
-# The headroom of the y-axis of bars with values above them, for compute_axis_limits(), by scale.
-LABEL_HEADROOM = {"linear": 1.18, "log": 1.6}
+def fit_bar_labels(fig, groups=None, y_max=None) -> None:
+    """
+    Set the size of the labels of label_bar() of a figure, once it has its layout: that of
+    PRINT_LABEL_SIZE, or smaller where the bars are narrower, the same in the whole figure; and
+    raise the upper limits of the y-axes until the labels fit in, unless `y_max` fixes them. The
+    axes of each of the `groups`, lists of axes, have one range; by default, each has its own.
+    """
+    labels = {
+        ax: [t for t in ax.texts if hasattr(t, "bar_width")] for ax in fig.axes if ax.get_visible()
+    }
+    fig.draw_without_rendering()
+    size = print_size(fig, PRINT_LABEL_SIZE)
+    for ax, texts in labels.items():
+        for t in texts:
+            (x0, _), (x1, _) = ax.transData.transform([(0, 0.1), (t.bar_width, 0.1)])
+            # The digits, of about 0.73 of the font size, with some space between the bars.
+            size = min(size, (x1 - x0) / fig.dpi * 72 / 0.95)
+    for texts in labels.values():
+        for t in texts:
+            t.set_fontsize(size)
+    if y_max is not None:
+        return
+    fig.draw_without_rendering()
+    renderer = fig.canvas.get_renderer()
+    for group in groups if groups is not None else [[ax] for ax in labels]:
+        top = max(ax.get_ylim()[1] for ax in group)
+        for ax in group:
+            box = ax.get_window_extent(renderer)
+            to_scale = ax.transScale.transform  # The y values on the scale of the axis.
+            low = to_scale((1, ax.get_ylim()[0]))[1]
+            for t in labels[ax]:
+                end = to_scale((1, t.xy[1]))[1]
+                # The part of the height of the axes that the end of the label is above the bar.
+                part = (t.get_window_extent(renderer).y1 - ax.transData.transform(t.xy)[1])
+                part = min(part / box.height + 0.01, 0.8)
+                needed = low + (end - low) / (1 - part)
+                top = max(top, ax.transScale.inverted().transform((1, needed))[1])
+        for ax in group:
+            ax.set_ylim(top=top)
 
 
 def wrap_title(title: str, width: float) -> str:
@@ -1838,11 +1900,18 @@ def wrap_title(title: str, width: float) -> str:
 def title_and_legend(fig, title: str, handles, labels, ncol: int, **kwargs) -> None:
     """Add the title and, below it, the legend to a figure with constrained layout, above its
     panels, which keep their size, as the figure grows by the height of both. (The legend places
-    "outside" of constrained layout overlap with the title.)"""
+    "outside" of constrained layout overlap with the title.) The legend has the size of
+    PRINT_LEGEND_SIZE, but at least that of the other plots, or smaller where it does not fit."""
     text = fig.suptitle(wrap_title(title, fig.get_figwidth() - 0.4), va="top")
-    legend = fig.legend(handles, labels, ncol=ncol, loc="upper center", frameon=False,
-                        borderaxespad=0, **kwargs)
     renderer = fig.canvas.get_renderer()
+    size = max(mpl.rcParams["legend.fontsize"], print_size(fig, PRINT_LEGEND_SIZE))
+    while True:
+        legend = fig.legend(handles, labels, ncol=ncol, loc="upper center", frameon=False,
+                            borderaxespad=0, fontsize=size, **kwargs)
+        if legend.get_window_extent(renderer).width <= fig.bbox.width or size <= 8:
+            break
+        legend.remove()
+        size -= 0.5
     text_height, legend_height = (
         artist.get_window_extent(renderer).height / fig.dpi for artist in (text, legend)
     )
@@ -1871,6 +1940,20 @@ def legend_by_cpu(entries) -> dict:
     places = [found.get((cpu, c), empty) for cpu in cpus for c in compilers]
     return {"handles": [h for h, _ in places], "labels": [l for _, l in places],
             "ncol": len(cpus)}
+
+
+def legend_with_compilers(handles, labels, compiler_handles, compilers, columns=4) -> dict:
+    """The handles, labels and number of columns of a legend of variants, in up to `columns`
+    columns, and of compilers, which are below each other in a column of their own."""
+    rows = max(len(compilers), math.ceil(len(labels) / columns))
+    empty = mpl.patches.Patch(visible=False)
+    out = {"handles": [], "labels": [], "ncol": 0}
+    for part_handles, part_labels in ((handles, labels), (compiler_handles, compilers)):
+        missing = -len(part_labels) % rows
+        out["handles"] += [*part_handles, *[empty] * missing]
+        out["labels"] += [*part_labels, *[""] * missing]
+    out["ncol"] = len(out["labels"]) // rows
+    return out
 
 
 def add_unit_scale_args(parser: argparse.ArgumentParser) -> None:
@@ -1955,20 +2038,21 @@ def plot_axis_grid(
         title += f": {default_title}" if default_title else ""
     draw_axis_grid(
         loaded, axis_labels, axis_colors, title, outpath, unit, scale, y_min, y_max,
-        xtick_label=xtick_label, noun=noun,
+        xtick_label=xtick_label, noun=noun, range_of=lambda label: label.rpartition(", ")[0],
     )
 
 
 def draw_axis_grid(
     loaded, axis_labels, axis_colors, title, outpath, unit, scale, y_min, y_max,
-    xtick_label=lambda t: t, noun=None, ncols=2, value_text=None,
+    xtick_label=lambda t: t, noun=None, ncols=2, value_text=None, range_of=lambda label: label,
 ):
     """
     The figure of plot_axis_grid(), of the panels `loaded`, as (panel title, suite, pivot), in at
     most `ncols` columns. `axis_labels`/`axis_colors` map each axis value to its legend label and bar
     color; `xtick_label` maps a technique to its tick label; the unit of the axis is that of the
-    suite, or `noun`, see ylabel_for_unit(). Each panel has its own y-range. The value of each bar
-    is written above it, or the text `value_text(panel title, technique, axis value, value)`.
+    suite, or `noun`, see ylabel_for_unit(). The panels with the same `range_of(panel title)`, such
+    as those of one CPU, share their y-range. The value of each bar is written above it, or the text
+    `value_text(panel title, technique, axis value, value)`.
     """
     n = len(loaded)
     ncols = min(n, ncols)
@@ -1981,7 +2065,7 @@ def draw_axis_grid(
         (len(xtick_label(t)) for _, _, pivot in loaded for t in pivot.index), default=0
     )
     panel_width = max(8, 0.35 * n_techniques + 0.12 * n_bars)
-    panel_height = max(6, 3 + 0.1 * label_len)
+    panel_height = max(6, 4.4 + 0.1 * label_len)
     fig, axes = plt.subplots(
         nrows, ncols, figsize=(max(panel_width * ncols, 12), panel_height * nrows), squeeze=False,
         layout="constrained",
@@ -1996,7 +2080,6 @@ def draw_axis_grid(
         axis_names = list(pivot.columns)
         bar_width = 0.8 / max(1, len(axis_names))
         offsets = [(j - (len(axis_names) - 1) / 2.0) * bar_width for j in range(len(axis_names))]
-        axis_y_min, axis_y_max = compute_axis_limits(pivot.values, scale, LABEL_HEADROOM[scale])
 
         for j, axis_name in enumerate(axis_names):
             vals = pivot[axis_name].values
@@ -2007,22 +2090,24 @@ def draw_axis_grid(
             for technique, bar, val in zip(techniques, bars, vals):
                 if pd.notna(val):
                     text = value_text and value_text(label, technique, axis_name, val)
-                    label_bar(ax, bar.get_x() + bar.get_width() / 2.0, val, val, text)
-                    if text and scale == "linear":
-                        # Room for the text, of about 0.08 inches per character, in axes of at least
-                        # 0.65 of the height of the panel.
-                        axes_height = 0.65 * panel_height
-                        room = axes_height - min(0.08 * len(text) + 0.15, 0.8 * axes_height)
-                        axis_y_max = max(axis_y_max, val * axes_height / room)
+                    label_bar(ax, bar.get_x() + bar_width / 2.0, val, val, bar_width, text)
 
         ax.set_title(label)
         ax.set_ylabel(ylabel_for_unit(unit, suite, noun))
         ax.set_xticks(x)
         ax.set_xticklabels([xtick_label(t) for t in techniques], rotation=45, ha="right")
-        ax.set_ylim(
-            y_min if y_min is not None else axis_y_min, y_max if y_max is not None else axis_y_max
-        )
         ax.grid(axis="y", linestyle="--", alpha=0.3)
+
+    groups = {}
+    for idx, (label, _, pivot) in enumerate(loaded):
+        groups.setdefault(range_of(label), []).append((axes[idx // ncols][idx % ncols], pivot))
+    for group in groups.values():
+        axis_y_min, axis_y_max = compute_axis_limits(
+            np.concatenate([pivot.values.ravel() for _, pivot in group]), scale
+        )
+        for ax, _ in group:
+            ax.set_ylim(y_min if y_min is not None else axis_y_min,
+                        y_max if y_max is not None else axis_y_max)
 
     # Hide unused grid cells, if any.
     for idx in range(n, nrows * ncols):
@@ -2031,6 +2116,7 @@ def draw_axis_grid(
     # One legend for all panels, below the title, where it covers no bar.
     handles, labels = axes[0][0].get_legend_handles_labels()
     title_and_legend(fig, title, handles, labels, len(labels))
+    fit_bar_labels(fig, [[ax for ax, _ in group] for group in groups.values()], y_max)
 
     if outpath:
         fig.savefig(outpath, dpi=300)

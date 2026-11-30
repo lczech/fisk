@@ -392,9 +392,7 @@ def main(argv=None) -> None:
     values = pivot.values.flatten()
     if others is not None:
         values = np.concatenate([values, others.values.flatten()])
-    default_y_min, default_y_max = compute_axis_limits(
-        values, args.scale, LABEL_HEADROOM[args.scale]
-    )
+    default_y_min, default_y_max = compute_axis_limits(values, args.scale)
     YMIN = args.y_min if args.y_min is not None else default_y_min
     if args.y_max is not None:
         YLIM = args.y_max
@@ -465,7 +463,7 @@ def main(argv=None) -> None:
         cut_scale = YMAX / 10.0
         for xi, v in zip(xpos, vals):
             if pd.notna(v) and v <= YMAX:
-                label_bar(ax, xi, v, v, fontsize=9)
+                label_bar(ax, xi, v, v, bar_w)
         for xi, shown_v, true_v, bar in zip(xpos, plot_vals, vals, bars):
             if pd.notna(true_v) and true_v > YMAX:
                 x_left = bar.get_x()
@@ -560,7 +558,7 @@ def main(argv=None) -> None:
     if args.panel:
         title = f"({args.panel}) {title}"
 
-    title = wrap_title(title, fig.get_figwidth() - 2)
+    title = wrap_title(title, fig.get_figwidth() - 1.6)
     ax.set_title(title)
     ax.set_ylabel(ylabel_for_unit(args.unit, suite))
     ax.set_xticks(x)
@@ -568,9 +566,6 @@ def main(argv=None) -> None:
 
     apply_yscale(ax, args.scale)
     ax.set_ylim(YMIN, YLIM)
-    if args.scale == "linear" and YLIM <= 20:
-        step = nice_tick_step(YMAX)
-        ax.set_yticks(np.arange(0, YMAX + step / 2, step))
 
     ax.grid(axis="y", linestyle="--", alpha=0.3)
 
@@ -606,6 +601,11 @@ def main(argv=None) -> None:
         fig.subplots_adjust(left=0.07, right=0.99, bottom=0.28, top=0.94)
     else:
         fig.tight_layout(pad=0.1, w_pad=0.1, h_pad=0.1)
+    fit_bar_labels(fig, y_max=args.y_max)
+    top = YMAX if args.y_max is not None else ax.get_ylim()[1]
+    if args.scale == "linear" and top <= 20:
+        step = nice_tick_step(top)
+        ax.set_yticks(np.arange(0, top * (1 + 1e-9), step))
 
     if args.out:
         out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
