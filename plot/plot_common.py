@@ -315,14 +315,28 @@ DUOHASH_MASK_SETS = ["W10L15", "W14L31", "W18L31", "W22L31", "W26L31", "W32L45"]
 # names here.
 DUOHASH_SUITES = {"single": "duohash_single", "multi": "duohash_multi"}
 
+# The length of the reads of the DuoHash benchmark, which are all of the same length (the benchmark
+# program of our fork, example/benchmark.cpp, generates them).
+DUOHASH_READ_LENGTH = 150
+
 
 def read_duohash_csv(path) -> pd.DataFrame:
     """
     The rows of a DuoHash best_of_3.csv in the shape of the suites: its suites as in
     DUOHASH_SUITES, and the mask set of its case, such as "W22L31", as "mask_set=3;span=31", with
-    the index of DUOHASH_MASK_SETS. The file has none of the other columns of the suites. Stops on
-    an unknown suite or mask set, and on a file that is not a best_of_3.csv with the columns of
-    scripts/duohash_best_of_3.py, each (suite, case, benchmark) once and positive times.
+    the index of DUOHASH_MASK_SETS. The times are per spaced k-mer, see below. The file has none of
+    the other columns of the suites. Stops on an unknown suite or mask set, and on a file that is
+    not a best_of_3.csv with the columns of scripts/duohash_best_of_3.py, each (suite, case,
+    benchmark) once and positive times.
+
+    The benchmark program of our fork divides its time by the number of input bases (and seeds),
+    but a read of L bases has only L - span + 1 spaced k-mers per seed, which is what the suites of
+    fisk count. With its short reads, the two units differ by L / (L - span + 1), which is 1.25 for
+    span 31 and 1.42 for span 45: without the conversion, DuoHash would look faster than it is,
+    and the figures and tables would compare times per different things. The conversion is exact,
+    without a rerun, as all reads have the same length and all masks of a set the same span. The
+    unit is ours, not that of the DuoHash program, which reports total times only. All else in the
+    time stays: the reads are 150 bases, and the methods allocate and store all results per read.
     """
     if Path(path).name != "best_of_3.csv":
         raise SystemExit(f"{path}: the DuoHash results to plot are best_of_3.csv, not the runs")
@@ -337,6 +351,8 @@ def read_duohash_csv(path) -> pd.DataFrame:
     if unknown:
         raise SystemExit(f"Unknown DuoHash suites or mask sets in {path}: {unknown}")
     df["suite"] = df["suite"].map(DUOHASH_SUITES)
+    spans = df["case"].str.split("L").str[1].astype(int)
+    df["ns_per_op"] *= DUOHASH_READ_LENGTH / (DUOHASH_READ_LENGTH - spans + 1)
     df["case"] = df["case"].map(
         lambda name: f"mask_set={DUOHASH_MASK_SETS.index(name)};span={name.split('L')[1]}"
     )
@@ -1532,15 +1548,15 @@ BENCHMARK_COLORS.update(SEQUENCE_PACK_COLORS)
 # The unit of each suite: what one ns_per_op is per (see the .units_fn() of each suite in
 # benchmarks/*/bench.cpp), as the noun of its throughput, for the axis labels; the checked and
 # unchecked suite of a pair share theirs. The multi-mask suites are per spaced k-mer, that is, per
-# mask and position; DuoHash's benchmark is per input base and seed.
+# mask and position, as are the DuoHash ones, as read_duohash_csv() converts them.
 SUITE_UNIT_NOUN = {
     "bit_extract_blocks" : "bit extractions",
     "bit_extract_weights": "bit extractions",
     "char_encoder"       : "nucleotides",
     "for_each_scaling"   : "k-mers",
     "kmer_clark"         : "k-mers",
-    "duohash_single"     : "input bases and seeds",
-    "duohash_multi"      : "input bases and seeds",
+    "duohash_single"     : "spaced k-mers",
+    "duohash_multi"      : "spaced k-mers",
 }
 for _check in ("checked", "unchecked"):
     SUITE_UNIT_NOUN[f"kmer_extract_ascii_{_check}"] = "k-mers"
@@ -1556,14 +1572,7 @@ UNIT_NOUN_SINGULAR = {
     "spaced k-mers"        : "spaced k-mer",
     "nucleotides"          : "nucleotide",
     "bit extractions"      : "bit extraction",
-    "input bases and seeds": "input base and seed",
     "k-mers and spaced k-mers": "k-mer or spaced k-mer",
-}
-
-# The note on the axis of the suites whose unit is not ours.
-UNIT_NOTE = {
-    "duohash_single": "DuoHash's unit",
-    "duohash_multi" : "DuoHash's unit",
 }
 
 # Fixed divisor for throughput display: always giga-<unit>/s, even for the couple of suites whose
@@ -1620,13 +1629,11 @@ def without_check(suite: str) -> str:
 def ylabel_for_unit(unit: str, suite: str | None = None, noun: str | None = None) -> str:
     """Y-axis label for the selected --unit, both with the noun of the suite, or the given `noun`:
     "Time per <noun> [ns]" for "ns", such as "Time per k-mer [ns]", or "Throughput [G <noun>/s]"
-    for "ops"; with the note of UNIT_NOTE, if any."""
+    for "ops"."""
     noun = noun or unit_noun_for_suite(suite)
     if unit == "ns":
-        label = f"Time per {UNIT_NOUN_SINGULAR[noun]} [ns]"
-    else:
-        label = f"Throughput [{THROUGHPUT_PREFIX} {noun}/s]"
-    return f"{label}\n({UNIT_NOTE[suite]})" if suite in UNIT_NOTE else label
+        return f"Time per {UNIT_NOUN_SINGULAR[noun]} [ns]"
+    return f"Throughput [{THROUGHPUT_PREFIX} {noun}/s]"
 
 
 # The title of each suite: what it extracts, from which input, with which check. suite_title()
