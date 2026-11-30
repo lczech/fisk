@@ -36,6 +36,7 @@ import argparse
 import html
 import math
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from itertools import product
@@ -314,7 +315,7 @@ class Table:
             for a, b in (("\\", r"\textbackslash{}"), ("_", r"\_"), ("&", r"\&"), ("%", r"\%"),
                          ("#", r"\#")):
                 text = text.replace(a, b)
-            return text
+            return re.sub(r"'(\w+)'", r"`\1'", text)  # Opening quotes.
         spec = "".join("r" if c.format else "l" for c in self.columns)
         out = [rf"% {self.name}. {self.title}. {self.caption}", rf"\begin{{tabular}}{{{spec}}}"]
         if any(c.group for c in self.columns):
@@ -579,8 +580,8 @@ def duohash_table(directories):
         "our fork uses random reads of 150 bases, and its methods allocate and store all results "
         "per read; its times are converted from input bases to spaced k-mers. As DuoHash stores "
         "its results, and fisk passes them to a callback, the write mode, where the callback "
-        "stores the k-mers, is the closest comparison. All other figures and tables show the "
-        "barrier mode only, except S-tm, which compares the modes."
+        "stores the k-mers, is the closest comparison. All other figures and tables of the "
+        "extraction show the barrier mode only, except S-tm, which compares the modes."
     )
     return Table("S-dr", "fisk and DuoHash", caption, columns, pd.DataFrame(out))
 
@@ -652,34 +653,38 @@ def detail_table(directories, name, suite, title, encoding, layout, form):
             for v in variants if v in values.index
         ]
     noun = unit_noun_for_suite(suite)
+    # The suites without an encoding field in their cases run in ACGT only.
+    conditions = [f"{(encoding or 'acgt').upper()} encoding", f"{layout.upper()} layout"]
+    if form:
+        conditions.append("one k-mer per call" if form == "scalars" else "SIMD vectors")
     parameters = [f"k = {FIXED_POINT['k']}"] if suite.startswith("kmer_extract") else []
     if suite.endswith("_single"):
-        parameters.append("the mean over the masks of W22L31")
+        parameters.append("one mask at a time, 1 / the mean time over the masks of W22L31")
     elif suite.endswith("_multi"):
         parameters.append(f"the {masks} masks of W22L31")
-    if encoding:
-        parameters.append(f"{encoding.upper()} encoding")
-    parameters += [f"{layout.upper()} layout"]
-    if form:
-        parameters.append("one k-mer per call" if form == "scalars" else "SIMD vectors")
-        parameters.append("barrier mode")
+    parameters += conditions + (["barrier mode"] if form else [])
     caption = (
         f"Throughput in G {noun}/s, {', '.join(parameters)}; the best of 5 repeats. The largest "
-        "value of each CPU and compiler is bold; a dash means that the CPU does not run the "
-        "variant, such as those with AVX-512."
+        "value of each CPU and compiler, before rounding, is bold; a dash means that the CPU does "
+        "not run the variant."
     )
     if form == "vectors":
         caption += (
-            " The scalar variants, without a SIMD arch, call back with one k-mer at a time also "
-            "with a callback that takes vectors; they are the same as in the table of one k-mer "
+            " The variants without SIMD in their name call back with one k-mer at a time also with "
+            "a callback that takes vectors, and have the same values as in the table of one k-mer "
             "per call."
         )
-    if suite.startswith("kmer_extract_packed"):
-        caption += " The narrow-width helpers run for k up to 29 only."
-    if suite == "sequence_pack_unchecked" and (encoding, layout) != ("actg", "lsb"):
-        caption += " The external packers, which run in ACTG and LSB only, are not in this table."
-    return Table(name, f"All variants: {title}", caption, columns, pd.DataFrame(data),
-                 csv=pd.DataFrame(rows))
+        if suite.startswith("kmer_extract_packed"):
+            caption += " The narrow-width helpers run for k up to 29 only."
+    if suite == "sequence_pack_unchecked":
+        caption += (
+            " The external packers run in the ACTG encoding only, each in one layout, and are in "
+            "the table of that layout."
+        )
+    return Table(
+        name, f"All variants: {title}, {', '.join(conditions)}", caption, columns,
+        pd.DataFrame(data), csv=pd.DataFrame(rows),
+    )
 
 
 def detail_tables(directories):
