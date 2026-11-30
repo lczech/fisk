@@ -1,4 +1,5 @@
-# Parallel plot jobs of plot_run.sh and plot_summaries.sh, sourced by them after log.sh.
+# Parallel plot jobs of plot_run.sh, plot_summaries.sh and plot_manuscript.sh, sourced by them after
+# log.sh.
 #
 # Every plot invocation is independent (own CSV, own --out path, no shared state), so they run
 # concurrently, capped at MAX_JOBS, instead of one at a time. run_job backgrounds a call and notes

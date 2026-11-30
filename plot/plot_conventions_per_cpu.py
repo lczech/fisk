@@ -9,7 +9,7 @@ suite of a pair, are refused. Takes k and the multi-mask set at their FIXED_POIN
 (31, W22L31); averages over the masks left, with each variant of a combination over the same cases
 (the others are left out with a warning); and draws a grid of grouped bar charts: x-axis =
 technique, one bar per combination of the conventions that the suite varies, which are the encoding
-and the layout, or one of them. Only techniques benchmarked with at least two combinations are
+and the layout, or one of them; with --vary, of that one only, with the other at the fixed point. Only techniques benchmarked with at least two combinations are
 shown, as the others have nothing to compare here; directories without any such technique (e.g.
 results from before the encoding and layout were recorded) are skipped.
 
@@ -72,13 +72,13 @@ def combo_axes(fields):
     return axes, labels, colors
 
 
-def load_tables(csv_paths, mode, variants):
+def load_tables(csv_paths, mode, variants, vary):
     """The rows of the tables of one directory, of the variants of `mode` or the given `variants`,
     see select_variants(), with their case split into columns, and the convention fields that they
-    vary."""
+    vary, out of those of `vary`, with the others at the fixed point."""
     df = pd.concat([read_results_csv(p) for p in csv_paths], ignore_index=True)
     require_unique_variants(df)
-    df = at_fixed_point(df, keep=("encoding", "layout"))
+    df = at_fixed_point(df, keep=vary)
     df = select_variants(parse_case_fields(df), mode, variants).copy()
     fields = [f for f in FIELDS if f in df.columns and df[f].nunique() > 1]
     for field, values in FIELDS.items():
@@ -88,14 +88,14 @@ def load_tables(csv_paths, mode, variants):
     return df, fields
 
 
-def load_technique_combo_pivot(csv_paths, unit, mode, variants, fields):
+def load_technique_combo_pivot(csv_paths, unit, mode, variants, vary, fields):
     """
     Load the CSVs of one directory and return (suite, pivot), with pivot index = technique,
     columns = the combinations of `fields` present, values in the display unit. Only techniques
     with at least two combinations are kept. The mean over the other case fields is taken in ns/op
     space, and only then converted, see convert_for_display().
     """
-    df, _ = load_tables(csv_paths, mode, variants)
+    df, _ = load_tables(csv_paths, mode, variants, vary)
     suite = single_suite(df)
     if suite is None:
         raise ValueError(f"Expected the tables of one suite in {csv_paths}")
@@ -134,6 +134,11 @@ def main():
         "--title", default=None,
         help="Figure title override (default: derived from the suite name).",
     )
+    ap.add_argument(
+        "--vary", choices=list(FIELDS), default=None,
+        help="Compare the values of this convention only, with the other one at the fixed point "
+             "(default: both).",
+    )
     add_mode_arg(ap)
     add_variants_arg(ap)
     add_unit_scale_args(ap)
@@ -146,6 +151,7 @@ def main():
         raise SystemExit("No input files. Provide --file ... or --glob ...")
     require_distinct_runs(files)
     form = variants_form(args.variants)
+    vary = (args.vary,) if args.vary else tuple(FIELDS)
 
     # The tables of one directory go into one panel.
     groups = {}
@@ -155,7 +161,8 @@ def main():
     # The conventions that any of the directories vary.
     fields = []
     for paths in groups.values():
-        fields += [f for f in load_tables(paths, args.mode, args.variants)[1] if f not in fields]
+        tables = load_tables(paths, args.mode, args.variants, vary)
+        fields += [f for f in tables[1] if f not in fields]
     fields = [f for f in FIELDS if f in fields]
     # Not an error: a suite with one encoding and layout has nothing to compare here.
     if not fields:
@@ -163,7 +170,7 @@ def main():
         return
 
     def load(paths, unit):
-        return load_technique_combo_pivot(paths, unit, args.mode, args.variants, fields)
+        return load_technique_combo_pivot(paths, unit, args.mode, args.variants, vary, fields)
 
     usable = []
     for paths in groups.values():

@@ -5,7 +5,8 @@ set -euo pipefail
 #  - the plots of each benchmark run results/<CPU>/<Compiler>/<sink>/, in the same folder below
 #    figures/ (plot_run.sh),
 #  - the plots across CPUs and compilers, for each sink mode, in figures/Summaries/
-#    (plot_summaries.sh, which has the list of CPUs to show),
+#    (plot_summaries.sh; the list of CPUs to show is in runs.sh),
+#  - the figures of the manuscript, in figures/Manuscript/ (plot_manuscript.sh),
 #  - copies of the plots of the runs, grouped by plot, in figures/Collect/ (collect.sh).
 
 # Change to top level of git repo.
@@ -25,5 +26,8 @@ for sink in sum barrier write; do
   echo "Plotting the summaries of ${sink}"
   ./plot/plot_summaries.sh "$sink"
 done
+echo
+echo "Plotting the figures of the manuscript"
+./plot/plot_manuscript.sh
 echo
 ./plot/collect.sh --all

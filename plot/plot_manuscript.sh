@@ -1,0 +1,241 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Make the figures of the manuscript and its supplement, for the results of the barrier mode, into
+# figures/Manuscript/, named after their figure, e.g. M1a_barrier_ops_linear.png, as PNG, SVG and
+# PDF (the formats are in PLOT_FORMATS, if set, such as "png"). The variants of each figure are
+# listed here, in plot order; plot_summaries.sh has the plots of all others. The figures of the
+# extraction come with one k-mer per call, and those named *_vectors with one SIMD vector of k-mers
+# per call, where the scalar variants call back with one k-mer at a time as well.
+
+# Change to top level of git repo.
+# This ensures that the script can be called from any directory.
+cd `git rev-parse --show-toplevel`
+source plot/log.sh
+
+# Silence some warnings
+export QT_QPA_PLATFORM=xcb
+
+SINK="barrier"
+
+# The RUNS of the CPUs to show, and the functions to build the arguments of the plot calls.
+source plot/runs.sh
+source plot/jobs.sh
+
+OUT="figures/Manuscript"
+mkdir -p "$OUT"
+
+# The unit and scale of the figures, throughput except where noted.
+UNIT="ops"
+SCALE="linear"
+
+# ------------------------------------------------------------
+# Helper functions
+# ------------------------------------------------------------
+
+# The notes of the plot calls, such as the variants that a CPU does not run, as "<figure>: <note>".
+NOTES="$(mktemp)"
+trap 'rm -f "$NOTES" "$JOBS_FAILED"' EXIT
+
+# Run one call of the figure of the given name, and collect its notes.
+noted_call() {
+  local name="$1" messages status=0
+  shift
+  messages="$(mktemp)"
+  "$@" 2> "$messages" || status=$?
+  cat "$messages" >&2
+  sed -n "s/^NOTE: /${name}: /p" "$messages" >> "$NOTES"
+  rm -f "$messages"
+  return "$status"
+}
+
+# Make the figure <name> with the given command, for each format, with --sink and --out, and the
+# further arguments of the call that depend on them, appended.
+figure() {
+  local name="$1" ext
+  shift
+  for ext in "${FORMATS[@]}"; do
+    run_job noted_call "$name" python "$@" --unit "$UNIT" --scale "$SCALE" --sink "$SINK" \
+      --out "${OUT}/${name}.${ext}"
+  done
+}
+
+# The arguments for the tables of one suite, as --file, in args.
+files() {
+  build_file_args "$1.csv"
+}
+
+# The variants <prefix><arch><suffix> of each SIMD arch, after a comma, for the end of a list.
+archs() {
+  local arch
+  for arch in sse2 avx2 avx512 neon; do
+    printf ',%s%s%s' "$1" "$arch" "$2"
+  done
+}
+
+dir_args=()
+for run in "${RUNS[@]}"; do
+  dir_args+=( --dir "${ROOT}/${run}/${RUN_SUBDIR}" )
+done
+
+BARS=( ./plot/plot_bars_per_cpu.py --mode main --legend-outside )
+LINES=( ./plot/plot_lines_per_cpu.py "${dir_args[@]}" )
+
+# ------------------------------------------------------------
+# Main text
+# ------------------------------------------------------------
+
+echo "Plotting the figures of the main text"
+
+# M1: the extraction from ASCII, checked: k-mers, spaced k-mers with one mask and with several, and
+# spaced k-mers over the span, with the variant that for_each_spaced_kmer() picks on each CPU.
+files kmer_extract_ascii_checked
+figure M1a "${BARS[@]}" "${args[@]}" \
+  --variants "rolling_scalar_table,chunked_scalar$(archs chunked_simd_ _scalars)"
+SPACED_MAIN="naive,chunked_scalar_pext,chunked_scalar_butterfly"
+SPACED_MAIN+="$(archs chunked_simd_butterfly_ _scalars)"
+files spaced_kmer_extract_ascii_checked_single
+figure M1b "${BARS[@]}" "${args[@]}" --variants "$SPACED_MAIN"
+files spaced_kmer_extract_ascii_checked_multi
+figure M1c "${BARS[@]}" "${args[@]}" --variants "$SPACED_MAIN"
+files spaced_kmer_extract_ascii_checked_spans
+figure M1d ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus
+
+# M2: packing, in the convention of the external packers.
+PACKERS="butterfly_scalar$(archs direct_double_ "")"
+EXTERNAL="fastdna_pext_unordered,fastdna_pext_unordered_unroll2,cute_mul,cute_movemask"
+files sequence_pack_unchecked
+figure M2 "${BARS[@]}" "${args[@]}" --case-filter encoding=actg --case-filter layout=lsb \
+  --variants "${PACKERS},${EXTERNAL}"
+
+# ------------------------------------------------------------
+# Supplement: k-mers and spaced k-mers
+# ------------------------------------------------------------
+
+echo "Plotting the figures of the extraction"
+
+# S-ke: the character encoders, rolling and re-extracting, over k, as time per k-mer on a log scale,
+# as the variants differ by orders of magnitude.
+ENCODERS="rolling_scalar_ifs,rolling_scalar_switch,rolling_scalar_ascii,rolling_scalar_table"
+ENCODERS+=",reextract_scalar_ifs,reextract_scalar_switch,reextract_scalar_ascii"
+ENCODERS+=",reextract_scalar_table"
+UNIT=ns SCALE=log figure S-ke "${LINES[@]}" --suite kmer_extract_ascii_checked \
+  --variants "${ENCODERS},chunked_scalar"
+
+# The figures of both callback forms.
+for form in scalars vectors; do
+  suffix=""
+  [[ "$form" == "vectors" ]] && suffix="_vectors"
+
+  # S-ka, S-kp: k-mers from ASCII and from packed sequences, over k.
+  figure "S-ka${suffix}" "${LINES[@]}" --suite kmer_extract_ascii_checked \
+    --variants "rolling_scalar_table,chunked_scalar$(archs chunked_simd_ "_$form")"
+  figure "S-kp${suffix}" "${LINES[@]}" --suite kmer_extract_packed_checked \
+    --variants "rolling_scalar,bytewise_scalar$(archs bytewise_simd_ "_$form")"
+
+  # S-ss, S-sm: spaced k-mers from ASCII, with one mask and with several.
+  spaced="naive,rolling_scalar_block_shift_unrolled8,chunked_scalar_pext,chunked_scalar_butterfly"
+  spaced+="$(archs rolling_simd_block_shift_ "_$form")$(archs chunked_simd_butterfly_ "_$form")"
+  files spaced_kmer_extract_ascii_checked_single
+  figure "S-ss${suffix}" ./plot/plot_case_summary.py "${args[@]}" --variants "$spaced"
+  files spaced_kmer_extract_ascii_checked_multi
+  figure "S-sm${suffix}" ./plot/plot_case_summary.py "${args[@]}" --variants "$spaced"
+
+  # S-xa, S-xp: spaced k-mers from ASCII and from packed sequences, over the span.
+  files spaced_kmer_extract_ascii_checked_spans
+  figure "S-xa${suffix}" ./plot/plot_spaced_spans.py "${args[@]}" --mode main --variants \
+    "chunked_scalar_pext,chunked_scalar_butterfly$(archs chunked_simd_butterfly_ "_$form")"
+  files spaced_kmer_extract_packed_checked_spans
+  figure "S-xp${suffix}" ./plot/plot_spaced_spans.py "${args[@]}" --mode main --variants \
+    "bytewise_scalar_pext,bytewise_scalar_butterfly$(archs bytewise_simd_butterfly_ "_$form")"
+
+  # S-fl: for_each() over the input length.
+  files for_each_scaling
+  figure "S-fl${suffix}" ./plot/plot_scaling.py "${args[@]}" --grid all --min-length 64 \
+    --callback "$form"
+done
+
+# S-sv: single k-mers and vectors side by side.
+files spaced_kmer_extract_ascii_checked_single
+both="$(archs chunked_simd_butterfly_ _scalars)$(archs chunked_simd_butterfly_ _vectors)"
+figure S-sv ./plot/plot_vectors_scalars_per_cpu.py "${args[@]}" --variants "${both#,}"
+
+# S-cu: checked and unchecked side by side, from ASCII and from packed sequences.
+for input in ascii packed; do
+  figure "S-cu_${input}" ./plot/plot_checked_vs_unchecked_grid.py "${dir_args[@]}" \
+    --input "$input"
+done
+
+# S-fg: for_each() on the genome, one k-mer per call.
+files genome_sweep
+figure S-fg ./plot/plot_genome_sweep.py "${args[@]}"
+
+# ------------------------------------------------------------
+# Supplement: encodings, layouts, bit extraction
+# ------------------------------------------------------------
+
+echo "Plotting the figures of the encodings, layouts, and bit extraction"
+
+# S-la: the layouts, MSB and LSB, of the k-mers from ASCII.
+files kmer_extract_ascii_checked
+figure S-la ./plot/plot_conventions_per_cpu.py "${args[@]}" --mode main --vary layout \
+  --variants "rolling_scalar_table,chunked_scalar$(archs chunked_simd_ _scalars)"
+
+# S-ce: the encodings, ACGT and ACTG, of the packing.
+files sequence_pack_unchecked
+figure S-ce ./plot/plot_conventions_per_cpu.py "${args[@]}" --mode main --vary encoding \
+  --variants "butterfly_scalar,fold_scalar,pext_scalar$(archs direct_double_ "")"
+
+# S-bw, S-bb, S-bo: the bit extraction over the weight and over the blocks of the mask, and the
+# means of both.
+BIT_EXTRACT="pext,bit_loop,byte_lookup,block_shift,block_shift_unrolled2,block_shift_unrolled4"
+BIT_EXTRACT+=",block_shift_unrolled8,butterfly"
+figure S-bw "${LINES[@]}" --suite bit_extract_weights --variants "$BIT_EXTRACT"
+figure S-bb "${LINES[@]}" --suite bit_extract_blocks --variants "$BIT_EXTRACT"
+for cases in weights blocks; do
+  files "bit_extract_${cases}"
+  figure "S-bo_${cases}" "${BARS[@]}" "${args[@]}" --variants "$BIT_EXTRACT"
+done
+
+# ------------------------------------------------------------
+# Supplement: existing methods
+# ------------------------------------------------------------
+
+echo "Plotting the figures of the existing methods"
+
+# S-dh: DuoHash, for the runs that have it, whose results do not depend on the mode, next to the
+# sink folders, see results/README.md.
+args_duohash=()
+for run in "${RUNS[@]}"; do
+  f="${ROOT}/${run}/DuoHash/best_of_3.csv"
+  if [[ -f "$f" ]]; then
+    args_duohash+=( --file "$f" )
+  else
+    warn "DuoHash/best_of_3.csv missing for ${run}, leaving it out of the DuoHash figures"
+  fi
+done
+if ((${#args_duohash[@]} > 0)); then
+  figure S-dh_single "${BARS[@]}" "${args_duohash[@]}" --suite duohash_single \
+    --variants "naive,FSH,ISSH"
+  figure S-dh_multi "${BARS[@]}" "${args_duohash[@]}" --suite duohash_multi \
+    --variants "naive,FSH,ISSH,FSH_multi,MISSH_v1,MISSH_col,MISSH_row"
+fi
+
+# S-cl: CLARK's k-mer loop, as it is and improved.
+files kmer_clark
+figure S-cl "${BARS[@]}" "${args[@]}" --variants "clark_original,clark_improved"
+
+# ------------------------------------------------------------
+# PDFs and notes
+# ------------------------------------------------------------
+
+wait # every figure is on disk before converting svg -> pdf
+for svg in "$OUT"/*.svg; do
+  svg_to_pdf "$svg"
+done
+
+if [[ -s "$NOTES" ]]; then
+  echo "Notes of the figures:"
+  sort -u "$NOTES" | sed 's/^/  /'
+fi
+finish_jobs

@@ -11,7 +11,8 @@ of one series across CPUs and compilers, see --series, with a line per CSV.
 With --grid, several CSVs give one figure of several series instead, a panel per series: the four
 series as 2x2 (--grid all), or the checked ones side by side (--grid checked). Each panel has a
 line per CPU and compiler, colored by CPU, solid for Clang and dashed for GCC; the callback of one
-k-mer at a time is drawn bold with markers, the one with vectors thin and light.
+k-mer at a time is drawn bold with markers, the one with vectors thin and light. With --callback,
+only the lines of that callback are drawn, bold.
 
 Usage examples:
   python plot/plot_scaling.py --file results/Intel_Core_7_240H/GCC_15/sum/for_each_scaling.csv \\
@@ -123,21 +124,22 @@ def plot_grid(df, keys, args):
         nrows, ncols, figsize=(14, 5 * nrows), sharex=True, sharey=True, squeeze=False
     )
     platforms = sorted(df["platform"].unique(), key=platform_compiler_sort_key)
+    callbacks = [args.callback] if args.callback else list(CALLBACKS)
     for ax, key in zip(axes.flat, keys):
         part = df[df["series"] == key]
         for platform in platforms:
             cpu, compiler = infer_platform(platform), infer_compiler(platform)
-            for callback in CALLBACKS:
+            for callback in callbacks:
                 rows = part[(part["platform"] == platform) & (part["callback"] == callback)]
                 if rows.empty:
                     continue
                 rows = rows.sort_values("length")
-                scalars = callback == "scalars"
+                bold = callback == callbacks[0]
                 ax.plot(
                     rows["length"], rows["display_value"], color=color_for_platform(cpu),
-                    linestyle="--" if compiler == "GCC" else "-", linewidth=2 if scalars else 1,
-                    alpha=1.0 if scalars else 0.45, marker="." if scalars else None,
-                    label=f"{cpu} / {compiler}" if scalars else None,
+                    linestyle="--" if compiler == "GCC" else "-", linewidth=2 if bold else 1,
+                    alpha=1.0 if bold else 0.45, marker="." if bold else None,
+                    label=f"{cpu} / {compiler}" if bold else None,
                 )
         ax.set_xscale("log", base=2)
         ticks = [
@@ -154,19 +156,24 @@ def plot_grid(df, keys, args):
     for ax, key in zip(axes.flat, keys):
         ax.set_ylabel(ylabel_for_unit(args.unit, noun=SERIES_NOUNS[key]))
     apply_yscale(axes[0][0], args.scale)
-    y_min, y_max = compute_axis_limits(df["display_value"], args.scale)
+    plotted = df[df["series"].isin(keys) & df["callback"].isin(callbacks)]
+    y_min, y_max = compute_axis_limits(plotted["display_value"], args.scale)
     axes[0][0].set_ylim(args.y_min if args.y_min is not None else y_min,
                         args.y_max if args.y_max is not None else y_max)
 
-    # The CPUs and compilers, and the two callbacks, in one legend below the panels.
+    # The CPUs and compilers, and the two callbacks if there are both, in one legend below the
+    # panels.
     handles, labels = axes.flat[0].get_legend_handles_labels()
-    handles += [
-        plt.Line2D([], [], color="0.3", linewidth=2, marker="."),
-        plt.Line2D([], [], color="0.3", linewidth=1, alpha=0.45),
-    ]
-    labels += ["one k-mer at a time", "with vectors"]
+    if len(callbacks) > 1:
+        handles += [
+            plt.Line2D([], [], color="0.3", linewidth=2, marker="."),
+            plt.Line2D([], [], color="0.3", linewidth=1, alpha=0.45),
+        ]
+        labels += ["one k-mer at a time", "with vectors"]
     fig.legend(handles, labels, loc="lower center", ncol=5, fontsize=11)
-    fig.suptitle("for_each() over the input length")
+    fig.suptitle(
+        "for_each() over the input length" + (", SIMD vectors" if callbacks == ["vectors"] else "")
+    )
     fig.tight_layout(rect=(0, 0.06 + 0.04 / nrows, 1, 1))
     return fig
 
@@ -191,6 +198,10 @@ def main():
              "ones (1x2), see above",
     )
     parser.add_argument(
+        "--callback", choices=list(CALLBACKS), default=None,
+        help="With --grid: the callback to show (default: both)",
+    )
+    parser.add_argument(
         "--min-length", type=int, default=1024,
         help="Shortest input length to show (default: 1024); shorter ones show mostly the fixed "
              "cost per call",
@@ -211,6 +222,8 @@ def main():
     across = len(files) > 1
     if across and args.series is None and args.grid is None:
         parser.error("--series or --grid is required for several CSVs")
+    if args.callback is not None and args.grid is None:
+        parser.error("--callback is for --grid")
 
     df = pd.concat([load(f) for f in files], ignore_index=True)
     if args.series is not None:
