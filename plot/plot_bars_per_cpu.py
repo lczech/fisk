@@ -597,15 +597,20 @@ def main(argv=None) -> None:
     if len(labels) > 0:
         ax.set_xlim(-0.5, len(benchmarks) - 0.5)
 
-    if args.untight:
-        fig.subplots_adjust(left=0.07, right=0.99, bottom=0.28, top=0.94)
-    else:
-        fig.tight_layout(pad=0.1, w_pad=0.1, h_pad=0.1)
+    def lay_out():
+        if args.untight:
+            fig.subplots_adjust(left=0.07, right=0.99, bottom=0.28, top=0.94)
+        else:
+            fig.tight_layout(pad=0.3)
+
+    lay_out()
     fit_bar_labels(fig, y_max=args.y_max)
     top = YMAX if args.y_max is not None else ax.get_ylim()[1]
     if args.scale == "linear" and top <= 20:
         step = nice_tick_step(top)
         ax.set_yticks(np.arange(0, top * (1 + 1e-9), step))
+    # Again, for the width of the new tick labels.
+    lay_out()
 
     if args.out:
         out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
