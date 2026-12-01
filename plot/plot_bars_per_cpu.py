@@ -339,7 +339,7 @@ def main(argv=None) -> None:
     runs = [platform_from_csv_path(f) for f in files]
     check_variants(
         args.variants, {r: set(df.loc[df["raw_label"] == r, "benchmark"]) for r in runs},
-        lambda b: label_for_mode(b, args.mode),
+        benchmark_label,
     )
 
     # The rows of --mark-other: the same cases as the bars, but with the other value of its field.
@@ -407,12 +407,17 @@ def main(argv=None) -> None:
         YLIM = default_y_max
         YMAX = YLIM
 
-    x = np.arange(len(benchmarks))
-    group_width = 0.8
-    bar_w = group_width / max(1, len(series))
+    # The group of each variant has a bar for each of the series that have the variant, so that its
+    # width depends on their number; the axis is in bars, with a gap between the groups.
+    bar_w = 1.0
+    gap = 1.75
+    present = pivot.notna().values
+    counts = present.sum(axis=1)
+    starts = np.concatenate([[0.0], np.cumsum(counts[:-1] + gap)])
+    x = starts + (counts - 1) / 2
 
     # The axes are at least 4 inches high above the rotated labels of the benchmarks.
-    labels = [label_for_mode(b, args.mode) for b in benchmarks]
+    labels = [benchmark_label(b) for b in benchmarks]
     label_lines = [line for label in labels for line in label.split("\n")]
     fig_height = 4.6 + 0.095 * max(map(len, label_lines))
     fig, ax = plt.subplots(figsize=(max(10, 0.9 * len(benchmarks) + 4), fig_height))
@@ -437,7 +442,9 @@ def main(argv=None) -> None:
         vals = pivot[s].values
         platform, compiler = s.split(" | ", 1)
 
-        xpos = x + (j - (len(series) - 1) / 2.0) * bar_w
+        rows = np.flatnonzero(present[:, j])
+        vals = vals[rows]
+        xpos = starts[rows] + present[rows, :j].sum(axis=1) * bar_w
         plot_vals = [min(v, YMAX) for v in vals]
 
         bars = ax.bar(
@@ -452,7 +459,7 @@ def main(argv=None) -> None:
         )
         if others is not None:
             ax.hlines(
-                [min(v, YMAX) for v in others[s].values], xpos - 0.45 * bar_w, xpos + 0.45 * bar_w,
+                [min(v, YMAX) for v in others[s].values[rows]], xpos - 0.45 * bar_w, xpos + 0.45 * bar_w,
                 color="black", linewidth=1.6, zorder=6,
             )
 
@@ -595,7 +602,7 @@ def main(argv=None) -> None:
 
     # ax.margins(x=0)
     if len(labels) > 0:
-        ax.set_xlim(-0.5, len(benchmarks) - 0.5)
+        ax.set_xlim(-0.5 - gap / 2, starts[-1] + counts[-1] - 0.5 + gap / 2)
 
     def lay_out():
         if args.untight:

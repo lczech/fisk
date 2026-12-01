@@ -35,9 +35,9 @@ from plot_common import (
     apply_unit_scale_suffix,
     apply_yscale,
     at_fixed_point,
+    benchmark_label,
     convert_for_display,
     filter_mode,
-    label_for_mode,
     parse_case_fields,
     platform_compiler_sort_key,
     platform_from_csv_path,
@@ -172,7 +172,7 @@ def plot_grouped_bars(
         offsets = [xi - group_width / 2 + vi * bar_width + bar_width / 2 for xi in x]
         ax.bar(
             offsets, pivot[variant].values, width=bar_width,
-            color=colors[variant], label=label_for_mode(variant, mode),
+            color=colors[variant], label=benchmark_label(variant),
         )
 
     ax.set_xticks(list(x))

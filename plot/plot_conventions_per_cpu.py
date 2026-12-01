@@ -190,7 +190,7 @@ def main():
     check_variants(
         args.variants,
         {platform_from_csv_path(p[0]): set(load(p, args.unit)[1].index) for p in groups.values()},
-        lambda b: label_for_mode(b, args.mode),
+        benchmark_label,
     )
 
     _, labels, colors = combo_axes(fields)
@@ -199,7 +199,7 @@ def main():
         usable, load, labels, colors,
         "per " + " and ".join(fields),
         out, args.unit, args.scale, args.y_min, args.y_max, args.title,
-        xtick_label=lambda t: label_for_mode(t, args.mode), title_vary=fields,
+        xtick_label=benchmark_label, title_vary=fields,
         title_form=form,
     )
 

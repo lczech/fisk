@@ -637,8 +637,7 @@ def read_results_csv(path) -> pd.DataFrame:
 
 # Each plot comes in up to three modes, from the hand-picked variants of the manuscript to all of
 # them. The lists are across all suites, so not all of their variants are in every table.
-#  - "main": the few recommended algorithms and approaches, for the main manuscript, with the short
-#    labels of BENCHMARK_RENAMES_MAIN;
+#  - "main": the few recommended algorithms and approaches, for the main manuscript;
 #  - "supp": the variants for the supplement, with more algorithms for comparison and more detail;
 #  - "full": every variant of the tables, unfiltered, to see what there is.
 # The plot scripts take --mode, see add_mode_arg(), and the plot-all scripts name their outputs
@@ -863,7 +862,12 @@ BENCHMARK_RENAMES = {
     "clark_original"            : "CLARK-S original",
     "clark_improved"            : "CLARK-S improved",
     "pack_then_bytewise_scalar" : "Pack, then bytewise scalar",
-    "pack_then_bytewise_scalar_butterfly" : "Pack, then bytewise scalar, Butterfly",
+    "pack_then_bytewise_scalar_butterfly" : "Pack, then bytewise butterfly",
+    "FSH_multi"                 : "FSH multi",
+    "MISSH_v1"                  : "MISSH v1",
+    "MISSH_col"                 : "MISSH col",
+    "MISSH_col_parallel"        : "MISSH col parallel",
+    "MISSH_row"                 : "MISSH row",
 }
 
 # The words of the parts of the variant names, per slot of the naming scheme, in the order of the
@@ -871,10 +875,10 @@ BENCHMARK_RENAMES = {
 # of the callback or other detail. A name uses any of the slots, each at most once.
 VARIANT_PARTS = {
     "algorithm": {
-        "rolling"   : "Rolling",
-        "reextract" : "Reextract",
-        "bytewise"  : "Bytewise",
-        "chunked"   : "Chunked",
+        "rolling"   : "rolling",
+        "reextract" : "re-extract",
+        "bytewise"  : "bytewise",
+        "chunked"   : "chunked",
     },
     "technique": {
         "scalar" : "scalar",
@@ -882,45 +886,44 @@ VARIANT_PARTS = {
     },
     "encoder": {
         # Character encoders
-        "ascii"           : "ASCII",
-        "ascii_checked"   : "ASCII checked",
-        "ascii_unchecked" : "ASCII unchecked",
-        "ifs"             : "'if'",
-        "switch"          : "'switch'",
-        "table"           : "Lookup table",
+        "ascii"           : "ASCII bit trick",
+        "ascii_checked"   : "ASCII bit trick, checked",
+        "ascii_unchecked" : "ASCII bit trick, unchecked",
+        "ifs"             : "if",
+        "switch"          : "switch",
+        "table"           : "lookup table",
         # Word encoders
-        "butterfly"     : "Butterfly",
+        "butterfly"     : "butterfly",
         "direct"        : "Direct",
         "direct_double" : "DirectDouble",
-        "fold"          : "Fold",
+        "fold"          : "fold",
         # Bit extraction
         "pext"                  : "PEXT",
-        "bit_loop"              : "Bit Loop",
-        "split32"               : "Split32",
-        "byte_lookup"           : "Byte Lookup",
-        "block_shift"           : "Block Shift",
-        "block_shift_unrolled1" : "Block Shift (1x unrolled)",
-        "block_shift_unrolled2" : "Block Shift (2x unrolled)",
-        "block_shift_unrolled4" : "Block Shift (4x unrolled)",
-        "block_shift_unrolled8" : "Block Shift (8x unrolled)",
-        "butterfly"             : "Butterfly",
+        "bit_loop"              : "bit loop",
+        "split32"               : "split32",
+        "byte_lookup"           : "byte lookup",
+        "block_shift"           : "block shift",
+        "block_shift_unrolled1" : "block shift (1x unrolled)",
+        "block_shift_unrolled2" : "block shift (2x unrolled)",
+        "block_shift_unrolled4" : "block shift (4x unrolled)",
+        "block_shift_unrolled8" : "block shift (8x unrolled)",
         "instlatx"              : "InstLatX",
         "zp7"                   : "ZP7",
     },
     "helper": {
-        "narrow_width" : "Narrow-Width",
-        "full_width"   : "Full-Width",
+        "narrow_width" : "narrow width",
+        "full_width"   : "full width",
     },
     "arch": {
         "scalar" : "scalar",
         "sse2"   : "SSE2",
         "avx2"   : "AVX2",
-        "avx512" : "AVX512",
+        "avx512" : "AVX-512",
         "neon"   : "Neon",
     },
     "form": {
-        "vectors"     : "vectors",
-        "scalars"     : "scalars",
+        "vectors"     : "",
+        "scalars"     : "",
         "scratch"     : "scratch buffer",
         "threadlocal" : "thread-local buffer",
     },
@@ -930,10 +933,13 @@ VARIANT_PARTS = {
 def variant_label(name: str) -> str | None:
     """
     The label of a variant from the parts of its name, see VARIANT_PARTS, or None if the name is not
-    made of them. The algorithm and technique come first, then, after a comma, the encoder or
-    extractor, the helper and the arch, and the form in parentheses, such as "Rolling scalar, 'if'",
-    "Bytewise SIMD Narrow-Width SSE2" or "Bytewise SIMD, Butterfly AVX2 (vectors)". Without an
-    algorithm, the name is that of an encoder or extractor, such as "Direct SSE2".
+    made of them: the algorithm, the encoder or extractor, and the arch, such as "Rolling lookup
+    table", "Chunked PEXT" or "Chunked butterfly AVX2", and then the helper and other details, such
+    as in "Bytewise SSE2, full width". The technique is only named where nothing else says it: a
+    variant with an encoder or extractor is scalar, and one with an arch is SIMD, so that "scalar"
+    is in "Chunked scalar" only, and "SIMD" in "Rolling SIMD PEXT" and in "Chunked SIMD, scalar
+    backend". The callback form is not part of the label, as a figure or table has one, and says
+    which. Without an algorithm, the name is that of an encoder or extractor, such as "Fold scalar".
     """
     words = {}
     rest = name
@@ -947,54 +953,20 @@ def variant_label(name: str) -> str | None:
     if rest or not words:
         return None
 
-    head = " ".join(words[s] for s in ["algorithm", "technique"] if s in words)
-    tail = " ".join(words[s] for s in ["encoder", "helper", "arch"] if s in words)
-    sep = ", " if "algorithm" in words and "encoder" in words else " "
-    label = sep.join(w for w in [head, tail] if w)
-    if "form" in words:
+    details = [words["helper"]] if "helper" in words else []
+    if words.get("technique") == "scalar" and "encoder" in words:
+        del words["technique"]
+    elif words.get("technique") == "SIMD" and words.get("arch") == "scalar":
+        details.append("scalar backend")
+        del words["arch"]
+    elif words.get("technique") == "SIMD" and "arch" in words:
+        del words["technique"]
+    label = " ".join(words[s] for s in ["algorithm", "technique", "encoder", "arch"] if s in words)
+    label = ", ".join([label[0].upper() + label[1:]] + details)
+    if words.get("form"):
         label += f" ({words['form']})"
     return label
 
-# The short labels of the main mode, to keep the plots of the main manuscript simple.
-BENCHMARK_RENAMES_MAIN = {
-    # Kmer extract
-
-    # Kmer spaced
-    "naive"                           : "Naive",
-    "pext"                            : "PEXT",
-    "rolling_scalar_pext"             : "PEXT",
-    "bytewise_scalar_pext"            : "PEXT",
-    "pext_scalar"                     : "PEXT",
-    "butterfly"                       : "Butterfly",
-    "rolling_scalar_butterfly"        : "Butterfly",
-    "bytewise_scalar_butterfly"       : "Butterfly",
-
-    "rolling_simd_butterfly_sse2_vectors"          : "SIMD SSE2 (vectors)",
-    "bytewise_simd_butterfly_sse2_vectors"         : "SIMD SSE2 (vectors)",
-    "rolling_simd_butterfly_sse2_scalars"          : "SIMD SSE2 (scalars)",
-    "bytewise_simd_butterfly_sse2_scalars"         : "SIMD SSE2 (scalars)",
-    "rolling_simd_butterfly_avx2_vectors"          : "SIMD AVX2 (vectors)",
-    "bytewise_simd_butterfly_avx2_vectors"         : "SIMD AVX2 (vectors)",
-    "rolling_simd_butterfly_avx2_scalars"          : "SIMD AVX2 (scalars)",
-    "bytewise_simd_butterfly_avx2_scalars"         : "SIMD AVX2 (scalars)",
-    "rolling_simd_butterfly_avx512_vectors"        : "SIMD AVX512 (vectors)",
-    "bytewise_simd_butterfly_avx512_vectors"       : "SIMD AVX512 (vectors)",
-    "rolling_simd_butterfly_avx512_scalars"        : "SIMD AVX512 (scalars)",
-    "bytewise_simd_butterfly_avx512_scalars"       : "SIMD AVX512 (scalars)",
-    "rolling_simd_butterfly_neon_vectors"          : "SIMD Neon (vectors)",
-    "bytewise_simd_butterfly_neon_vectors"         : "SIMD Neon (vectors)",
-    "rolling_simd_butterfly_neon_scalars"          : "SIMD Neon (scalars)",
-    "bytewise_simd_butterfly_neon_scalars"         : "SIMD Neon (scalars)",
-
-    # Kmer extract packed
-    "bytewise_scalar"              : "Scalar",
-    "bytewise_simd_sse2_scalars"   : "SIMD SSE2",
-    "rolling_simd_avx2_scalars"    : "Rolling AVX2",
-    "rolling_simd_neon_scalars"    : "Rolling Neon",
-    "bytewise_simd_avx2_scalars"   : "SIMD AVX2",
-    "bytewise_simd_avx512_scalars" : "SIMD AVX512",
-    "bytewise_simd_neon_scalars"   : "SIMD Neon",
-}
 
 # Stable colors for each implementation / benchmark
 BENCHMARK_COLORS = {
@@ -1448,15 +1420,9 @@ def check_variants(variants: list[str] | None, shown: dict, label) -> None:
             note(f"No variant {name} in {where}")
 
 
-def label_for_mode(name: str, mode: str) -> str:
-    """The label of a variant: the short one of BENCHMARK_RENAMES_MAIN in the main mode, if any."""
-    if mode == "main" and name in BENCHMARK_RENAMES_MAIN:
-        return BENCHMARK_RENAMES_MAIN[name]
-    return benchmark_label(name)
-
-
 def benchmark_label(name: str) -> str:
-    """The label of a variant: that of BENCHMARK_RENAMES, else variant_label(), else its name."""
+    """The label of a variant, the same in every figure and table: that of BENCHMARK_RENAMES, else
+    variant_label(), else its name."""
     if name in BENCHMARK_RENAMES:
         return BENCHMARK_RENAMES[name]
     return variant_label(name) or name
@@ -1510,7 +1476,6 @@ BENCHMARK_RENAMES.update({
     "fastdna_pext_unordered_unroll4": "FastDNA\nunordered PEXT (4x)",
     "cute_mul": "cute-nucleotides\nmul",
     "cute_movemask": "cute-nucleotides\nmovemask",
-    "butterfly": "Butterfly scalar (legacy)",
 })
 
 SEQUENCE_PACK_COLORS = {
@@ -1757,7 +1722,7 @@ def compute_axis_limits(values, scale: str, headroom: float = 1.05) -> tuple[flo
     - linear: floor at 0, ceiling at max(values) * headroom.
     - log: from the tick below the (positive) min to the tick above the max, see apply_yscale(), so
       that the lowest and highest values are between labeled ticks, with a margin of 5% of the
-      height on both sides.
+      height on each side where the values would be closer to the edge than that.
     Non-finite values are dropped (and non-positive ones too, for "log", since they're undefined
     on a log axis); an empty plot stops the script.
     """
@@ -1781,11 +1746,13 @@ def compute_axis_limits(values, scale: str, headroom: float = 1.05) -> tuple[flo
             return next(s for s in steps if s >= value * (1 - 1e-9))
         return next(s for s in reversed(steps) if s <= value * (1 + 1e-9))
 
-    low, high = tick(float(arr.min()), above=False), tick(vmax, above=True)
+    vmin = float(arr.min())
+    low, high = tick(vmin, above=False), tick(vmax, above=True)
     if low == high:
         low /= 2
     margin = (high / low) ** 0.05
-    return low / margin, high * margin
+    return (low if vmin >= low * margin else low / margin,
+            high if vmax <= high / margin else high * margin)
 
 
 def _log_tick_formatter(value: float, _pos=None) -> str:
@@ -1833,12 +1800,11 @@ def print_size(fig, points: float) -> float:
     return points * fig.get_figwidth() / PRINT_WIDTH
 
 
-def label_bar(ax, x, y, value, width, text=None, offset=2) -> None:
-    """Write the value of a bar of the given `width`, with two significant digits, or `text`,
-    upright, `offset` points above (x, y), the end of the bar or of its whisker. fit_bar_labels()
-    sets its size."""
+def label_bar(ax, x, y, value, width, offset=2) -> None:
+    """Write the value of a bar of the given `width`, with two significant digits, upright, `offset`
+    points above (x, y), the end of the bar or of its whisker. fit_bar_labels() sets its size."""
     label = ax.annotate(
-        text or significant(value, 2), (x, y), xytext=(0, offset), textcoords="offset points",
+        significant(value, 2), (x, y), xytext=(0, offset), textcoords="offset points",
         ha="center", va="bottom", rotation=90, zorder=5, annotation_clip=False,
     )
     label.bar_width = width
@@ -2022,6 +1988,12 @@ def plot_axis_grid(
     """
     entries = [(p, platform_from_csv_path(p if isinstance(p, str) else p[0])) for p in csv_paths]
     entries.sort(key=lambda e: platform_compiler_sort_key(e[1]))
+    # The compilers without their version and vendor; folders without one, such as the CI's, as they
+    # are.
+    entries = [
+        (p, f"{run.rpartition(', ')[0]}, {infer_compiler(run)}" if ", " in run else run)
+        for p, run in entries
+    ]
 
     loaded = []
     for csv_path, label in entries:
@@ -2044,15 +2016,14 @@ def plot_axis_grid(
 
 def draw_axis_grid(
     loaded, axis_labels, axis_colors, title, outpath, unit, scale, y_min, y_max,
-    xtick_label=lambda t: t, noun=None, ncols=2, value_text=None, range_of=lambda label: label,
+    xtick_label=lambda t: t, noun=None, ncols=2, range_of=lambda label: label,
 ):
     """
     The figure of plot_axis_grid(), of the panels `loaded`, as (panel title, suite, pivot), in at
     most `ncols` columns. `axis_labels`/`axis_colors` map each axis value to its legend label and bar
     color; `xtick_label` maps a technique to its tick label; the unit of the axis is that of the
     suite, or `noun`, see ylabel_for_unit(). The panels with the same `range_of(panel title)`, such
-    as those of one CPU, share their y-range. The value of each bar is written above it, or the text
-    `value_text(panel title, technique, axis value, value)`.
+    as those of one CPU, share their y-range. The value of each bar is written above it.
     """
     n = len(loaded)
     ncols = min(n, ncols)
@@ -2062,7 +2033,8 @@ def draw_axis_grid(
     n_techniques = max(len(pivot.index) for _, _, pivot in loaded)
     n_bars = max(pivot.size for _, _, pivot in loaded)
     label_len = max(
-        (len(xtick_label(t)) for _, _, pivot in loaded for t in pivot.index), default=0
+        (len(line) for _, _, pivot in loaded for t in pivot.index
+         for line in xtick_label(t).split("\n")), default=0
     )
     panel_width = max(8, 0.35 * n_techniques + 0.12 * n_bars)
     panel_height = max(6, 4.4 + 0.1 * label_len)
@@ -2087,15 +2059,17 @@ def draw_axis_grid(
                 x + offsets[j], np.nan_to_num(vals, nan=0.0), width=bar_width,
                 label=axis_labels[axis_name], color=axis_colors[axis_name],
             )
-            for technique, bar, val in zip(techniques, bars, vals):
+            for bar, val in zip(bars, vals):
                 if pd.notna(val):
-                    text = value_text and value_text(label, technique, axis_name, val)
-                    label_bar(ax, bar.get_x() + bar_width / 2.0, val, val, bar_width, text)
+                    label_bar(ax, bar.get_x() + bar_width / 2.0, val, val, bar_width)
 
         ax.set_title(label)
         ax.set_ylabel(ylabel_for_unit(unit, suite, noun))
         ax.set_xticks(x)
         ax.set_xticklabels([xtick_label(t) for t in techniques], rotation=45, ha="right")
+        # The bars of all panels are of the same width, also where a panel has fewer techniques.
+        middle = (len(techniques) - 1) / 2
+        ax.set_xlim(middle - n_techniques / 2 - 0.1, middle + n_techniques / 2 + 0.1)
         ax.grid(axis="y", linestyle="--", alpha=0.3)
 
     groups = {}

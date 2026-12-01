@@ -92,14 +92,12 @@ def check_consistent(df: pd.DataFrame) -> None:
 
 
 def algorithm_label(algorithm: str) -> str:
-    """The short label of an algorithm of the extractions, such as "PEXT" for
-    for_each_spaced_kmer_ascii_checked_chunked_scalar_pext, or "Butterfly AVX512" for the SIMD
-    butterfly: the input and check are those of the example for all of them, all algorithms from
-    ASCII are chunked, and the extraction of spaced k-mers names the technique."""
+    """The label of an algorithm of the extractions, such as "Chunked PEXT" for
+    for_each_spaced_kmer_ascii_checked_chunked_scalar_pext: the input and check are those of the
+    example for all of them."""
     name = algorithm.removeprefix("for_each_").removeprefix("spaced_").removeprefix("kmer_")
     name = name.removeprefix("ascii_").removeprefix("checked_").removeprefix("unchecked_")
-    return benchmark_label(name).removeprefix("Chunked ").removeprefix("scalar, ").removeprefix(
-        "SIMD, ")
+    return benchmark_label(name)
 
 
 def main():

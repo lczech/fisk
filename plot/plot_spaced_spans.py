@@ -181,7 +181,7 @@ def main():
 
     check_variants(
         args.variants, {label: set(df["benchmark"]) for label, _, df in loaded},
-        lambda b: label_for_mode(b, args.mode),
+        benchmark_label,
     )
 
     # The runs of a CPU share its panel, as (compiler, rows), by the label of the panel. A single
@@ -245,7 +245,7 @@ def main():
         # SIMD PEXT ones in theirs.
         color, linestyle = line_style(name, "Clang" if shown else None)
         handles.append(plt.Line2D([], [], color=color, linestyle=linestyle, linewidth=1.5))
-        labels.append(label_for_mode(name, args.mode))
+        labels.append(benchmark_label(name))
     compiler_handles = [
         plt.Line2D([], [], color="black", linestyle=LINESTYLES[c][0], linewidth=1.5) for c in shown
     ]

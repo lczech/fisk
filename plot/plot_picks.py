@@ -2,8 +2,8 @@
 """
 The default algorithm, which for_each_kmer() and for_each_spaced_kmer() run, and the fastest
 production variant, per CPU and compiler, as two bars next to each other, one panel per block: the
-k-mers, and the spaced k-mers with one mask and with several (W22L31). The fastest bar names its
-variant where it is another one than the default. This is the data of the tables S-tp and
+k-mers, and the spaced k-mers with one mask and with several (W22L31). The label of a run names the
+fastest variant where it is another one than the default. This is the data of the tables S-tp and
 S-tp-vectors, see manuscript_numbers.py, also for the variants to choose from.
 
 Usage example:
@@ -26,18 +26,12 @@ from plot_common import (
     convert_for_display,
     draw_axis_grid,
     require_distinct_runs,
-    significant,
 )
 from manuscript_numbers import BLOCKS, block_titles, note_missing, picks, variant_text
 
 # The bars of a panel, by the column of picks().
 BARS = {"pick": "default algorithm", "fastest": "fastest production variant"}
 BAR_COLORS = {"pick": "#4C72B0", "fastest": "#DD8452"}
-
-
-def short_name(variant):
-    """The label of a production variant, all of which are chunked ones, without that word."""
-    return variant_text(variant).removeprefix("Chunked ")
 
 
 def main():
@@ -62,22 +56,20 @@ def main():
     df = picks(args.dir, args.callback)
     note_missing(args.dir, args.callback)
     titles = block_titles(args.dir)
-    loaded, names = [], {}
+    loaded = []
     for block, suite in BLOCKS.items():
         part = df[df["block"] == block]
-        runs = [f"{r.cpu} / {r.compiler}" for r in part.itertuples()]
+        runs = [
+            f"{r.cpu} / {r.compiler}"
+            + ("" if r.fastest == r.pick else f"\n{variant_text(r.fastest)}")
+            for r in part.itertuples()
+        ]
         pivot = pd.DataFrame(
             {bar: convert_for_display(part[f"{bar}_ns"], args.unit).values for bar in BARS},
             index=runs,
         )
         title = titles[block].replace("spaced", "Spaced", 1)
         loaded.append((title, suite, pivot))
-        for run, r in zip(runs, part.itertuples()):
-            names[title, run] = None if r.fastest == r.pick else short_name(r.fastest)
-
-    def value_text(title, run, bar, value):
-        name = names[title, run] if bar == "fastest" else None
-        return significant(value, 2) + (f" {name}" if name else "")
 
     title = "Default algorithm and fastest production variant, from ASCII, checked, " + (
         "SIMD vectors" if args.callback == "vectors" else "one k-mer per call"
@@ -85,7 +77,7 @@ def main():
     draw_axis_grid(
         loaded, BARS, BAR_COLORS, title,
         apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink),
-        args.unit, args.scale, args.y_min, args.y_max, ncols=1, value_text=value_text,
+        args.unit, args.scale, args.y_min, args.y_max, ncols=1,
     )
 
 

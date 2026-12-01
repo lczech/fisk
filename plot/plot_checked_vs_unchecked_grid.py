@@ -71,14 +71,6 @@ def techniques(row: str, loop: str) -> list[str]:
     ]
 
 
-def tick_label(name: str) -> str:
-    """The label of a technique without what all of a panel share: the loop and the callback."""
-    return (
-        benchmark_label(name).removeprefix("Chunked ").removeprefix("Bytewise ")
-        .removesuffix(" (scalars)")
-    )
-
-
 def lighter(color: str, amount: float = 0.55) -> tuple:
     """`color` mixed with white by `amount`, for the unchecked form."""
     rgb = np.array(mpl.colors.to_rgb(color))
@@ -133,7 +125,7 @@ def main():
     loop = LOOP[args.input]
     # The rows with room for their rotated tick labels.
     heights = [
-        3.8 + 0.09 * max(len(tick_label(t)) for t in techniques(row, loop)) for row in ROWS
+        3.8 + 0.09 * max(len(benchmark_label(t)) for t in techniques(row, loop)) for row in ROWS
     ]
     fig, axes = plt.subplots(
         len(ROWS), len(cpus), figsize=(5.2 * len(cpus), sum(heights)), squeeze=False,
@@ -167,7 +159,7 @@ def main():
                 for x, value in zip(xpos, vals):
                     if pd.notna(value):
                         label_bar(ax, x, value, value, width)
-            ax.set_xticks(range(len(shown)), [tick_label(t) for t in shown], rotation=45,
+            ax.set_xticks(range(len(shown)), [benchmark_label(t) for t in shown], rotation=45,
                           ha="right")
             ax.set_xlim(-0.6, len(shown) - 0.4)
             y_min, y_max = compute_axis_limits(values, args.scale)

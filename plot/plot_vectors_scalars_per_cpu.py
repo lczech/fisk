@@ -30,7 +30,6 @@ If --out is omitted, shows interactively.
 
 import argparse
 import glob
-import re
 import sys
 
 import pandas as pd
@@ -185,7 +184,7 @@ def main():
         usable, load,
         FORM_LABELS, FORM_COLORS, None,
         out, args.unit, args.scale, args.y_min, args.y_max, args.title,
-        xtick_label=lambda t: re.sub(r"^(rolling|bytewise)_simd_", "", t), title_form="both",
+        xtick_label=benchmark_label, title_form="both",
     )
 
 

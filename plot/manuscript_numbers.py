@@ -100,7 +100,7 @@ CALLBACK_NOTE = (
     "Which variant is the fastest depends on what the callback does with the k-mers: in the "
     "barrier mode shown here, each k-mer has to be in a register of its own, for which the SIMD "
     "loops have to unpack their vectors, so that the scalar loop is faster for many k; with "
-    "callbacks that store or add up the k-mers, the SIMD loop is, see S-tm."
+    "callbacks that store or add up the k-mers, the SIMD loop mostly is, see S-tm."
 )
 
 
@@ -212,10 +212,7 @@ def note_missing(directories, form):
 
 
 def variant_text(name):
-    """The label of a variant in the tables, in one line: without its callback form, which the table
-    states."""
-    for form in ("_scalars", "_vectors"):
-        name = name.removesuffix(form)
+    """The label of a variant in the tables, in one line."""
     return benchmark_label(name).replace("\n", " ")
 
 
@@ -394,7 +391,7 @@ def picks_table(directories, form):
     )
     if form == "vectors":
         caption += (
-            "The scalar loops (chunked scalar, PEXT, and the butterfly without SIMD) call back "
+            "The scalar loops (Chunked scalar, Chunked PEXT, and Chunked butterfly) call back "
             "with one k-mer at a time also here. The numbers do not include the work of a consumer "
             "of the vectors."
         )
@@ -441,8 +438,8 @@ def mode_table(directories):
         Column("k", "k"), Column("mode", "Mode"),
         Column("pick_geomean", "geometric mean", "default algorithm (SIMD)", ".2f"),
         Column("pick_worst", "worst", "default algorithm (SIMD)", ".2f"),
-        Column("scalar_geomean", "geometric mean", "chunked scalar", ".2f"),
-        Column("scalar_worst", "worst", "chunked scalar", ".2f"),
+        Column("scalar_geomean", "geometric mean", "Chunked scalar", ".2f"),
+        Column("scalar_worst", "worst", "Chunked scalar", ".2f"),
         Column("pick_faster", "SIMD faster", "", "d"),
         Column("cases", "of cases", "", "d"),
     ]
@@ -665,9 +662,9 @@ def detail_table(directories, name, suite, title, encoding, layout, form):
     )
     if form == "vectors":
         caption += (
-            " The variants without SIMD in their name call back with one k-mer at a time also with "
-            "a callback that takes vectors, and have the same values as in the table of one k-mer "
-            "per call."
+            " The scalar variants, whose names have neither an instruction set nor SIMD, call back "
+            "with one k-mer at a time also with a callback that takes vectors, and have the same "
+            "values as in the table of one k-mer per call."
         )
         if suite.startswith("kmer_extract_packed"):
             caption += " The narrow-width helpers run for k up to 29 only."
