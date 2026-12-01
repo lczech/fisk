@@ -140,17 +140,18 @@ def main():
     for ax, ((kind, inp), title) in zip(axes.flat, PANELS.items()):
         part = df[(df["kind"] == kind) & (df["input"] == inp)]
         for i, cpu in enumerate(cpus):
-            for j, family in enumerate(families):
+            # The bars of the compilers that the CPU has, centered on its tick.
+            present = [f for f in families if f in set(part.loc[part["cpu"] == cpu, "family"])]
+            for j, family in enumerate(present):
                 rows = part[(part["cpu"] == cpu) & (part["family"] == family)]
-                if rows.empty:
-                    continue
+                x = i + width * (j - (len(present) - 1) / 2)
                 ax.bar(
-                    i - 0.4 + width * (j + 0.5), values[rows.index[0]], width=width,
+                    x, values[rows.index[0]], width=width,
                     color=color_for_platform(infer_platform(cpu)),
                     hatch=hatch_for_compiler(family), edgecolor="white", linewidth=0, zorder=3,
                 )
                 value = values[rows.index[0]]
-                label_bar(ax, i - 0.4 + width * (j + 0.5), value, value, width)
+                label_bar(ax, x, value, value, width)
         ax.set_xticks(range(len(cpus)), [
             infer_platform(c) if infer_platform(c) != "Other" else c for c in cpus
         ])

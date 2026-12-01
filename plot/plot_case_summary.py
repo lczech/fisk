@@ -269,13 +269,13 @@ def make_per_cpu_plot(
         layout="constrained",
     )
     x = np.arange(len(impls))
-    group_width = 0.8
+    # The bars of all panels are of the same width, also where a CPU has fewer compilers.
+    bar_w = 0.8 / stats.index.get_level_values("compiler").nunique()
     for ax, cpu in zip(axes.flat, cpus):
         compilers = sorted(
             stats.loc[cpu].index.get_level_values("compiler").unique(),
             key=lambda c: COMPILER_ORDER.index(c) if c in COMPILER_ORDER else len(COMPILER_ORDER),
         )
-        bar_w = group_width / len(compilers)
         for j, compiler in enumerate(compilers):
             rows = pd.DataFrame({
                 "mean": means.loc[(cpu, compiler)], "lo": lo.loc[(cpu, compiler)],
