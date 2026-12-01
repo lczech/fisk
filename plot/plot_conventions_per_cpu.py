@@ -42,19 +42,21 @@ sys.path.insert(0, '.')
 from plot_common import *
 
 
-# The conventions, in the order of the bars. Rows without a field have the first of its values,
-# as for result files from before the field was recorded.
+# The conventions, in the order of the bars, those of the fixed point first. Rows without a field
+# have the value of DEFAULTS, as for result files from before the field was recorded.
 FIELDS = {
     "encoding": ["acgt", "actg"],
-    "layout": ["msb", "lsb"],
+    "layout": ["lsb", "msb"],
 }
+DEFAULTS = {"encoding": "acgt", "layout": "msb"}
 
-# Hue by encoding, shade by layout, for the full combination, also where a suite varies only one.
+# Hue by encoding, shade by layout, for the full combination; the PAIR_COLORS where a suite or
+# figure varies only one of the two.
 COMBO_COLORS = {
-    ("acgt", "msb"): "#4C72B0",
-    ("acgt", "lsb"): "#A1B8DC",
-    ("actg", "msb"): "#DD8452",
-    ("actg", "lsb"): "#F0BFA0",
+    ("acgt", "lsb"): "#4C72B0",
+    ("acgt", "msb"): "#A1B8DC",
+    ("actg", "lsb"): "#DD8452",
+    ("actg", "msb"): "#F0BFA0",
 }
 
 
@@ -70,6 +72,8 @@ def combo_axes(fields):
             axes.append(key)
             labels[key] = " / ".join(values[f].upper() for f in fields)
             colors[key] = COMBO_COLORS[(encoding, layout)]
+    if len(axes) == 2:
+        colors = dict(zip(axes, PAIR_COLORS))
     return axes, labels, colors
 
 
@@ -82,10 +86,10 @@ def load_tables(csv_paths, mode, variants, vary):
     df = at_fixed_point(df, keep=vary)
     df = select_variants(parse_case_fields(df), mode, variants).copy()
     fields = [f for f in FIELDS if f in df.columns and df[f].nunique() > 1]
-    for field, values in FIELDS.items():
+    for field in FIELDS:
         if field not in df.columns:
-            df[field] = values[0]
-        df[field] = df[field].fillna(values[0])
+            df[field] = DEFAULTS[field]
+        df[field] = df[field].fillna(DEFAULTS[field])
     return df, fields
 
 
@@ -142,6 +146,11 @@ def main():
     )
     add_mode_arg(ap)
     add_variants_arg(ap)
+    ap.add_argument(
+        "--per", choices=["run", "technique"], default="run",
+        help="One panel per CPU and compiler (default), or one per technique, with the CPUs on the "
+             "x-axis.",
+    )
     add_unit_scale_args(ap)
     args = ap.parse_args()
 
@@ -200,7 +209,7 @@ def main():
         "per " + " and ".join(fields),
         out, args.unit, args.scale, args.y_min, args.y_max, args.title,
         xtick_label=benchmark_label, title_vary=fields,
-        title_form=form,
+        title_form=form, per=args.per,
     )
 
 

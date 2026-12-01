@@ -43,14 +43,11 @@ from plot_common import *
 FORMS = ["scalars", "vectors"]
 
 FORM_LABELS = {
-    "scalars": "single k-mers (scalars)",
-    "vectors": "vectors",
+    "scalars": "one k-mer per call",
+    "vectors": "SIMD vectors",
 }
 
-FORM_COLORS = {
-    "scalars": "#DD8452",
-    "vectors": "#4C72B0",
-}
+FORM_COLORS = dict(zip(FORMS, PAIR_COLORS))
 
 
 def _technique_forms(df):
@@ -146,6 +143,19 @@ def main():
     )
     add_mode_arg(ap)
     add_variants_arg(ap)
+    ap.add_argument(
+        "--short-labels", action="store_true",
+        help="Label the techniques with what they differ in, see short_label(), and add what they "
+             "have in common to the title: --common.",
+    )
+    ap.add_argument(
+        "--common", default=None, help="The text to add to the title, such as chunked butterfly"
+    )
+    ap.add_argument(
+        "--per", choices=["run", "technique"], default="run",
+        help="One panel per CPU and compiler (default), or one per technique, with the CPUs on the "
+             "x-axis.",
+    )
     add_unit_scale_args(ap)
     args = ap.parse_args()
 
@@ -182,9 +192,9 @@ def main():
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     plot_axis_grid(
         usable, load,
-        FORM_LABELS, FORM_COLORS, None,
+        FORM_LABELS, FORM_COLORS, args.common,
         out, args.unit, args.scale, args.y_min, args.y_max, args.title,
-        xtick_label=benchmark_label, title_form="both",
+        xtick_label=short_label if args.short_labels else benchmark_label, title_form="both", per=args.per,
     )
 
 

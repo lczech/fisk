@@ -128,6 +128,9 @@ COMPILER_HATCHES = {
     "GCC":   "///",
 }
 
+# The color of the compilers in the legends, where the colors are those of the CPUs; none of them.
+COMPILER_GRAY = "#4D4D4D"
+
 
 def color_for_platform(platform: str) -> str:
     """The color of a platform of PLATFORM_ORDER, gray for others."""
@@ -968,6 +971,18 @@ def variant_label(name: str) -> str | None:
     return label
 
 
+# The colors of the SIMD variants in the line plots, by arch, from light to dark with the width of
+# the vectors; Neon has that of SSE2, as both are 128 bits wide, and no CPU has both.
+ARCH_COLORS = {
+    "sse2"   : "#8F95E6",
+    "neon"   : "#8F95E6",
+    "avx2"   : "#565AB8",
+    "avx512" : "#2B2A6B",
+}
+
+# The colors of two forms of one variant side by side, such as two layouts: the standard form first.
+PAIR_COLORS = ("#9B2335", "#DA8087")
+
 # Stable colors for each implementation / benchmark
 BENCHMARK_COLORS = {
     # Bit extract implementations
@@ -1006,101 +1021,87 @@ BENCHMARK_COLORS = {
     "rolling_scalar_ascii"        : "#3C5BBE",
     "ascii_checked"               : "#3C5BBE",
     "ascii_unchecked"             : "#3C5BBE",
-    "reextract_scalar_ifs"        : "#E9C256",
-    "rolling_scalar_ifs"          : "#E9C256",
+    "reextract_scalar_ifs"        : "#E08E0B",
+    "rolling_scalar_ifs"          : "#E08E0B",
     "reextract_scalar_switch"     : "#C53939",
     "rolling_scalar_switch"       : "#C53939",
-    "reextract_scalar_table"      : "#6AC459",
-    "rolling_scalar_table"        : "#6AC459",
-    "ifs"                         : "#E9C256",
+    "reextract_scalar_table"      : "#958B7C",
+    "rolling_scalar_table"        : "#958B7C",
+    "ifs"                         : "#E08E0B",
     "switch"                      : "#C53939",
-    "table"                       : "#6AC459",
+    "table"                       : "#958B7C",
     "pack_then_bytewise_scalar"   : "#7F7F7F",
     "rolling_simd_avx2_scalars"   : "#207542",
     "rolling_simd_scalar_scalars" : "#9467BD",
     "clark_original"              : "#7F7F7F",
     "clark_improved"              : "#3C5BBE",
 
-    # Kmer from text, by arch as for the packed k-mers (PACKED_KMER_VARIANT_COLORS): rolling_simd
-    # in the dark shade of the arch, chunked_simd_<arch>_vectors in the mid one (SSE2 in a lilac,
-    # as the mid purple is that of rolling_simd_scalar_scalars), and chunked_simd_<arch>_scalars in
-    # the muted tint of bytewise_simd_<arch>_scalars. chunked_scalar as bytewise_scalar.
-    "rolling_simd_sse2_scalars"   : "#5C338A",
-    "rolling_simd_avx512_scalars" : "#a23236",
-    "rolling_simd_neon_scalars"   : "#23609d",
+    # The chunked and the rolling SIMD variants of the k-mers are below, by arch, see ARCH_COLORS.
     "chunked_scalar"              : "#107D84",
     "chunked_simd_scalar_vectors" : "#bf812d",
     "chunked_simd_scalar_scalars" : "#967855",
-    "chunked_simd_sse2_vectors"   : "#C39BD3",
-    "chunked_simd_sse2_scalars"   : "#7E6A95",
-    "chunked_simd_avx2_vectors"   : "#2ca02c",
-    "chunked_simd_avx2_scalars"   : "#608A71",
-    "chunked_simd_avx512_vectors" : "#d62728",
-    "chunked_simd_avx512_scalars" : "#A1696B",
-    "chunked_simd_neon_vectors"   : "#6baed6",
-    "chunked_simd_neon_scalars"   : "#62809E",
     "chunked_scalar_threadlocal": "#000000",
 
 
-    # Kmer spaced, from text and from packed sequences. scalars use a lighter tint of the vectors
-    # color.
+    # Kmer spaced, from text and from packed sequences: one color per extractor, as the bar plots
+    # name the arch on the x-axis; the line plots have the ARCH_COLORS instead.
     "chunked_scalar_butterfly"                     : "#BB2F98",
     "chunked_scalar_pext"                          : "#5F5F5F",
     "pack_then_bytewise_scalar_butterfly"          : "#BB2F98",
     "chunked_simd_butterfly_sse2_vectors"          : "#BB2F98",
-    "chunked_simd_butterfly_sse2_scalars"          : "#E6A8D4",
+    "chunked_simd_butterfly_sse2_scalars"          : "#BB2F98",
     "chunked_simd_butterfly_avx2_vectors"          : "#BB2F98",
-    "chunked_simd_butterfly_avx2_scalars"          : "#E6A8D4",
+    "chunked_simd_butterfly_avx2_scalars"          : "#BB2F98",
     "chunked_simd_butterfly_avx512_vectors"        : "#BB2F98",
-    "chunked_simd_butterfly_avx512_scalars"        : "#E6A8D4",
+    "chunked_simd_butterfly_avx512_scalars"        : "#BB2F98",
     "chunked_simd_butterfly_neon_vectors"          : "#BB2F98",
-    "chunked_simd_butterfly_neon_scalars"          : "#E6A8D4",
+    "chunked_simd_butterfly_neon_scalars"          : "#BB2F98",
     "chunked_simd_butterfly_scalar_vectors"        : "#BB2F98",
-    "chunked_simd_butterfly_scalar_scalars"        : "#E6A8D4",
+    "chunked_simd_butterfly_scalar_scalars"        : "#BB2F98",
     "rolling_simd_butterfly_sse2_vectors"          : "#BB2F98",
     "bytewise_simd_butterfly_sse2_vectors"         : "#BB2F98",
-    "rolling_simd_butterfly_sse2_scalars"          : "#E6A8D4",
-    "bytewise_simd_butterfly_sse2_scalars"         : "#E6A8D4",
+    "rolling_simd_butterfly_sse2_scalars"          : "#BB2F98",
+    "bytewise_simd_butterfly_sse2_scalars"         : "#BB2F98",
     "rolling_simd_block_shift_sse2_vectors"        : "#006d2c",
     "bytewise_simd_block_shift_sse2_vectors"       : "#006d2c",
-    "rolling_simd_block_shift_sse2_scalars"        : "#74c476",
-    "bytewise_simd_block_shift_sse2_scalars"       : "#74c476",
+    "rolling_simd_block_shift_sse2_scalars"        : "#006d2c",
+    "bytewise_simd_block_shift_sse2_scalars"       : "#006d2c",
     "rolling_simd_butterfly_avx2_vectors"          : "#BB2F98",
     "bytewise_simd_butterfly_avx2_vectors"         : "#BB2F98",
-    "rolling_simd_butterfly_avx2_scalars"          : "#E6A8D4",
-    "bytewise_simd_butterfly_avx2_scalars"         : "#E6A8D4",
+    "rolling_simd_butterfly_avx2_scalars"          : "#BB2F98",
+    "bytewise_simd_butterfly_avx2_scalars"         : "#BB2F98",
     "rolling_simd_block_shift_avx2_vectors"        : "#006d2c",
     "bytewise_simd_block_shift_avx2_vectors"       : "#006d2c",
-    "rolling_simd_block_shift_avx2_scalars"        : "#74c476",
-    "bytewise_simd_block_shift_avx2_scalars"       : "#74c476",
+    "rolling_simd_block_shift_avx2_scalars"        : "#006d2c",
+    "bytewise_simd_block_shift_avx2_scalars"       : "#006d2c",
     "rolling_simd_butterfly_avx512_vectors"        : "#BB2F98",
     "bytewise_simd_butterfly_avx512_vectors"       : "#BB2F98",
-    "rolling_simd_butterfly_avx512_scalars"        : "#E6A8D4",
-    "bytewise_simd_butterfly_avx512_scalars"       : "#E6A8D4",
+    "rolling_simd_butterfly_avx512_scalars"        : "#BB2F98",
+    "bytewise_simd_butterfly_avx512_scalars"       : "#BB2F98",
     "rolling_simd_block_shift_avx512_vectors"      : "#006d2c",
     "bytewise_simd_block_shift_avx512_vectors"     : "#006d2c",
-    "rolling_simd_block_shift_avx512_scalars"      : "#74c476",
-    "bytewise_simd_block_shift_avx512_scalars"     : "#74c476",
+    "rolling_simd_block_shift_avx512_scalars"      : "#006d2c",
+    "bytewise_simd_block_shift_avx512_scalars"     : "#006d2c",
     "rolling_simd_butterfly_neon_vectors"          : "#BB2F98",
     "bytewise_simd_butterfly_neon_vectors"         : "#BB2F98",
-    "rolling_simd_butterfly_neon_scalars"          : "#E6A8D4",
-    "bytewise_simd_butterfly_neon_scalars"         : "#E6A8D4",
+    "rolling_simd_butterfly_neon_scalars"          : "#BB2F98",
+    "bytewise_simd_butterfly_neon_scalars"         : "#BB2F98",
     "rolling_simd_block_shift_neon_vectors"        : "#006d2c",
     "bytewise_simd_block_shift_neon_vectors"       : "#006d2c",
-    "rolling_simd_block_shift_neon_scalars"        : "#74c476",
-    "bytewise_simd_block_shift_neon_scalars"       : "#74c476",
+    "rolling_simd_block_shift_neon_scalars"        : "#006d2c",
+    "bytewise_simd_block_shift_neon_scalars"       : "#006d2c",
     "rolling_simd_pext_vectors"                    : "#5F5F5F",
     "bytewise_simd_pext_vectors"                   : "#5F5F5F",
-    "rolling_simd_pext_scalars"                    : "#A8A8A8",
-    "bytewise_simd_pext_scalars"                   : "#A8A8A8",
+    "rolling_simd_pext_scalars"                    : "#5F5F5F",
+    "bytewise_simd_pext_scalars"                   : "#5F5F5F",
     "rolling_simd_butterfly_scalar_vectors"        : "#BB2F98",
     "bytewise_simd_butterfly_scalar_vectors"       : "#BB2F98",
-    "rolling_simd_butterfly_scalar_scalars"        : "#E6A8D4",
-    "bytewise_simd_butterfly_scalar_scalars"       : "#E6A8D4",
+    "rolling_simd_butterfly_scalar_scalars"        : "#BB2F98",
+    "bytewise_simd_butterfly_scalar_scalars"       : "#BB2F98",
     "rolling_simd_block_shift_scalar_vectors"      : "#006d2c",
     "bytewise_simd_block_shift_scalar_vectors"     : "#006d2c",
-    "rolling_simd_block_shift_scalar_scalars"      : "#74c476",
-    "bytewise_simd_block_shift_scalar_scalars"     : "#74c476",
+    "rolling_simd_block_shift_scalar_scalars"      : "#006d2c",
+    "bytewise_simd_block_shift_scalar_scalars"     : "#006d2c",
 }
 
 BENCHMARK_LINESTYLES = {
@@ -1280,28 +1281,18 @@ PACKED_KMER_VARIANT_ORDER = [
 
 PACKED_KMER_VARIANT_COLORS = {
     "bytewise_scalar" : "#107D84",
-    "rolling_scalar" : "#636363",  # grey
-    # SSE2: purple shades, ordered narrow-width -> full-width -> dispatcher -> _scalars.
+    "rolling_scalar" : BENCHMARK_COLORS["rolling_scalar_table"],
+    # The narrow-width and full-width helpers, by arch; the variants that choose between them have
+    # the ARCH_COLORS.
     "bytewise_simd_narrow_width_sse2_vectors" : "#c5b0d5",
     "bytewise_simd_full_width_sse2_vectors" : "#9467bd",
-    "bytewise_simd_sse2_vectors" : "#5C338A",
-    "bytewise_simd_sse2_scalars" : "#7E6A95",
-    # AVX2: green shades, ordered narrow-width -> full-width -> dispatcher -> _scalars.
     "bytewise_simd_narrow_width_avx2_vectors" : "#78c679",
     "bytewise_simd_full_width_avx2_vectors" : "#2ca02c",
-    "bytewise_simd_avx2_vectors" : "#207542",
-    "bytewise_simd_avx2_scalars" : "#608A71",
-    # AVX-512: red shades, ordered narrow-width -> full-width -> dispatcher -> _scalars.
     "bytewise_simd_narrow_width_avx512_vectors" : "#fb6a4a",
     "bytewise_simd_full_width_avx512_vectors" : "#d62728",
-    "bytewise_simd_avx512_vectors" : "#a23236",
-    "bytewise_simd_avx512_scalars" : "#A1696B",
-    # Neon: blue shades, ordered narrow-width -> full-width -> dispatcher -> _scalars.
     "bytewise_simd_narrow_width_neon_vectors" : "#9ecae1",
     "bytewise_simd_full_width_neon_vectors" : "#6baed6",
-    "bytewise_simd_neon_vectors" : "#23609d",
-    "bytewise_simd_neon_scalars" : "#62809E",
-    # SimdScalar: brown shades, ordered narrow-width -> full-width -> dispatcher -> _scalars.
+    # The SIMD loops with the scalar backend, in brown.
     "bytewise_simd_narrow_width_scalar_vectors" : "#dfc27d",
     "bytewise_simd_full_width_scalar_vectors" : "#bf812d",
     "bytewise_simd_scalar_vectors" : "#8c510a",
@@ -1366,6 +1357,16 @@ def parse_variants(text: str) -> list[str]:
     return names
 
 
+def rename_variant(text: str) -> str:
+    """A --rename argument, NAME=LABEL: gives the variant that label, see benchmark_label(). A "\\n"
+    in it breaks the line."""
+    name, _, label = text.replace("\\n", "\n").partition("=")
+    if not name or not label:
+        raise argparse.ArgumentTypeError(f"not NAME=LABEL: {text!r}")
+    BENCHMARK_RENAMES[name] = label
+    return text
+
+
 def add_variants_arg(parser: argparse.ArgumentParser) -> None:
     """Add the --variants flag of the scripts that make figures with variants of their own, see
     select_variants() and check_variants()."""
@@ -1373,6 +1374,11 @@ def add_variants_arg(parser: argparse.ArgumentParser) -> None:
         "--variants", type=parse_variants, default=None, metavar="A,B,...",
         help="Plot exactly these variants, in this order, instead of those of --mode. Their SIMD "
              "variants are of one callback form, which can also be the vectors.",
+    )
+    parser.add_argument(
+        "--rename", action="append", default=[], type=rename_variant, metavar="NAME=LABEL",
+        help="The label of a variant in the figure, where the parts of its name that the label "
+             "leaves out are the same for all variants (repeatable).",
     )
 
 
@@ -1426,6 +1432,30 @@ def benchmark_label(name: str) -> str:
     if name in BENCHMARK_RENAMES:
         return BENCHMARK_RENAMES[name]
     return variant_label(name) or name
+
+
+def short_label(name: str) -> str:
+    """The label of a variant in a figure whose variants only differ in what it keeps: "PEXT", the
+    arch, or "scalar"; that of benchmark_label() for the baselines."""
+    parts = name.split("_")
+    for arch, text in VARIANT_PARTS["arch"].items():
+        if "simd" in parts and arch != "scalar" and arch in parts:
+            return text
+    if "pext" in parts:
+        return VARIANT_PARTS["encoder"]["pext"]
+    return "scalar" if name.startswith(("chunked_scalar", "bytewise_scalar")) else (
+        benchmark_label(name)
+    )
+
+
+def legend_entries(names) -> list:
+    """The variants of a legend, as (variant, label), where those at one place of the x-axis, see
+    arch_slot(), which have one color, share an entry."""
+    labels = slot_labels(names)
+    first = {}
+    for name in names:
+        first.setdefault(arch_slot(name), name)
+    return [(first[slot], label) for slot, label in labels.items()]
 
 
 # -------------------------------------------------------------------------------------------------
@@ -1851,6 +1881,20 @@ def fit_bar_labels(fig, groups=None, y_max=None) -> None:
             ax.set_ylim(top=top)
 
 
+def fit_ylabels(fig) -> None:
+    """Make the labels of the y-axes of a figure smaller, all alike, until each is within the height
+    of its panel, once the figure has its layout."""
+    fig.draw_without_rendering()
+    renderer = fig.canvas.get_renderer()
+    shrink = 1.0
+    axes = [ax for ax in fig.axes if ax.axison and ax.get_ylabel()]
+    for ax in axes:
+        height = ax.yaxis.label.get_window_extent(renderer).height
+        shrink = min(shrink, ax.get_window_extent(renderer).height / height)
+    for ax in axes:
+        ax.yaxis.label.set_fontsize(ax.yaxis.label.get_fontsize() * shrink)
+
+
 def wrap_title(title: str, width: float) -> str:
     """The title of a figure in two lines if it is wider than `width` inches, broken at the comma or
     colon nearest to its middle."""
@@ -1964,6 +2008,82 @@ def apply_unit_scale_suffix(
 
 
 BENCHMARK_COLORS.update(PACKED_KMER_VARIANT_COLORS)
+for _arch, _color in ARCH_COLORS.items():
+    for _loop in ("chunked", "rolling", "bytewise"):
+        for _form in CALLBACK_FORMS:
+            BENCHMARK_COLORS[f"{_loop}_simd_{_arch}_{_form}"] = _color
+
+
+# -------------------------------------------------------------------------------------------------
+#     Shared x-axes
+# -------------------------------------------------------------------------------------------------
+
+def arch_slot(name: str) -> str:
+    """The place of a variant on the x-axis that the panels of several CPUs share: the variant
+    itself, except that the Neon variants have the place of their SSE2 ones, as both are 128 bits
+    wide, and no CPU has both."""
+    return re.sub(r"_neon(?=_|$)", "_sse2", name)
+
+
+def slot_labels(names, label=benchmark_label) -> dict:
+    """The places of the variants `names` (see arch_slot()) in their order, with the label of each:
+    that of its variant, or with "SSE2 / Neon" where there are both."""
+    slots = {}
+    for name in names:
+        slots.setdefault(arch_slot(name), []).append(name)
+    out = {}
+    for slot, members in slots.items():
+        texts = list(dict.fromkeys(label(n) for n in members))
+        if len(texts) == 2 and texts[0].replace("SSE2", "Neon") == texts[1].replace("SSE2", "Neon"):
+            texts = [next(t for t in texts if "SSE2" in t).replace("SSE2", "SSE2 / Neon")]
+        if len(texts) != 1:
+            raise SystemExit(f"Several variants at one place of the x-axis: {members}")
+        out[slot] = texts[0]
+    return out
+
+
+def label_columns(axes, shown, ticks, labels, rotation=45) -> None:
+    """Label the x-axis of the lowest panel of each column only, out of the axes `shown`, for panels
+    that share their x-axis. Where a panel is above an empty place of the grid, its labels are over
+    that place, without room of their own in the layout."""
+    placement = {"rotation": rotation, "ha": "right" if rotation else "center",
+                 "rotation_mode": "anchor" if rotation else "default"}
+    for col in range(axes.shape[1]):
+        column = [ax for ax in axes[:, col] if ax in shown]
+        for ax in column[:-1]:
+            ax.set_xticks(ticks, [""] * len(labels))
+        if not column:
+            continue
+        lowest = column[-1]
+        if lowest is axes[-1, col]:
+            lowest.set_xticks(ticks, labels, **placement)
+            continue
+        lowest.set_xticks(ticks, [""] * len(labels))
+        lowest.set_zorder(1)  # Above the panels next to the empty place.
+        for tick, label in zip(ticks, labels):
+            text = lowest.annotate(
+                label, (tick, 0), xycoords=("data", "axes fraction"), xytext=(0, -7),
+                textcoords="offset points", va="top" if not rotation else "center",
+                fontsize=mpl.rcParams["xtick.labelsize"], annotation_clip=False, **placement,
+            )
+            text.set_in_layout(False)
+
+
+def lighter(color, amount: float = 0.55) -> tuple:
+    """`color` mixed with white by `amount`, for the second form of a variant."""
+    rgb = np.array(mpl.colors.to_rgb(color))
+    return tuple(rgb + (1.0 - rgb) * amount)
+
+
+def platform_names(platforms) -> dict:
+    """The names of the platforms of one figure: the model of a family, such as "EPYC 9655", is
+    left out where the figure has only one of it."""
+    platforms = list(dict.fromkeys(platforms))
+    families = [p.split()[0] for p in platforms]
+    return {
+        p: family if family == "EPYC" and families.count(family) == 1 else p
+        for p, family in zip(platforms, families)
+    }
 
 
 # -------------------------------------------------------------------------------------------------
@@ -1973,13 +2093,14 @@ BENCHMARK_COLORS.update(PACKED_KMER_VARIANT_COLORS)
 def plot_axis_grid(
     csv_paths, load_pivot, axis_labels, axis_colors, default_title,
     outpath, unit, scale, y_min, y_max, title=None, xtick_label=lambda t: t,
-    noun=None, title_vary=(), title_form=None,
+    noun=None, title_vary=(), title_form=None, per="run",
 ):
     """
     Grid of grouped bar charts, one panel per CPU/compiler (one CSV each, or a list of the CSVs of
     one directory, which are read together): techniques on the x-axis, one bar per "axis" value
     within each technique, e.g. the vectors and single k-mers of a SIMD extraction, or several
-    (encoding, layout) combinations.
+    (encoding, layout) combinations. With `per` "technique", one panel per technique instead, with
+    the CPUs on the x-axis, see draw_technique_grid().
 
     `load_pivot(csv_path, unit)` returns (suite, pivot), for one entry of `csv_paths`, with pivot
     index = technique, columns = axis values in display order, values in the display unit. The title
@@ -2008,10 +2129,43 @@ def plot_axis_grid(
         paths = [p if isinstance(p, str) else p[0] for p in csv_paths]
         title = suite_title(suite, paths, title_vary, title_form)
         title += f": {default_title}" if default_title else ""
+    if per == "technique":
+        draw_technique_grid(
+            loaded, axis_labels, title, outpath, unit, scale, y_min, y_max, xtick_label, noun
+        )
+        return
     draw_axis_grid(
         loaded, axis_labels, axis_colors, title, outpath, unit, scale, y_min, y_max,
         xtick_label=xtick_label, noun=noun, range_of=lambda label: label.rpartition(", ")[0],
     )
+
+
+def grid_slots(loaded, label) -> dict:
+    """The places of the techniques of all panels of `loaded`, with their labels, see
+    slot_labels(): in the order of the panel with the most techniques, and then those of the
+    others."""
+    names = []
+    for _, _, pivot in sorted(loaded, key=lambda panel: -len(panel[2].index)):
+        names += [t for t in pivot.index if t not in names]
+    return slot_labels(names, label)
+
+
+def finish_grid(fig, axes, shown, groups, title, handles, outpath, y_max) -> None:
+    """Hide the empty places of a grid of bar charts, and add the title, legend, and the labels of
+    the bars (see fit_bar_labels() for `groups`); then save or show the figure."""
+    for ax in axes.flat:
+        if ax not in shown:
+            ax.axis("off")
+    # One legend for all panels, below the title, where it covers no bar.
+    title_and_legend(fig, title, handles, [h.get_label() for h in handles], len(handles))
+    fit_bar_labels(fig, groups, y_max)
+    fit_ylabels(fig)
+    if outpath:
+        fig.savefig(outpath, dpi=300)
+        print(f"Wrote {outpath}")
+    else:
+        plt.show()
+    plt.close(fig)
 
 
 def draw_axis_grid(
@@ -2020,61 +2174,51 @@ def draw_axis_grid(
 ):
     """
     The figure of plot_axis_grid(), of the panels `loaded`, as (panel title, suite, pivot), in at
-    most `ncols` columns. `axis_labels`/`axis_colors` map each axis value to its legend label and bar
-    color; `xtick_label` maps a technique to its tick label; the unit of the axis is that of the
-    suite, or `noun`, see ylabel_for_unit(). The panels with the same `range_of(panel title)`, such
-    as those of one CPU, share their y-range. The value of each bar is written above it.
+    most `ncols` columns. `axis_labels`/`axis_colors` map each axis value to its legend label and
+    bar color; `xtick_label` maps a technique to its tick label; the unit of the axis is that of the
+    suite, or `noun`, see ylabel_for_unit(). The panels share their x-axis, whose labels are written
+    once, see label_columns(), with the techniques at their arch_slot(). The panels with the same
+    `range_of(panel title)`, such as those of one CPU, share their y-range. The value of each bar is
+    written above it.
     """
     n = len(loaded)
     ncols = min(n, ncols)
     nrows = (n + ncols - 1) // ncols
-    # At least 8 x 6 inches per panel; more for many bars, and for long, rotated technique labels,
-    # such as those of all variants of the spaced suites.
-    n_techniques = max(len(pivot.index) for _, _, pivot in loaded)
-    n_bars = max(pivot.size for _, _, pivot in loaded)
-    label_len = max(
-        (len(line) for _, _, pivot in loaded for t in pivot.index
-         for line in xtick_label(t).split("\n")), default=0
-    )
-    panel_width = max(8, 0.35 * n_techniques + 0.12 * n_bars)
-    panel_height = max(6, 4.4 + 0.1 * label_len)
+    slots = grid_slots(loaded, xtick_label)
+    positions = {slot: i for i, slot in enumerate(slots)}
+    n_bars = max(pivot.shape[1] for _, _, pivot in loaded) * len(slots)
+    panel_width = max(8, 0.35 * len(slots) + 0.12 * n_bars)
+    label_height = 0.1 * max(len(line) for text in slots.values() for line in text.split("\n"))
     fig, axes = plt.subplots(
-        nrows, ncols, figsize=(max(panel_width * ncols, 12), panel_height * nrows), squeeze=False,
-        layout="constrained",
+        nrows, ncols, figsize=(max(panel_width * ncols, 12), 3.4 * nrows + label_height),
+        squeeze=False, layout="constrained",
     )
-
-    for idx, (label, suite, pivot) in enumerate(loaded):
-        ax = axes[idx // ncols][idx % ncols]
+    shown = list(axes.flat)[:n]
+    for ax, (label, suite, pivot) in zip(shown, loaded):
         apply_yscale(ax, scale)
-
-        techniques = list(pivot.index)
-        x = np.arange(len(techniques))
+        x = np.array([positions[arch_slot(t)] for t in pivot.index])
         axis_names = list(pivot.columns)
         bar_width = 0.8 / max(1, len(axis_names))
-        offsets = [(j - (len(axis_names) - 1) / 2.0) * bar_width for j in range(len(axis_names))]
-
         for j, axis_name in enumerate(axis_names):
             vals = pivot[axis_name].values
-            bars = ax.bar(
-                x + offsets[j], np.nan_to_num(vals, nan=0.0), width=bar_width,
+            xpos = x + (j - (len(axis_names) - 1) / 2.0) * bar_width
+            ax.bar(
+                xpos, np.nan_to_num(vals, nan=0.0), width=bar_width,
                 label=axis_labels[axis_name], color=axis_colors[axis_name],
             )
-            for bar, val in zip(bars, vals):
+            for xi, val in zip(xpos, vals):
                 if pd.notna(val):
-                    label_bar(ax, bar.get_x() + bar_width / 2.0, val, val, bar_width)
-
+                    label_bar(ax, xi, val, val, bar_width)
         ax.set_title(label)
-        ax.set_ylabel(ylabel_for_unit(unit, suite, noun))
-        ax.set_xticks(x)
-        ax.set_xticklabels([xtick_label(t) for t in techniques], rotation=45, ha="right")
-        # The bars of all panels are of the same width, also where a panel has fewer techniques.
-        middle = (len(techniques) - 1) / 2
-        ax.set_xlim(middle - n_techniques / 2 - 0.1, middle + n_techniques / 2 + 0.1)
+        if ax in axes[:, 0]:
+            ax.set_ylabel(ylabel_for_unit(unit, suite, noun))
+        ax.set_xlim(-0.6, len(slots) - 0.4)
         ax.grid(axis="y", linestyle="--", alpha=0.3)
+    label_columns(axes, shown, range(len(slots)), list(slots.values()))
 
     groups = {}
-    for idx, (label, _, pivot) in enumerate(loaded):
-        groups.setdefault(range_of(label), []).append((axes[idx // ncols][idx % ncols], pivot))
+    for ax, (label, _, pivot) in zip(shown, loaded):
+        groups.setdefault(range_of(label), []).append((ax, pivot))
     for group in groups.values():
         axis_y_min, axis_y_max = compute_axis_limits(
             np.concatenate([pivot.values.ravel() for _, pivot in group]), scale
@@ -2082,19 +2226,71 @@ def draw_axis_grid(
         for ax, _ in group:
             ax.set_ylim(y_min if y_min is not None else axis_y_min,
                         y_max if y_max is not None else axis_y_max)
+    finish_grid(
+        fig, axes, shown, [[ax for ax, _ in group] for group in groups.values()], title,
+        axes[0][0].get_legend_handles_labels()[0], outpath, y_max,
+    )
 
-    # Hide unused grid cells, if any.
-    for idx in range(n, nrows * ncols):
-        axes[idx // ncols][idx % ncols].axis("off")
 
-    # One legend for all panels, below the title, where it covers no bar.
-    handles, labels = axes[0][0].get_legend_handles_labels()
-    title_and_legend(fig, title, handles, labels, len(labels))
-    fit_bar_labels(fig, [[ax for ax, _ in group] for group in groups.values()], y_max)
-
-    if outpath:
-        fig.savefig(outpath, dpi=300)
-        print(f"Wrote {outpath}")
-    else:
-        plt.show()
-    plt.close(fig)
+def draw_technique_grid(
+    loaded, axis_labels, title, outpath, unit, scale, y_min, y_max, xtick_label, noun,
+):
+    """
+    The figure of plot_axis_grid() with one panel per technique of the panels `loaded` (at their
+    arch_slot()), and the CPUs on the x-axis, in their colors: the first axis value in the color of
+    the CPU, the second one lighter, and the compilers by hatch. The value of each bar is written
+    above it.
+    """
+    runs = [(*label.rpartition(", ")[::2], pivot) for label, _, pivot in loaded]
+    suite = loaded[0][1]
+    slots = grid_slots(loaded, xtick_label)
+    cpus = list(dict.fromkeys(cpu for cpu, _, _ in runs))
+    compilers = [c for c in COMPILER_ORDER if any(c == r[1] for r in runs)]
+    ncols = min(3, len(slots))
+    nrows = -(-len(slots) // ncols)
+    fig, axes = plt.subplots(
+        nrows, ncols, figsize=(5.4 * ncols, 3.6 * nrows + 1.2), squeeze=False, layout="constrained",
+    )
+    shown = list(axes.flat)[:len(slots)]
+    width = 0.8 / (len(axis_labels) * len(compilers))
+    for ax, (slot, text) in zip(shown, slots.items()):
+        apply_yscale(ax, scale)
+        values = []
+        for i, cpu in enumerate(cpus):
+            color = color_for_platform(infer_platform(cpu))
+            bars = []
+            for compiler, pivot in [r[1:] for r in runs if r[0] == cpu]:
+                rows = pivot[[arch_slot(t) == slot for t in pivot.index]]
+                if len(rows):
+                    bars += [(compiler, j, rows.iloc[0][name])
+                             for j, name in enumerate(pivot.columns)]
+            for b, (compiler, j, value) in enumerate(bars):
+                if pd.isna(value):
+                    continue
+                x = i + (b - (len(bars) - 1) / 2) * width
+                ax.bar(
+                    x, value, width=width, color=lighter(color) if j else color,
+                    hatch=hatch_for_compiler(compiler), edgecolor="white", linewidth=0, zorder=3,
+                )
+                label_bar(ax, x, value, value, width)
+                values.append(value)
+        low, high = compute_axis_limits(values, scale)
+        ax.set_ylim(y_min if y_min is not None else low, y_max if y_max is not None else high)
+        ax.set_xlim(-0.6, len(cpus) - 0.4)
+        ax.set_title(text)
+        if ax in axes[:, 0]:
+            ax.set_ylabel(ylabel_for_unit(unit, suite, noun))
+        ax.grid(axis="y", linestyle="--", alpha=0.3, zorder=0)
+    names = platform_names(infer_platform(c) for c in cpus)
+    label_columns(
+        axes, shown, range(len(cpus)), [names[infer_platform(c)] for c in cpus], rotation=0
+    )
+    handles = [
+        mpl.patches.Patch(facecolor="#707070" if j == 0 else lighter("#707070"), label=text)
+        for j, text in enumerate(axis_labels.values())
+    ] + [
+        mpl.patches.Patch(facecolor=COMPILER_GRAY, hatch=hatch_for_compiler(c), edgecolor="white",
+                          linewidth=0, label=c)
+        for c in compilers
+    ]
+    finish_grid(fig, axes, shown, None, title, handles, outpath, y_max)

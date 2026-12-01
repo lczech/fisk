@@ -71,12 +71,6 @@ def techniques(row: str, loop: str) -> list[str]:
     ]
 
 
-def lighter(color: str, amount: float = 0.55) -> tuple:
-    """`color` mixed with white by `amount`, for the unchecked form."""
-    rgb = np.array(mpl.colors.to_rgb(color))
-    return tuple(rgb + (1.0 - rgb) * amount)
-
-
 def main():
     ap = argparse.ArgumentParser(
         description="Checked vs. unchecked: one row per extraction, one column per CPU."
@@ -123,14 +117,24 @@ def main():
                 pivots[row].setdefault(cpu, {})[compiler] = pivot
 
     loop = LOOP[args.input]
-    # The rows with room for their rotated tick labels.
-    heights = [
-        3.8 + 0.09 * max(len(benchmark_label(t)) for t in techniques(row, loop)) for row in ROWS
-    ]
     fig, axes = plt.subplots(
-        len(ROWS), len(cpus), figsize=(5.2 * len(cpus), sum(heights)), squeeze=False,
-        layout="constrained", gridspec_kw={"height_ratios": heights},
+        len(ROWS), len(cpus), figsize=(5.2 * len(cpus), 3.8 * len(ROWS) + 0.5), squeeze=False,
+        layout="constrained",
     )
+    # The places of the techniques of each CPU, which its rows share, by their short_label(), in
+    # plot order.
+    places = {cpu: [] for cpu in cpus}
+    for row in ROWS:
+        for cpu in cpus:
+            present = set().union(*(p.index for p in pivots[row][cpu].values()))
+            for t in techniques(row, loop):
+                if t in present and short_label(t) not in places[cpu]:
+                    places[cpu].append(short_label(t))
+    order_of = list(dict.fromkeys(
+        short_label(t) for row in reversed(ROWS) for t in techniques(row, loop)
+    ))
+    for cpu in cpus:
+        places[cpu].sort(key=order_of.index)
     for r, row in enumerate(ROWS):
         order = techniques(row, loop)
         for c, cpu in enumerate(cpus):
@@ -149,7 +153,8 @@ def main():
                     continue
                 vals = pivot.reindex(index=shown)[form].values
                 values.extend(vals)
-                xpos = np.arange(len(shown)) - 0.4 + width * (i + 0.5)
+                xpos = np.array([places[cpu].index(short_label(t)) for t in shown])
+                xpos = xpos - 0.4 + width * (i + 0.5)
                 ax.bar(
                     xpos, vals, width=width,
                     color=lighter(color) if form == "unchecked" else color,
@@ -159,9 +164,7 @@ def main():
                 for x, value in zip(xpos, vals):
                     if pd.notna(value):
                         label_bar(ax, x, value, value, width)
-            ax.set_xticks(range(len(shown)), [benchmark_label(t) for t in shown], rotation=45,
-                          ha="right")
-            ax.set_xlim(-0.6, len(shown) - 0.4)
+            ax.set_xlim(-0.6, len(places[cpu]) - 0.4)
             y_min, y_max = compute_axis_limits(values, args.scale)
             ax.set_ylim(
                 args.y_min if args.y_min is not None else y_min,
@@ -176,15 +179,25 @@ def main():
                 if suite.endswith("_multi"):
                     masks = masks_per_position(args.dir, FIXED_POINT["mask_set"])
                     name = row.replace("several masks", f"{masks} masks per position")
-                name = name.replace(", ", ",\n")
-                ax.set_ylabel(f"{name}\n{ylabel_for_unit(args.unit, suite)}")
+                # Their unit is that of the axis, and the row is named on the left of it.
+                ax.set_ylabel(ylabel_for_unit(args.unit, suite))
+                ax.annotate(
+                    name.replace(", ", ",\n"), (0, 0.5), xycoords="axes fraction",
+                    xytext=(-88, 0), textcoords="offset points", rotation=90, ha="right",
+                    va="center", multialignment="center", fontweight="bold",
+                    fontsize=mpl.rcParams["axes.labelsize"],
+                )
+    # The labels of the techniques under the lowest row only.
+    for c, cpu in enumerate(cpus):
+        label_columns(axes[:, [c]], list(axes[:, c]), range(len(places[cpu])), places[cpu],
+                      rotation=0)
 
     # The forms by shade and the compilers by hatch, in gray, as the colors are those of the CPUs.
     handles = [
         mpl.patches.Patch(facecolor="#707070", label="checked (dark)"),
         mpl.patches.Patch(facecolor=lighter("#707070"), label="unchecked (light)"),
     ] + [
-        mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(c), edgecolor="white",
+        mpl.patches.Patch(facecolor=COMPILER_GRAY, hatch=hatch_for_compiler(c), edgecolor="white",
                           linewidth=0, label=c)
         for c in compilers
     ]
@@ -194,6 +207,7 @@ def main():
         [h.get_label() for h in handles], len(handles),
     )
     fit_bar_labels(fig, y_max=args.y_max)
+    fit_ylabels(fig)
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:

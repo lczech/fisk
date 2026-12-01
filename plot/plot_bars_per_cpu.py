@@ -67,6 +67,7 @@ mpl.rcParams["hatch.linewidth"] = 0.7
 # Such a cheat to import stuff in python...
 # See https://stackoverflow.com/a/22956038
 sys.path.insert(0, '.')
+import plot_common
 from plot_common import *
 
 
@@ -119,9 +120,17 @@ def series_sort_key(series_name: str) -> tuple[int, int, str]:
     return (p_idx, c_idx, series_name)
 
 
-def legend_label(series_name: str) -> str:
+def legend_label(series_name: str, names: dict) -> str:
     platform, compiler = series_name.split(" | ", 1)
-    return f"{platform} / {compiler}"
+    return f"{names[platform]} / {compiler}"
+
+
+def parse_merge(text: str) -> tuple[str, list[str]]:
+    """A --merge argument, LABEL=A+B. A "\\n" in the label breaks the line."""
+    label, _, names = text.replace("\\n", "\n").partition("=")
+    if not label or len(names.split("+")) < 2:
+        raise argparse.ArgumentTypeError(f"not LABEL=A+B: {text!r}")
+    return label, names.split("+")
 
 
 def nice_tick_step(ymax: float, target_ticks: int = 10) -> float:
@@ -263,6 +272,33 @@ def main(argv=None) -> None:
         help="Plot title override (default: the title of the suite, see suite_title()).",
     )
     ap.add_argument(
+        "--whiskers", action="store_true",
+        help="Show the fastest and the slowest of the cases that each bar is the mean of.",
+    )
+    ap.add_argument(
+        "--merge", action="append", default=[], type=parse_merge, metavar="LABEL=A+B",
+        help="Show the --variants A and B, which no run has both of, as one, with the label "
+             "(repeatable).",
+    )
+    ap.add_argument(
+        "--fastest", action="append", default=[], type=parse_merge, metavar="LABEL=A+B",
+        help="Show the fastest of the --variants A and B in each run as one, with the label "
+             "(repeatable).",
+    )
+    ap.add_argument(
+        "--short-labels", action="store_true",
+        help="Label the variants with what they differ in, see short_label(), horizontally, in a "
+             "figure of a fixed size, whose axes are at the same place in all such figures.",
+    )
+    ap.add_argument(
+        "--width", type=float, default=None,
+        help="Width of the figure in inches (default: by the number of variants).",
+    )
+    ap.add_argument(
+        "--print-width", type=float, default=None,
+        help="Width of the printed figure in cm, for the size of the labels (default: a page).",
+    )
+    ap.add_argument(
         "--panel", default=None,
         help="The letter of the plot as a panel of a figure, such as a, before the title.",
     )
@@ -287,6 +323,8 @@ def main(argv=None) -> None:
     if args.variants and args.benchmark:
         ap.error("--variants and --benchmark exclude each other")
     form = variants_form(args.variants)
+    if args.print_width is not None:
+        plot_common.PRINT_WIDTH = args.print_width / 2.54
     chosen = args.variants or args.benchmark
     plot_benchmarks = set(chosen) if chosen else benchmarks_for_mode(args.mode)
 
@@ -342,6 +380,24 @@ def main(argv=None) -> None:
         benchmark_label,
     )
 
+    # The variants of --merge under the name of the first of them.
+    for text, (first, *others_of) in args.merge:
+        both = df[df["benchmark"].isin([first, *others_of])]
+        if both.groupby("raw_label")["benchmark"].nunique().gt(1).any():
+            raise SystemExit(f"--merge {text}: several of the variants in one run")
+        df["benchmark"] = df["benchmark"].replace(dict.fromkeys(others_of, first))
+        BENCHMARK_RENAMES[first] = text
+
+    # The fastest of the variants of --fastest, by their mean in each run, likewise.
+    for text, members in args.fastest:
+        group = df[df["benchmark"].isin(members)]
+        means = group.groupby(["raw_label", "benchmark"])["ns_per_op"].mean()
+        fastest = set(means.groupby(level="raw_label").idxmin())
+        keep = [pair in fastest for pair in zip(group["raw_label"], group["benchmark"])]
+        df = df.drop(group.index[~np.array(keep)])
+        df["benchmark"] = df["benchmark"].replace(dict.fromkeys(members[1:], members[0]))
+        BENCHMARK_RENAMES[members[0]] = text
+
     # The rows of --mark-other: the same cases as the bars, but with the other value of its field.
     other_df = None
     if args.mark_other:
@@ -365,6 +421,11 @@ def main(argv=None) -> None:
         return agg.pivot(index="benchmark", columns="series", values="display_value")
 
     pivot = aggregate(df)
+    # The ends of the --whiskers, where each bar is over several cases.
+    ends = None
+    if args.whiskers:
+        ends = df.groupby(["benchmark", "platform", "compiler"])["ns_per_op"].agg(["min", "max"])
+        ends = convert_for_display(ends, args.unit)
 
     # Stable benchmark order
     order = chosen or BENCHMARK_ORDER
@@ -390,6 +451,8 @@ def main(argv=None) -> None:
     # the shell wrapper scripts), which is when the truncation ("torn bar") mechanism below can
     # actually fire; by default nothing exceeds its own auto-computed ceiling so it stays dormant.
     values = pivot.values.flatten()
+    if ends is not None:
+        values = np.concatenate([values, ends.values.flatten()])
     if others is not None:
         values = np.concatenate([values, others.values.flatten()])
     default_y_min, default_y_max = compute_axis_limits(values, args.scale)
@@ -417,10 +480,11 @@ def main(argv=None) -> None:
     x = starts + (counts - 1) / 2
 
     # The axes are at least 4 inches high above the rotated labels of the benchmarks.
-    labels = [benchmark_label(b) for b in benchmarks]
+    labels = [short_label(b) if args.short_labels else benchmark_label(b) for b in benchmarks]
     label_lines = [line for label in labels for line in label.split("\n")]
-    fig_height = 4.6 + 0.095 * max(map(len, label_lines))
-    fig, ax = plt.subplots(figsize=(max(10, 0.9 * len(benchmarks) + 4), fig_height))
+    fig_height = 5 if args.short_labels else 4.6 + 0.095 * max(map(len, label_lines))
+    fig_width = args.width or (12 if args.short_labels else max(10, 0.9 * len(benchmarks) + 4))
+    fig, ax = plt.subplots(figsize=(fig_width, fig_height))
 
     # for j, s in enumerate(series):
     #     vals = pivot[s].values
@@ -438,6 +502,7 @@ def main(argv=None) -> None:
     #     )
 
     # Plot all bars, manually for full control
+    names = platform_names(s.split(" | ", 1)[0] for s in series)
     for j, s in enumerate(series):
         vals = pivot[s].values
         platform, compiler = s.split(" | ", 1)
@@ -451,7 +516,7 @@ def main(argv=None) -> None:
             xpos,
             plot_vals,
             width=bar_w,
-            label=legend_label(s),
+            label=legend_label(s, names),
             color=color_for_platform(platform),
             hatch=hatch_for_compiler(compiler),
             edgecolor="white",
@@ -468,9 +533,17 @@ def main(argv=None) -> None:
         # keeps the same proportions it was originally tuned at (YMAX ~= 10, in ns/op) at whatever
         # scale/unit the axis ends up at.
         cut_scale = YMAX / 10.0
-        for xi, v in zip(xpos, vals):
+        for xi, row, v in zip(xpos, rows, vals):
+            top = v
+            if ends is not None:
+                low, high = sorted(ends.loc[(benchmarks[row], platform, compiler)])
+                ax.errorbar(
+                    xi, v, yerr=[[v - low], [high - v]], fmt="none", ecolor="black",
+                    elinewidth=0.8, capsize=2, zorder=4,
+                )
+                top = high
             if pd.notna(v) and v <= YMAX:
-                label_bar(ax, xi, v, v, bar_w)
+                label_bar(ax, xi, top, v, bar_w, offset=4 if ends is not None else 2)
         for xi, shown_v, true_v, bar in zip(xpos, plot_vals, vals, bars):
             if pd.notna(true_v) and true_v > YMAX:
                 x_left = bar.get_x()
@@ -569,7 +642,10 @@ def main(argv=None) -> None:
     ax.set_title(title)
     ax.set_ylabel(ylabel_for_unit(args.unit, suite))
     ax.set_xticks(x)
-    ax.set_xticklabels(labels, rotation=45, ha="right")
+    if args.short_labels:
+        ax.set_xticklabels(labels)
+    else:
+        ax.set_xticklabels(labels, rotation=45, ha="right")
 
     apply_yscale(ax, args.scale)
     ax.set_ylim(YMIN, YLIM)
@@ -589,6 +665,14 @@ def main(argv=None) -> None:
         legend["handles"] += [mpl.patches.Patch(visible=False)] * (rows - 1)
         legend["labels"] += [""] * (rows - 1)
         legend["ncol"] += 1
+    if ends is not None:
+        # In a column of its own.
+        rows = len(legend["labels"]) // legend["ncol"]
+        legend["handles"] += [Line2D([], [], color="black", linewidth=0.8)]
+        legend["labels"] += ["min/max"]
+        legend["handles"] += [mpl.patches.Patch(visible=False)] * (rows - 1)
+        legend["labels"] += [""] * (rows - 1)
+        legend["ncol"] += 1
     if not args.no_legend:
         placement = {"loc": "upper right"}
         if args.legend_outside:
@@ -605,7 +689,11 @@ def main(argv=None) -> None:
         ax.set_xlim(-0.5 - gap / 2, starts[-1] + counts[-1] - 0.5 + gap / 2)
 
     def lay_out():
-        if args.untight:
+        if args.short_labels:
+            # Margins in inches, the same for all figures.
+            w, h = fig.get_size_inches()
+            fig.subplots_adjust(left=0.9 / w, right=1 - 0.1 / w, bottom=0.45 / h, top=1 - 1.15 / h)
+        elif args.untight:
             fig.subplots_adjust(left=0.07, right=0.99, bottom=0.28, top=0.94)
         else:
             fig.tight_layout(pad=0.3)

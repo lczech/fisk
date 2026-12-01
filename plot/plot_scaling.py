@@ -4,15 +4,16 @@ length of the input, one panel for the callback of one k-mer at a time, and one 
 that also takes the vectors of the SIMD algorithms.
 
 With one CSV, the plot of one run: a line per series (k-mers and spaced k-mers, checked and
-unchecked), and dashed lines at the sizes of the data caches, from the sys_info.txt next to the CSV.
+unchecked), and dotted lines at the sizes of the data caches, from the sys_info.txt next to the CSV.
 The input is ASCII, so its length in nucleotides is its size in bytes. With several CSVs, the plot
 of one series across CPUs and compilers, see --series, with a line per CSV.
 
 With --grid, several CSVs give one figure of several series instead, a panel per series: the four
 series as 2x2 (--grid all), or the checked ones side by side (--grid checked). Each panel has a
 line per CPU and compiler, colored by CPU, solid for Clang and dashed for GCC; the callback of one
-k-mer at a time is drawn bold with markers, the one with vectors thin and light. With --callback,
-only the lines of that callback are drawn, bold.
+k-mer at a time is drawn bold with markers, the one with SIMD vectors thin and light. With
+--callback, only the lines of that callback are drawn, bold. The bold lines have crosses at the
+sizes of the data caches of their CPU.
 
 Usage examples:
   python plot/plot_scaling.py --file results/Intel_Core_7_240H/GCC_15/sum/for_each_scaling.csv \\
@@ -34,11 +35,15 @@ import re
 import sys
 from pathlib import Path
 
+import matplotlib as mpl
 import matplotlib.pyplot as plt
+from matplotlib import patheffects
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, '.')
 from plot_common import (
+    platform_names,
     add_unit_scale_args,
     apply_unit_scale_suffix,
     apply_yscale,
@@ -71,7 +76,7 @@ SERIES = {
 SERIES_NOUNS = {key: "spaced k-mers" if key.startswith("spaced") else "k-mers" for key in SERIES}
 CALLBACKS = {
     "scalars" : "One k-mer at a time",
-    "vectors" : "With vectors",
+    "vectors" : "With SIMD vectors",
 }
 
 
@@ -99,8 +104,8 @@ def load(csv_path: str) -> pd.DataFrame:
 
 
 def cache_sizes(csv_path: str) -> dict:
-    """The data cache sizes in bytes, from the sys_info.txt next to the CSV, by level; empty when
-    they are not there."""
+    """The data cache sizes in bytes, from the sys_info.txt next to the CSV, by level ("L1", "L2",
+    "L3"); those that are not known there are left out."""
     sizes = {}
     info = Path(csv_path).parent / "sys_info.txt"
     if not info.is_file():
@@ -108,7 +113,7 @@ def cache_sizes(csv_path: str) -> dict:
     for line in info.read_text().splitlines():
         m = re.match(r"\s+(L1d|L2|L3)\s*:\s*(\d+) KiB", line)
         if m:
-            sizes[m.group(1)] = int(m.group(2)) * 1024
+            sizes[m.group(1)[:2]] = int(m.group(2)) * 1024
     return sizes
 
 
@@ -120,8 +125,32 @@ def length_label(length: int) -> str:
     return str(length)
 
 
-def plot_grid(df, keys, args):
-    """One panel per series of `keys`, with a line per CPU and compiler and callback, see --grid."""
+def cache_marks(rows, sizes) -> list:
+    """The cache sizes on the line of `rows`, where it has that length, as (level, size, value)."""
+    lengths, values = np.log2(rows["length"].to_numpy()), rows["display_value"].to_numpy()
+    return [
+        (level, size, float(np.interp(math.log2(size), lengths, values)))
+        for level, size in sizes.items() if lengths[0] <= math.log2(size) <= lengths[-1]
+    ]
+
+
+def label_caches(ax, marks) -> None:
+    """Write the levels of the caches next to their marks, as (level, size, value, color): above the
+    line, or below it where a mark of a higher line is close above."""
+    top = ax.get_ylim()[1]
+    for level, size, value, color in marks:
+        below = any(
+            0 < v - value < 0.12 * top and abs(math.log2(s / size)) < 2 for _, s, v, _ in marks
+        )
+        ax.annotate(level, (size, value), xytext=(0, -7 if below else 7),
+                    textcoords="offset points", ha="center", va="top" if below else "bottom",
+                    fontsize=11, color=color, zorder=6,
+                    path_effects=[patheffects.withStroke(linewidth=2.5, foreground="white")])
+
+
+def plot_grid(df, keys, args, files):
+    """One panel per series of `keys`, with a line per CPU and compiler and callback, see --grid,
+    and the cache sizes of each CPU on its lines."""
     ncols = 2
     nrows = (len(keys) + ncols - 1) // ncols
     fig, axes = plt.subplots(
@@ -129,9 +158,13 @@ def plot_grid(df, keys, args):
         layout="constrained",
     )
     platforms = sorted(df["platform"].unique(), key=platform_compiler_sort_key)
+    names = platform_names(infer_platform(p) for p in platforms)
+    caches = {platform_from_csv_path(f): cache_sizes(f) for f in files}
     callbacks = [args.callback] if args.callback else list(CALLBACKS)
+    labeled = {}
     for ax, key in zip(axes.flat, keys):
         part = df[df["series"] == key]
+        marks = []
         for platform in platforms:
             cpu, compiler = infer_platform(platform), infer_compiler(platform)
             for callback in callbacks:
@@ -144,8 +177,17 @@ def plot_grid(df, keys, args):
                     rows["length"], rows["display_value"], color=color_for_platform(cpu),
                     linestyle="--" if compiler == "GCC" else "-", linewidth=2 if bold else 1,
                     alpha=1.0 if bold else 0.45, marker="." if bold else None,
-                    label=f"{cpu} / {compiler}" if bold else None,
+                    label=f"{names[cpu]} / {compiler}" if bold else None,
                 )
+                if not bold:
+                    continue
+                for level, size, value in cache_marks(rows, caches[platform]):
+                    ax.plot([size], [value], marker="X", markersize=9, markeredgecolor="white",
+                            color=color_for_platform(cpu), linestyle="none", zorder=5)
+                    # The level once per CPU, as its lines are close to each other.
+                    if compiler == "Clang":
+                        marks.append((level, size, value, color_for_platform(cpu)))
+        labeled[ax] = marks
         ax.set_xscale("log", base=2)
         ticks = [
             1 << s for s in range(6, 33, 2)
@@ -164,10 +206,12 @@ def plot_grid(df, keys, args):
     for ax, key in zip(axes.flat, keys):
         same = [k for k in keys if SERIES_NOUNS[k] == SERIES_NOUNS[key]]
         plotted = df[df["series"].isin(same) & df["callback"].isin(callbacks)]
-        y_min, y_max = compute_axis_limits(plotted["display_value"], args.scale)
+        # With room for the labels of the caches.
+        y_min, y_max = compute_axis_limits(plotted["display_value"], args.scale, headroom=1.1)
         apply_yscale(ax, args.scale)
         ax.set_ylim(args.y_min if args.y_min is not None else y_min,
                     args.y_max if args.y_max is not None else y_max)
+        label_caches(ax, labeled[ax])
 
     # The CPUs and compilers, and the two callbacks if there are both, in one legend above the
     # panels.
@@ -176,6 +220,15 @@ def plot_grid(df, keys, args):
         (infer_platform(p), infer_compiler(p), handle, label)
         for p, handle, label in zip(platforms, handles, labels)
     ])
+    if any(labeled.values()):
+        # In a column of its own.
+        rows = len(legend["labels"]) // legend["ncol"]
+        legend["handles"] += [plt.Line2D([], [], color="0.3", marker="X", linestyle="none",
+                                         markersize=9, markeredgecolor="white")]
+        legend["labels"] += ["cache sizes"]
+        legend["handles"] += [mpl.patches.Patch(visible=False)] * (rows - 1)
+        legend["labels"] += [""] * (rows - 1)
+        legend["ncol"] += 1
     if len(callbacks) > 1:
         # In a column of their own.
         rows = len(legend["labels"]) // legend["ncol"]
@@ -183,7 +236,7 @@ def plot_grid(df, keys, args):
             plt.Line2D([], [], color="0.3", linewidth=2, marker="."),
             plt.Line2D([], [], color="0.3", linewidth=1, alpha=0.45),
         ]
-        legend["labels"] += ["one k-mer at a time", "with vectors"]
+        legend["labels"] += ["one k-mer at a time", "with SIMD vectors"]
         legend["ncol"] += math.ceil(2 / rows)
     title = suite_title("for_each_scaling", form=args.callback)
     title_and_legend(fig, title, **legend, handlelength=3)
@@ -249,7 +302,7 @@ def main():
 
     if args.grid is not None:
         keys = [k for k in SERIES if args.grid == "all" or k.endswith("_checked")]
-        fig = plot_grid(df, keys, args)
+        fig = plot_grid(df, keys, args, files)
         out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
         if out:
             fig.savefig(out, dpi=300)

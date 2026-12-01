@@ -30,6 +30,8 @@ import pandas as pd
 
 sys.path.insert(0, '.')
 from plot_common import (
+    COMPILER_GRAY,
+    platform_names,
     COMPILER_ORDER,
     PLATFORM_ORDER,
     add_unit_scale_args,
@@ -155,12 +157,11 @@ def main():
     for ax, (extraction, title) in zip(axes, EXTRACTIONS.items()):
         part = df[df["extraction"] == extraction]
         for i, cpu in enumerate(cpus):
-            for j, compiler in enumerate(compilers):
-                row = part[(part["cpu"] == cpu) & (part["compiler_family"] == compiler)]
-                if row.empty:
-                    continue
-                row = row.iloc[0]
-                x = i - 0.4 + width * (j + 0.5)
+            # The bars of the compilers that the CPU has, centered on its tick.
+            rows = [part[(part["cpu"] == cpu) & (part["compiler_family"] == c)] for c in compilers]
+            rows = [row.iloc[0] for row in rows if len(row)]
+            for j, row in enumerate(rows):
+                x = i + width * (j - (len(rows) - 1) / 2)
                 ax.bar(
                     x, row["display_value"], width=width,
                     color=color_for_platform(row["platform"]),
@@ -175,15 +176,17 @@ def main():
                               linewidth=0),
                 )
                 labels.append((ax, label, x, row["display_value"]))
-        ax.set_xticks(range(len(cpus)), [infer_platform(c) if infer_platform(c) != "Other" else c
-                                          for c in cpus])
+        names = platform_names(infer_platform(c) for c in cpus)
+        ax.set_xticks(range(len(cpus)), [
+            names[infer_platform(c)] if infer_platform(c) != "Other" else c for c in cpus
+        ])
         ax.set_xlim(-0.6, len(cpus) - 0.4)
         ax.set_title(title)
         ax.grid(True, axis="y", which="major", linestyle="--", alpha=0.5, zorder=0)
 
     # The compilers by their hatch, in gray, as the colors are those of the CPUs.
     handles = [
-        mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(c),
+        mpl.patches.Patch(facecolor=COMPILER_GRAY, hatch=hatch_for_compiler(c),
                           edgecolor="white", linewidth=0, label=c)
         for c in compilers
     ]

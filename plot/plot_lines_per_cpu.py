@@ -33,6 +33,9 @@ from matplotlib.lines import Line2D
 
 sys.path.insert(0, '.')
 from plot_common import (
+    PRINT_LEGEND_SIZE,
+    legend_entries,
+    print_size,
     BENCHMARK_COLORS,
     BENCHMARK_LINESTYLES,
     BENCHMARK_ORDER,
@@ -70,6 +73,10 @@ X_FIELDS = {
     "popcount": ("Mask weight (popcount)", (0, 64)),
     "runs":     ("Number of blocks (runs of 1s)", (0, 32)),
 }
+
+# The rows of the legend in the place of an empty panel, as many as there are character encoders, so
+# that the rolling and the re-extracting variants have a column each.
+LEGEND_ROWS = 4
 
 COMPILER_LINESTYLES = {"Clang": "solid", "GCC": "dashed"}
 
@@ -161,9 +168,11 @@ def main():
     if split:
         panels = [(cpu, [c]) for cpu in cpus for c in compilers]
         ncols = len(compilers)
+        panel_size = (8.5, 3.5)
     else:
         panels = [(cpu, compilers) for cpu in cpus]
         ncols = 2 if len(cpus) > 1 else 1
+        panel_size = (7.5, 4.6)
     nrows = math.ceil(len(panels) / ncols)
 
     def style(name, compiler):
@@ -175,15 +184,18 @@ def main():
         return COMPILER_LINESTYLES[compiler], "x" if dashed else "."
 
     fig, axes = plt.subplots(
-        nrows, ncols, figsize=(7.5 * ncols, 4.6 * nrows), squeeze=False, layout="constrained",
+        nrows, ncols, figsize=(panel_size[0] * ncols, panel_size[1] * nrows), squeeze=False,
+        layout="constrained",
     )
     label, xlim = X_FIELDS[xfield]
     # A margin at both ends, for the markers.
     margin = 0.015 * (xlim[1] - xlim[0])
+    empty = []
     for ax, (cpu, shown) in zip(axes.flat, panels):
         part = df[df["cpu"] == cpu]
         if part[part["compiler"].isin(shown)].empty:
-            ax.set_visible(False)
+            ax.axis("off")
+            empty.append(ax)
             continue
         for name in names:
             for compiler in shown:
@@ -198,7 +210,6 @@ def main():
                 )
         ax.set_title(f"{cpu}, {shown[0]}" if split else cpu)
         ax.set_xlim(xlim[0] - margin, xlim[1] + margin)
-        ax.set_xlabel(label)
         ax.set_ylabel(ylabel_for_unit(args.unit, suite))
         ax.grid(True, which="both", linestyle="--", alpha=0.4)
         apply_yscale(ax, args.scale)
@@ -207,24 +218,46 @@ def main():
                     args.y_max if args.y_max is not None else y_max)
     for ax in list(axes.flat)[len(panels):]:
         ax.set_visible(False)
+    # The x-axis, which all panels share, is labeled under the lowest panel of each column.
+    for column in axes.T:
+        [ax for ax in column if ax.get_visible() and ax.axison][-1].set_xlabel(label)
 
     # One legend for all panels: the variants by color (and crosses or dashes), then the compilers.
-    handles = []
-    for name in names:
+    handles, labels = [], []
+    for name, text in legend_entries(names):
         linestyle, marker = style(name, "Clang")
         handles.append(Line2D([], [], color=BENCHMARK_COLORS.get(name, "black"), linewidth=1.6,
                               linestyle=linestyle, marker=marker))
-    compiler_handles = [
-        Line2D([], [], color="black", linestyle=COMPILER_LINESTYLES[c], linewidth=1.6)
-        for c in compilers
-    ]
-    labels = [benchmark_label(name) for name in names]
+        labels.append(text)
     title = args.title or suite_title(suite, present, (xfield,), form)
-    title_and_legend(
-        fig, title, **legend_with_compilers(
-            handles, labels, [] if split else compiler_handles, [] if split else compilers
-        ), handlelength=3,
-    )
+    if split and empty:
+        # In the place of a panel without results.
+        fig.suptitle(title)
+        blank = -len(labels) % LEGEND_ROWS
+        handles += [Line2D([], [], visible=False)] * blank
+        labels += [""] * blank
+        size = print_size(fig, PRINT_LEGEND_SIZE)
+        fig.draw_without_rendering()
+        while True:
+            legend = empty[-1].legend(
+                handles, labels, loc="center", ncol=len(labels) // LEGEND_ROWS, frameon=False,
+                fontsize=size, handlelength=3,
+            )
+            legend.set_in_layout(False)
+            width = legend.get_window_extent(fig.canvas.get_renderer()).width
+            if width <= empty[-1].get_window_extent().width or size <= 8:
+                break
+            size -= 0.5
+    else:
+        compiler_handles = [
+            Line2D([], [], color="black", linestyle=COMPILER_LINESTYLES[c], linewidth=1.6)
+            for c in ([] if split else compilers)
+        ]
+        title_and_legend(
+            fig, title, **legend_with_compilers(
+                handles, labels, compiler_handles, [] if split else compilers
+            ), handlelength=3,
+        )
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:

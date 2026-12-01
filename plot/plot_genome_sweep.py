@@ -26,7 +26,10 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 sys.path.insert(0, '.')
+import plot_common
 from plot_common import (
+    COMPILER_GRAY,
+    platform_names,
     COMPILER_ORDER,
     PLATFORM_ORDER,
     add_unit_scale_args,
@@ -99,6 +102,21 @@ def main():
         "--glob", action="append", default=[], help="Glob pattern of CSVs (repeatable)"
     )
     parser.add_argument(
+        "--input", choices=["ascii", "packed"], default=None,
+        help="Only the panels of this input (default: both)",
+    )
+    parser.add_argument(
+        "--arrange", choices=["grid", "row", "column"], default="grid",
+        help="The panels in a grid of one row per extraction (default), in a row, or in a column",
+    )
+    parser.add_argument(
+        "--title", default=None, help="Figure title (default: that of the suite, see suite_title())"
+    )
+    parser.add_argument(
+        "--print-width", type=float, default=None,
+        help="Width of the printed figure in cm, for the size of the labels (default: a page)",
+    )
+    parser.add_argument(
         "--csv", default=None, help="Output CSV file of the plotted rows (optional)"
     )
     parser.add_argument(
@@ -108,6 +126,8 @@ def main():
     add_unit_scale_args(parser)
     args = parser.parse_args()
 
+    if args.print_width is not None:
+        plot_common.PRINT_WIDTH = args.print_width / 2.54
     files = list(args.file)
     for pattern in args.glob:
         files.extend(sorted(glob.glob(pattern)))
@@ -132,12 +152,18 @@ def main():
         else len(PLATFORM_ORDER), c))
     families = order(df["family"].unique(), COMPILER_ORDER)
 
+    panels = {key: title for key, title in PANELS.items()
+              if args.input in (None, key[1])}
+    nrows, ncols = {"grid": (2, len(panels) // 2), "row": (1, len(panels)),
+                    "column": (len(panels), 1)}[args.arrange]
     fig, axes = plt.subplots(
-        2, 2, figsize=(max(13, 1.6 * len(cpus) * 2 + 2), 9), layout="constrained"
+        nrows, ncols, figsize=(max(6.5, 1.6 * len(cpus)) * ncols, 4.5 * nrows), squeeze=False,
+        layout="constrained",
     )
+    names = platform_names(infer_platform(c) for c in cpus)
     width = 0.8 / len(families)
     values = convert_for_display(df["ns_per_op"], args.unit)
-    for ax, ((kind, inp), title) in zip(axes.flat, PANELS.items()):
+    for ax, ((kind, inp), title) in zip(axes.flat, panels.items()):
         part = df[(df["kind"] == kind) & (df["input"] == inp)]
         for i, cpu in enumerate(cpus):
             # The bars of the compilers that the CPU has, centered on its tick.
@@ -153,7 +179,7 @@ def main():
                 value = values[rows.index[0]]
                 label_bar(ax, x, value, value, width)
         ax.set_xticks(range(len(cpus)), [
-            infer_platform(c) if infer_platform(c) != "Other" else c for c in cpus
+            names[infer_platform(c)] if infer_platform(c) != "Other" else c for c in cpus
         ])
         ax.set_xlim(-0.6, len(cpus) - 0.4)
         ax.set_title(title)
@@ -163,16 +189,18 @@ def main():
         y_min, y_max = compute_axis_limits(values[df["kind"] == kind], args.scale)
         ax.set_ylim(args.y_min if args.y_min is not None else y_min,
                     args.y_max if args.y_max is not None else y_max)
-    # The panels of k-mers in the first row, those of spaced k-mers in the second, see PANELS.
-    for ax, noun in zip(axes[:, 0], ("k-mers", "spaced k-mers")):
-        ax.set_ylabel(ylabel_for_unit(args.unit, noun=noun))
+        if ax in axes[:, 0] or args.arrange == "row":
+            noun = {"kmers": "k-mers", "spaced_kmers": "spaced k-mers"}[kind]
+            ax.set_ylabel(ylabel_for_unit(args.unit, noun=noun))
     handles = [
-        mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(f), edgecolor="white",
+        mpl.patches.Patch(facecolor=COMPILER_GRAY, hatch=hatch_for_compiler(f), edgecolor="white",
                           linewidth=0, label=f) for f in families
     ]
     labels = [h.get_label() for h in handles]
-    title_and_legend(fig, suite_title("genome_sweep"), handles, labels, len(handles))
-    fit_bar_labels(fig, [list(row) for row in axes], args.y_max)
+    title_and_legend(fig, args.title or suite_title("genome_sweep"), handles, labels, len(handles))
+    fit_bar_labels(
+        fig, [list(row) for row in axes] if args.arrange == "grid" else None, args.y_max
+    )
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:

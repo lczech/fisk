@@ -211,6 +211,7 @@ def make_per_cpu_plot(
     outpath: Optional[str],
     benchmarks_keep: Optional[List[str]],
     variants: Optional[List[str]] = None,
+    columns: int = 1,
     unit: str = "ops",
     scale: str = "linear",
     y_min: Optional[float] = None,
@@ -219,9 +220,9 @@ def make_per_cpu_plot(
     """One panel per CPU of `frames` (one table per CPU and compiler, with columns "cpu" and
     "compiler" added), with one bar per variant and compiler family, as in
     make_impl_summary_plot(): the mean over the cases, with whiskers at the fastest and slowest.
-    The variants share one x-axis across the panels, so that a variant has the same place in each;
-    those that a CPU does not run leave a gap. With `variants`, see --variants, those in their
-    order, instead of `benchmarks_keep`."""
+    The variants share one x-axis across the panels, so that a variant has the same place in each,
+    see arch_slot(); those that a CPU does not run leave a gap. With `variants`, see --variants,
+    those in their order, instead of `benchmarks_keep`."""
     import numpy as np
 
     df = pd.concat(frames, ignore_index=True)
@@ -259,16 +260,20 @@ def make_per_cpu_plot(
     lo, hi = (display("min"), display("max")) if unit == "ns" else (display("max"), display("min"))
     whiskers = (df.groupby(["cpu", "compiler", "benchmark"]).size() > 1).any()
 
-    # The panels stacked, at full width, so that a variant lines up across the CPUs and its label
-    # is written once; two columns only for a few variants, where the labels stay short.
-    ncols = 2 if len(cpus) > 1 and len(impls) <= 6 else 1
+    # The panels share their x-axis, so that a variant lines up across the CPUs and its label is
+    # written once per column. Two columns for a few variants, where the labels stay short, or
+    # as given.
+    slots = slot_labels(impls)
+    positions = {slot: i for i, slot in enumerate(slots)}
+    ncols = min(len(cpus), 2 if len(slots) <= 6 else columns)
     nrows = -(-len(cpus) // ncols)
-    width = 16 if ncols == 2 else max(12, 0.45 * len(impls) + 3)
+    width = 8 * ncols if ncols > 1 else max(12, 0.45 * len(slots) + 3)
+    label_height = 0.1 * max(map(len, slots.values()))
     fig, axes = plt.subplots(
-        nrows, ncols, figsize=(width, 3.4 * nrows + 3.2), sharex=True, squeeze=False,
+        nrows, ncols, figsize=(width, 3.6 * nrows + label_height), squeeze=False,
         layout="constrained",
     )
-    x = np.arange(len(impls))
+    x = np.array([positions[arch_slot(b)] for b in impls])
     # The bars of all panels are of the same width, also where a CPU has fewer compilers.
     bar_w = 0.8 / stats.index.get_level_values("compiler").nunique()
     for ax, cpu in zip(axes.flat, cpus):
@@ -302,20 +307,18 @@ def make_per_cpu_plot(
             y_min if y_min is not None else axis_y_min, y_max if y_max is not None else axis_y_max
         )
         ax.set_title(cpu)
+        ax.set_xlim(-0.6, len(slots) - 0.4)
         ax.grid(axis="y", linestyle="--", alpha=0.3, zorder=0)
+    shown = list(axes.flat)[:len(cpus)]
     for ax in axes.flat[len(cpus):]:
-        ax.set_visible(False)
+        ax.axis("off")
 
-    ylabel = fig.supylabel(ylabel_for_unit(unit, label_suite))
-    # The labels of the variants under the lowest panel of each column only (shared x-axis).
-    for col in range(ncols):
-        visible = [axes[r][col] for r in range(nrows) if axes[r][col].get_visible()]
-        visible[-1].set_xticks(x)
-        visible[-1].set_xticklabels([benchmark_label(b) for b in impls], rotation=45, ha="right")
-        visible[-1].tick_params(axis="x", labelbottom=True)
+    for row in axes:
+        row[0].set_ylabel(ylabel_for_unit(unit, label_suite))
+    label_columns(axes, shown, range(len(slots)), list(slots.values()))
 
     handles = [
-        mpl.patches.Patch(facecolor="#979797", hatch=hatch_for_compiler(c), edgecolor="white",
+        mpl.patches.Patch(facecolor=COMPILER_GRAY, hatch=hatch_for_compiler(c), edgecolor="white",
                           linewidth=0, label=c)
         for c in COMPILER_ORDER if c in df["compiler"].unique()
     ]
@@ -323,10 +326,7 @@ def make_per_cpu_plot(
         handles.append(mpl.lines.Line2D([], [], color="black", linewidth=0.8, label="min/max"))
     title_and_legend(fig, title, handles, [h.get_label() for h in handles], len(handles))
     fit_bar_labels(fig, y_max=y_max)
-    # The label of the y-axes at the middle of the panels.
-    fig.draw_without_rendering()
-    boxes = [ax.get_position() for ax in axes.flat[:len(cpus)]]
-    ylabel.set_y((min(b.y0 for b in boxes) + max(b.y1 for b in boxes)) / 2)
+    fit_ylabels(fig)
 
     if outpath:
         fig.savefig(outpath, dpi=200)
@@ -362,6 +362,10 @@ def main():
         default=None,
         help="Plot title override (default: the title of the suite, see suite_title(), after the "
              "CPU and compiler of a single CSV)",
+    )
+    ap.add_argument(
+        "--columns", type=int, default=1,
+        help="The columns of the panels of several CSVs (default: 1, or 2 for a few variants)",
     )
     add_mode_arg(ap)
     add_variants_arg(ap)
@@ -402,8 +406,8 @@ def main():
             ap.error(f"Tables of several suites: {sorted(suites)}")
         make_per_cpu_plot(
             frames, args.title or suite_title(suites.pop(), files, form=form), outpath,
-            benchmarks_keep, args.variants, unit=args.unit, scale=args.scale, y_min=args.y_min,
-            y_max=args.y_max,
+            benchmarks_keep, args.variants, args.columns, unit=args.unit, scale=args.scale,
+            y_min=args.y_min, y_max=args.y_max,
         )
         return
 

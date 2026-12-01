@@ -2,9 +2,9 @@
 """
 The default algorithm, which for_each_kmer() and for_each_spaced_kmer() run, and the fastest
 production variant, per CPU and compiler, as two bars next to each other, one panel per block: the
-k-mers, and the spaced k-mers with one mask and with several (W22L31). The label of a run names the
-fastest variant where it is another one than the default. This is the data of the tables S-tp and
-S-tp-vectors, see manuscript_numbers.py, also for the variants to choose from.
+k-mers, and the spaced k-mers with one mask and with several (W22L31). This is the data of the
+tables S-tp and S-tp-vectors, which name the variants, see manuscript_numbers.py, also for the
+variants to choose from.
 
 Usage example:
   python plot/plot_picks.py --dir results/AMD_EPYC_9655/Clang_21/barrier \\
@@ -21,17 +21,19 @@ import pandas as pd
 sys.path.insert(0, '.')
 from plot_common import (
     CALLBACK_FORMS,
+    PAIR_COLORS,
     add_unit_scale_args,
     apply_unit_scale_suffix,
     convert_for_display,
     draw_axis_grid,
+    platform_names,
     require_distinct_runs,
 )
-from manuscript_numbers import BLOCKS, block_titles, note_missing, picks, variant_text
+from manuscript_numbers import BLOCKS, block_titles, note_missing, picks
 
 # The bars of a panel, by the column of picks().
 BARS = {"pick": "default algorithm", "fastest": "fastest production variant"}
-BAR_COLORS = {"pick": "#4C72B0", "fastest": "#DD8452"}
+BAR_COLORS = dict(zip(BARS, PAIR_COLORS))
 
 
 def main():
@@ -56,14 +58,10 @@ def main():
     df = picks(args.dir, args.callback)
     note_missing(args.dir, args.callback)
     titles = block_titles(args.dir)
-    loaded = []
+    loaded, names = [], platform_names(df["cpu"])
     for block, suite in BLOCKS.items():
         part = df[df["block"] == block]
-        runs = [
-            f"{r.cpu} / {r.compiler}"
-            + ("" if r.fastest == r.pick else f"\n{variant_text(r.fastest)}")
-            for r in part.itertuples()
-        ]
+        runs = [f"{names[r.cpu]} / {r.compiler}" for r in part.itertuples()]
         pivot = pd.DataFrame(
             {bar: convert_for_display(part[f"{bar}_ns"], args.unit).values for bar in BARS},
             index=runs,

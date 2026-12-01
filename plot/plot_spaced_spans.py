@@ -58,10 +58,10 @@ LINESTYLES = {"Clang": ("solid", "dotted"), "GCC": ("dashed", "dashdot")}
 
 def line_style(name, compiler=None):
     """
-    The color and line style of a variant, with the style of the compiler, if given. BENCHMARK_COLORS gives the SIMD butterfly variants of
-    all archs one color, as the bar plots name the arch on the x-axis; here, they take the color of
-    their arch in their callback form instead, that of the chunked k-mer variants of
-    BENCHMARK_COLORS. The SIMD PEXT variants have a line style of their own.
+    The color and line style of a variant, with the style of the compiler, if given.
+    BENCHMARK_COLORS gives the SIMD butterfly variants of all archs one color, as the bar plots name
+    the arch on the x-axis; here, they have that of their arch, see ARCH_COLORS. The SIMD PEXT
+    variants have a line style of their own.
     """
     styles = LINESTYLES[compiler] if compiler else ("solid", "dashed")
     for arch in SIMD_ARCHS:
@@ -93,18 +93,18 @@ def plot_across_cpus(entries, loaded, suite, args):
     for boundary in PIECE_BOUNDARIES:
         ax.axvline(boundary + 0.5, color="0.8", linewidth=1, zorder=0)
     values, legend = [], []
+    names = platform_names(infer_platform(label) for _, label in entries)
     for (path, label), (_, _, df) in zip(entries, loaded):
         algorithm = for_each_algorithm(path, suite)
         if algorithm is None:
             raise SystemExit(f"No for_each choice for {suite} of {label}")
         choice = variant_for(algorithm, "scalars", set(df["benchmark"]))
         g = df[df["benchmark"] == choice].sort_values("span")
-        what = benchmark_label(choice)
         platform, compiler = infer_platform(label), infer_compiler(label)
         line, = ax.plot(
             g["span"], g["display_value"], color=color_for_platform(platform),
             linestyle="dashed" if compiler == "GCC" else "solid", linewidth=2.4,
-            label=f"{platform} / {compiler}: {what}",
+            label=f"{names[platform]} / {compiler}",
         )
         legend.append((platform, compiler, line, line.get_label()))
         values.extend(g["display_value"])
@@ -223,7 +223,6 @@ def main():
                     g["span"], g["display_value"], color=color, linestyle=linestyle, linewidth=1.5,
                 )
         ax.set_title(label)
-        ax.set_xlabel("Span of the mask")
         ax.set_ylabel(ylabel_for_unit(args.unit, suite))
         ax.set_xlim(1, max(df["span"].max() for _, df in runs))
         apply_yscale(ax, args.scale)
@@ -235,17 +234,20 @@ def main():
         ax.grid(True, which="both", linestyle="--", alpha=0.5)
     for idx in range(n, nrows * ncols):
         axes[idx // ncols][idx % ncols].set_visible(False)
+    # The x-axis, which all panels share, is labeled under the lowest panel of each column.
+    for column in axes.T:
+        [ax for ax in column if ax.get_visible()][-1].set_xlabel("Span of the mask")
 
     # One legend for all panels, as they share their variants and colors: the variants, then the
     # compilers.
     shown = [c for c in LINESTYLES if any(c == r[0] for runs in panels.values() for r in runs)]
     handles, labels = [], []
-    for name in names:
+    for name, text in legend_entries(names):
         # The variants in the line style of Clang where the panels have several compilers, but the
         # SIMD PEXT ones in theirs.
         color, linestyle = line_style(name, "Clang" if shown else None)
         handles.append(plt.Line2D([], [], color=color, linestyle=linestyle, linewidth=1.5))
-        labels.append(benchmark_label(name))
+        labels.append(text)
     compiler_handles = [
         plt.Line2D([], [], color="black", linestyle=LINESTYLES[c][0], linewidth=1.5) for c in shown
     ]

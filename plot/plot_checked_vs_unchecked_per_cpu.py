@@ -176,7 +176,7 @@ def main():
         lambda path, unit: load_pair_pivot(path, checked_of[path], unit, args.mode),
         FORM_LABELS, FORM_COLORS,
         "checked vs. unchecked",
-        out, args.unit, args.scale, args.y_min, args.y_max, title,
+        out, args.unit, args.scale, args.y_min, args.y_max, title, xtick_label=benchmark_label,
     )
 
 
