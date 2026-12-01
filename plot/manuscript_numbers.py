@@ -21,12 +21,14 @@ tables, is the variant that for_each_kmer() or for_each_spaced_kmer() runs there
  - S-dr: for_each_spaced_kmer() against the fastest DuoHash method;
  - S-td-*: all variants of a suite, per CPU and compiler, for each layout (and encoding) and
    callback form;
- - numbers: the quoted numbers, each with its range over the runs, the figures and tables that show
-   it, and its sources.
+ - numbers: the quoted numbers, each with its range over the runs, and over those on x86, with the
+   run of each end, the figures and tables that show it, and its sources.
 
 Writes each table as CSV (all digits), Markdown, HTML, and LaTeX, and the numbers as CSV, Markdown,
-and HTML, into --out-dir. The numbers are over the runs of the figures (--dir), and the tables over
-those and the --extra-dir, which are run folders of the barrier mode.
+and HTML, into --out-dir, and the CSVs of the tables once more into --csv-dir, if given, with a
+README that describes them, for use outside of the manuscript. The numbers are over the runs of the
+figures (--dir), and the tables over those and the --extra-dir, which are run folders of the barrier
+mode.
 
 Usage example:
   python plot/manuscript_numbers.py --dir results/AMD_EPYC_9655/Clang_21/barrier \\
@@ -49,6 +51,7 @@ sys.path.insert(0, '.')
 from plot_common import (
     BENCHMARK_ORDER,
     DUOHASH_FOLDER,
+    DUOHASH_MASK_SETS,
     FIXED_POINT,
     RUN_LOG,
     SEQUENCE_PACK_ORDER,
@@ -117,6 +120,11 @@ def run_fields(directory):
     """The CPU and compiler columns of the tables of one run folder."""
     label = run_label(directory)
     return {"cpu": infer_platform(label), "compiler": infer_compiler(label)}
+
+
+def is_x86(label):
+    """Whether the CPU of a run label is an x86 one: all that are not from Apple."""
+    return not label.startswith("Apple")
 
 
 def in_mode(directory, mode):
@@ -257,7 +265,7 @@ class Table:
 
     def write(self, out_dir):
         base = os.path.join(out_dir, self.name)
-        (self.df if self.csv is None else self.csv).to_csv(base + ".csv", index=False)
+        self.write_csv(out_dir)
         with open(base + ".md", "w") as f:
             f.write(self.markdown())
         with open(base + ".html", "w") as f:
@@ -265,6 +273,11 @@ class Table:
         with open(base + ".tex", "w") as f:
             f.write(self.latex())
         print(f"Wrote {base}.csv, .md, .html, .tex")
+
+    def write_csv(self, folder):
+        (self.df if self.csv is None else self.csv).to_csv(
+            os.path.join(folder, f"{self.name}.csv"), index=False
+        )
 
     def markdown(self):
         heads = [f"{c.group}: {c.header}" if c.group else c.header for c in self.columns]
@@ -361,9 +374,9 @@ def picks_table(directories, form):
         row = {"cpu": cpu, "compiler": compiler}
         for _, part in group.iterrows():
             b = part["block"]
-            row[f"{b}_pick"] = variant_text(part["pick"])
-            row[f"{b}_pick_g_per_s"] = 1.0 / part["pick_ns"]
-            row[f"{b}_pick_ns"] = part["pick_ns"]
+            row[f"{b}_default"] = variant_text(part["pick"])
+            row[f"{b}_default_g_per_s"] = 1.0 / part["pick_ns"]
+            row[f"{b}_default_ns"] = part["pick_ns"]
             row[f"{b}_fastest"] = variant_text(part["fastest"])
             row[f"{b}_fastest_g_per_s"] = 1.0 / part["fastest_ns"]
             row[f"{b}_fastest_ns"] = part["fastest_ns"]
@@ -372,15 +385,15 @@ def picks_table(directories, form):
     for block in BLOCKS:
         group = titles[block]
         columns += [
-            Column(f"{block}_pick", "default algorithm", group),
-            Column(f"{block}_pick_g_per_s", "G/s", group, ".2f"),
+            Column(f"{block}_default", "default algorithm", group),
+            Column(f"{block}_default_g_per_s", "G/s", group, ".2f"),
             Column(f"{block}_fastest", "fastest production variant", group),
             Column(f"{block}_fastest_g_per_s", "G/s", group, ".2f"),
         ]
     per_call = "one SIMD vector of k-mers" if form == "vectors" else "one k-mer"
     caption = (
         f"Throughput in G (spaced) k-mers/s with {per_call} per call, from ASCII, checked, LSB "
-        f"layout, barrier mode, as drawn in S-pf{'-vectors' if form == 'vectors' else ''}. The "
+        f"layout, barrier mode; S-pf{'-vectors' if form == 'vectors' else ''} draws those of the CPUs of the figures. The "
         "fastest production variant is the fastest of the loops of for_each_kmer() and "
         "for_each_spaced_kmer(), with all SIMD widths, of which these functions have one only. The spaced k-mers are of the mask set W22L31, "
         "one mask at a time (the mean over its masks), or all of its masks per position. Each "
@@ -410,8 +423,8 @@ def mode_table(directories):
     rows = []
     for k_name, ks in MODE_K_RANGES.items():
         for mode in MODES:
-            losses = {"pick": [], "scalar": []}
-            pick_wins = 0
+            losses = {"default": [], "scalar": []}
+            default_wins = 0
             for directory in sorted_runs(directories):
                 folder = in_mode(directory, mode)
                 pick = pick_variant(folder, suite, "scalars")
@@ -425,22 +438,22 @@ def mode_table(directories):
                     if len(times) != 2:
                         raise SystemExit(f"{folder}: not both loops at k = {k} in {suite}")
                     best = times.min()
-                    losses["pick"].append(times[pick] / best)
+                    losses["default"].append(times[pick] / best)
                     losses["scalar"].append(times["chunked_scalar"] / best)
-                    pick_wins += times[pick] < times["chunked_scalar"]
+                    default_wins += times[pick] < times["chunked_scalar"]
             row = {"k": k_name, "mode": mode, "runs": len(directories),
-                   "cases": len(losses["pick"]), "pick_faster": pick_wins}
+                   "cases": len(losses["default"]), "default_faster": default_wins}
             for name, values in losses.items():
                 row[f"{name}_geomean"] = math.exp(sum(map(math.log, values)) / len(values))
                 row[f"{name}_worst"] = max(values)
             rows.append(row)
     columns = [
         Column("k", "k"), Column("mode", "Mode"),
-        Column("pick_geomean", "geometric mean", "default algorithm (SIMD)", ".2f"),
-        Column("pick_worst", "worst", "default algorithm (SIMD)", ".2f"),
+        Column("default_geomean", "geometric mean", "default algorithm (SIMD)", ".2f"),
+        Column("default_worst", "worst", "default algorithm (SIMD)", ".2f"),
         Column("scalar_geomean", "geometric mean", "Chunked scalar", ".2f"),
         Column("scalar_worst", "worst", "Chunked scalar", ".2f"),
-        Column("pick_faster", "SIMD faster", "", "d"),
+        Column("default_faster", "SIMD faster", "", "d"),
         Column("cases", "of cases", "", "d"),
     ]
     caption = (
@@ -462,6 +475,20 @@ GENOME_PANELS = {
     ("spaced_kmers", "ascii"): ("spaced k-mers", "from ASCII"),
     ("spaced_kmers", "packed"): ("spaced k-mers", "from packed input"),
 }
+
+
+# The figures and tables with the genome, by the input.
+GENOME_FIGURES = {"ascii": ["M1-row", "M1-column", "S-fg", "S-ge"], "packed": ["S-fg", "S-ge"]}
+
+
+def genome_positions(directory):
+    """The number of positions of the k-mers in the genome: n - k + 1 of each of its sequences."""
+    path = Path(directory) / "genome_sweep_sys_info.txt"
+    match = re.search(r"(\d+) sequences, (\d+) nucleotides", path.read_text())
+    if not match:
+        raise SystemExit(f"{path}: no number of sequences and nucleotides")
+    sequences, nucleotides = map(int, match.groups())
+    return nucleotides - sequences * (int(FIXED_POINT["k"]) - 1)
 
 
 def genome_time(directory, kind, inp):
@@ -535,6 +562,22 @@ def duohash_rows(directories):
     return pd.DataFrame(rows)
 
 
+def duohash_ranges(df):
+    """The ranges of the speedups of S-dr in its caption, over all runs and over those of x86, with
+    the run of each end."""
+    texts = []
+    for masks, name in (("single", "one mask"), ("multi", "all masks of the set")):
+        part = df[df["masks"] == masks]
+        for mode in ("barrier", "write"):
+            ends = []
+            for runs, rows in (("all runs", part), ("x86", part[part["run"].map(is_x86)])):
+                ratio = rows.set_index("run")[f"ratio_{mode}"]
+                ends.append(f"{ratio.min():.1f}x ({ratio.idxmin()}) to {ratio.max():.1f}x "
+                            f"({ratio.idxmax()}) over {runs}")
+            texts.append(f"{name}, {mode} mode: " + ", ".join(ends))
+    return "Speedup of fisk over DuoHash: " + "; ".join(texts) + "."
+
+
 def duohash_table(directories):
     """S-dr, see the description above."""
     df = duohash_rows(directories)
@@ -547,7 +590,7 @@ def duohash_table(directories):
                 "masks": "one mask" if part["masks"] == "single" else f"{masks} masks",
                 "method": benchmark_label(part["method"]),
                 "duohash_g_per_s": 1.0 / part["duohash_ns"], "duohash_ns": part["duohash_ns"],
-                "pick": variant_text(part["pick"]),
+                "default": variant_text(part["pick"]),
                 "fisk_barrier_g_per_s": 1.0 / part["fisk_barrier_ns"],
                 "fisk_write_g_per_s": 1.0 / part["fisk_write_ns"],
                 "fisk_barrier_ns": part["fisk_barrier_ns"], "fisk_write_ns": part["fisk_write_ns"],
@@ -557,7 +600,7 @@ def duohash_table(directories):
         Column("cpu", "CPU"), Column("compiler", "Compiler"), Column("masks", "Masks"),
         Column("method", "method", "DuoHash, fastest"),
         Column("duohash_g_per_s", "G/s", "DuoHash, fastest", ".3f"),
-        Column("pick", "variant", "fisk, default algorithm"),
+        Column("default", "variant", "fisk, default algorithm"),
         Column("fisk_barrier_g_per_s", "G/s, barrier", "fisk, default algorithm", ".2f"),
         Column("fisk_write_g_per_s", "G/s, write", "fisk, default algorithm", ".2f"),
         Column("ratio_barrier", "barrier", "fisk / DuoHash", ".1f"),
@@ -573,7 +616,8 @@ def duohash_table(directories):
         "per read; its times are converted from input bases to spaced k-mers. As DuoHash stores "
         "its results, and fisk passes them to a callback, the write mode, where the callback "
         "stores the k-mers, is the closest comparison. All other figures and tables of the "
-        "extraction show the barrier mode only, except S-tm, which compares the modes."
+        "extraction show the barrier mode only, except S-tm, which compares the modes. "
+        + duohash_ranges(df)
     )
     return Table("S-dr", "fisk and DuoHash", caption, columns, pd.DataFrame(out))
 
@@ -604,6 +648,13 @@ DETAIL_SUITES = {
     ),
     "pack-checked": ("sequence_pack_checked", "packing ASCII, checked", ["acgt", "actg"]),
 }
+
+
+# What the detail tables show of their values, apart from the CSVs.
+DETAIL_NOTE = (
+    "The largest value of each CPU and compiler, before rounding, is bold; a dash means that the "
+    "CPU does not run the variant."
+)
 
 
 def detail_table(directories, name, suite, title, encoding, layout, form):
@@ -656,9 +707,7 @@ def detail_table(directories, name, suite, title, encoding, layout, form):
         parameters.append(f"the {masks} masks of W22L31")
     parameters += conditions + (["barrier mode"] if form else [])
     caption = (
-        f"Throughput in G {noun}/s, {', '.join(parameters)}; the best of 5 repeats. The largest "
-        "value of each CPU and compiler, before rounding, is bold; a dash means that the CPU does "
-        "not run the variant."
+        f"Throughput in G {noun}/s, {', '.join(parameters)}; the best of 5 repeats. {DETAIL_NOTE}"
     )
     if form == "vectors":
         caption += (
@@ -686,11 +735,22 @@ def detail_tables(directories):
         forms = [None] if suite.startswith("sequence_pack") else ["scalars", "vectors"]
         for encoding, layout, form in product(encodings, ["lsb", "msb"], forms):
             parts = [name] + ([encoding] if encoding and len(encodings) > 1 else [])
-            parts += [layout] + (["vectors"] if form == "vectors" else [])
+            parts += [layout] + ([form] if form else [])
             tables.append(detail_table(
                 directories, "S-td-" + "-".join(parts), suite, title, encoding, layout, form
             ))
     return tables
+
+
+# The README of the folder of the CSVs, see write_csv_folder(), before its list of tables.
+TABLES_README = """# Tables
+
+Summaries of the benchmark results, one table per CSV file, as `plot/plot_manuscript.sh` makes them from the results of all CPUs and compilers. The values have all their digits.
+
+ - The detail tables, `S-td-*`, have one row per variant, CPU, and compiler, for those that the CPU runs: the `variant` by its name in the results, the time `ns` per item in nanoseconds, the best of the repeats (the mean over the masks for one mask at a time), and the throughput `g_per_s` in G items per second. Their names have the extraction, its input, the masks, the encoding where there are several, the layout, and the callback form: `scalars` for one k-mer per call, and `vectors` for one SIMD vector of k-mers per call, where the scalar variants call back with one k-mer at a time as well; the packing has no callback.
+ - The other tables have one row per CPU and compiler (and number of masks), or, `S-tm`, per range of k and mode. Columns that end in `_g_per_s` and `_ns` are throughputs and times, and `default` and `fastest` name the variants by their labels, which are the algorithm, the encoder or extractor, and the instruction set. In `S-tm`, `geomean` and `worst` are the slowdowns against the better of the two loops.
+
+"""
 
 
 # -------------------------------------------------------------------------------------------------
@@ -701,8 +761,8 @@ def detail_tables(directories):
 class Number:
     """
     A number that the text quotes: its range over the runs. `values` are per run label, in the unit
-    of `kind`: "throughput", times in ns per item, quoted as throughput in G items/s and as time, or
-    "ratio". `shown_in` are the figures and tables that show it, and `sources` the tables and the
+    of `kind`: "throughput", times in ns per item, quoted as throughput in G items/s and as time,
+    "ratio", or "seconds". `shown_in` are the figures and tables that show it, and `sources` the tables and the
     filters that it comes from.
     """
     id: str
@@ -714,21 +774,35 @@ class Number:
     shown_in: list
     sources: list = field(default_factory=list)
 
-    def bounds(self):
-        """((low, run), (high, run)) in display terms: throughput in G/s, or the ratio."""
-        shown = {
+    def shown(self, x86=False):
+        """The values per run in display terms, throughput in G/s, the ratio, or the seconds; with
+        `x86`, of the runs on x86 CPUs only."""
+        return {
             run: 1.0 / v if self.kind == "throughput" else v for run, v in self.values.items()
+            if is_x86(run) or not x86
         }
+
+    def bounds(self, x86=False):
+        """((low, run), (high, run)) in display terms, see shown()."""
+        shown = self.shown(x86)
         low, high = min(shown, key=shown.get), max(shown, key=shown.get)
         return (shown[low], low), (shown[high], high)
 
-    def text(self):
-        (low, _), (high, _) = self.bounds()
+    def value_text(self, value):
+        """One value in display terms."""
+        if self.kind == "ratio":
+            return f"{value:.{0 if value >= 100 else 1 if value >= 2 else 2}f}x"
+        return f"{value:.2f}" + (" s" if self.kind == "seconds" else "")
+
+    def text(self, x86=False):
+        (low, _), (high, _) = self.bounds(x86)
         if self.kind == "throughput":
             return (f"{low:.2f}-{high:.2f} G {self.noun}/s "
                     f"({significant(1 / high)}-{significant(1 / low)} ns per "
                     f"{UNIT_NOUN_SINGULAR[self.noun]})")
-        return f"{low:.1f}-{high:.1f}x"
+        if self.kind == "seconds":
+            return f"{low:.2f}-{high:.2f} s"
+        return f"{self.value_text(low).removesuffix('x')}-{self.value_text(high)}"
 
 
 def numbers(directories, all_directories):
@@ -776,6 +850,53 @@ def numbers(directories, all_directories):
             [f"{suite}.csv: naive / default algorithm, one k-mer per call, {filters}"],
         ))
 
+    # The k-mers against the rolling loop with the lookup table.
+    values = {
+        label(d): single_value(d, BLOCKS["kmers"], "rolling_scalar_table")
+        / pick_and_fastest(d, BLOCKS["kmers"], "scalars")["pick_ns"] for d in directories
+    }
+    out.append(Number(
+        "rolling", f"Speedup of the default algorithm over the rolling loop, {conditions}",
+        f"{what['kmers']}, one k-mer per call, over Rolling (lookup table)", "ratio", "", values,
+        ["M1a", "S-ka"],
+        [f"{BLOCKS['kmers']}.csv: rolling_scalar_table / default algorithm, {filters}"],
+    ))
+
+    # The time per position, for all masks together.
+    values = {
+        label(d): masks_count * pick_and_fastest(d, BLOCKS["multi"], "scalars")["pick_ns"]
+        for d in directories
+    }
+    out.append(Number(
+        "multi_position", f"Default algorithm, {conditions}",
+        f"spaced k-mers, {masks_count} masks of W22L31, per position (all of its masks), one k-mer "
+        "per call", "throughput", "positions", values, ["text only"],
+        [f"{BLOCKS['multi']}.csv: {masks_count} x the time of the default algorithm, {filters}"],
+    ))
+
+    # The weights of the mask sets of span 31, whose index is the field mask_set.
+    weights = {int(name[1:3]): str(i) for i, name in enumerate(DUOHASH_MASK_SETS)
+               if name.endswith("L31")}
+    low, high = min(weights), max(weights)
+    for variant, text in ((None, "default algorithm"), ("naive", "Naive")):
+        values = {}
+        for d in directories:
+            name = variant or pick_variant(d, BLOCKS["multi"], "scalars")
+            values[label(d)] = (
+                single_value(d, BLOCKS["multi"], name, fixed={**FIXED_POINT,
+                                                             "mask_set": weights[high]})
+                / single_value(d, BLOCKS["multi"], name, fixed={**FIXED_POINT,
+                                                               "mask_set": weights[low]})
+            )
+        out.append(Number(
+            f"weight_{variant or 'default'}",
+            f"Time with masks of weight {high} over that with weight {low}, span 31, {conditions}",
+            f"spaced k-mers, {masks_count} masks per position, one k-mer per call, {text}", "ratio",
+            "", values, ["text only"],
+            [f"{BLOCKS['multi']}.csv: mask_set {weights[high]} (W{high}L31) / {weights[low]} "
+             f"(W{low}L31), {filters}"],
+        ))
+
     values = {}
     for d in directories:
         clark = variant_means(d, "kmer_clark", ["clark_original", "clark_improved"])
@@ -810,44 +931,70 @@ def numbers(directories, all_directories):
             "LSB layout, barrier mode",
             f"{noun}, {'k = ' + FIXED_POINT['k'] if kind == 'kmers' else 'one mask of W22L31'}, "
             f"{header}", "throughput",
-            noun, {label(d): genome_time(d, kind, inp) for d in directories}, ["S-fg", "S-ge"],
+            noun, {label(d): genome_time(d, kind, inp) for d in directories},
+            GENOME_FIGURES[inp],
             ["genome_sweep.csv: for_each_kmer_scalars, for_each_spaced_kmer_scalars, barrier"],
         ))
+    for (kind, inp), (noun, header) in GENOME_PANELS.items():
+        out.append(Number(
+            f"genome_seconds_{kind}_{inp}", "Time for the human genome, default algorithm, one "
+            "k-mer per call, checked, LSB layout, barrier mode",
+            f"{noun}, {header}", "seconds", "",
+            {label(d): genome_time(d, kind, inp) * genome_positions(d) / 1e9 for d in directories},
+            GENOME_FIGURES[inp],
+            ["genome_sweep.csv: time per position x the positions of the genome, from "
+             "genome_sweep_sys_info.txt"],
+        ))
 
-    values = {}
+    # The packing of for_each_kmer(), and its speedup over the fastest variant of each external
+    # packer, for the runs that have it.
+    times, packers = {}, {"FastDNA": "fastdna_", "cute-nucleotides": "cute_"}
+    speedups = {name: {} for name in packers}
     for d in directories:
         pick = pick_variant(d, BLOCKS["kmers"], "scalars")
         arch = pick.split("_")[-2]
         variant = f"direct_double_{arch}"
         df = table(d, "sequence_pack_unchecked")
-        rows = df[(df["benchmark"] == variant) & (df["case"] == "encoding=actg;layout=lsb")]
-        if len(rows) != 1:
+        df = df[df["case"] == "encoding=actg;layout=lsb"].set_index("benchmark")["ns_per_op"]
+        if variant not in df.index or not df.index.is_unique:
             raise SystemExit(f"{d}: not one row of {variant} in sequence_pack_unchecked")
-        values[label(d)] = rows.iloc[0]["ns_per_op"]
+        times[label(d)] = df[variant]
+        for name, prefix in packers.items():
+            external = df[[b.startswith(prefix) for b in df.index]]
+            if len(external):
+                speedups[name][label(d)] = external.min() / df[variant]
+    packing = "Packing ASCII into two-bit codes, unchecked, ACTG, LSB layout"
+    with_encoder = "with the word encoder of for_each_kmer(), in the SIMD arch that it runs"
     out.append(Number(
-        "pack", "Packing ASCII into two-bit codes, unchecked, ACTG, LSB layout",
-        "with the word encoder of for_each_kmer(), in the SIMD arch that it runs",
-        "throughput",
-        "nucleotides", values, ["M2"],
+        "pack", packing, with_encoder, "throughput", "nucleotides", times, ["M2", "S-pk"],
         ["sequence_pack_unchecked.csv: DirectDouble of the arch of for_each_kmer(), ACTG, LSB"],
     ))
+    for name, values in speedups.items():
+        out.append(Number(
+            f"pack_{packers[name].rstrip('_')}", packing,
+            f"{with_encoder}, over the fastest variant of {name}", "ratio", "", values,
+            ["M2", "S-pk"],
+            [f"sequence_pack_unchecked.csv: fastest of {packers[name]}* / DirectDouble of the arch "
+             "of for_each_kmer(), ACTG, LSB"],
+        ))
     return out
 
 
 def write_numbers(items, out_dir):
-    """Write the numbers as CSV (all digits; the values per run in the shown unit), and as a list in
-    Markdown and HTML, with the runs of each range."""
+    """Write the numbers as CSV (all digits; the values per run in the shown unit), and as a table
+    in Markdown and HTML, with the run of each end of the ranges, over all runs, and over the x86
+    ones."""
     rows = []
     for n in items:
-        (low, low_run), (high, high_run) = n.bounds()
+        row = {"id": n.id, "group": n.group, "what": n.what, "kind": n.kind}
+        for prefix, x86 in (("", False), ("x86_", True)):
+            (low, low_run), (high, high_run) = n.bounds(x86)
+            row |= {f"{prefix}low": low, f"{prefix}high": high, f"{prefix}low_run": low_run,
+                    f"{prefix}high_run": high_run, f"{prefix}text": n.text(x86)}
         rows.append({
-            "id": n.id, "group": n.group, "what": n.what, "kind": n.kind, "low": low, "high": high,
-            "low_run": low_run, "high_run": high_run, "runs": len(n.values),
-            "text": n.text(), "shown_in": ", ".join(n.shown_in), "sources": " | ".join(n.sources),
-            "values": "; ".join(
-                f"{r}={float(1 / v if n.kind == 'throughput' else v)!r}"
-                for r, v in n.values.items()
-            ),
+            **row, "runs": len(n.values), "shown_in": ", ".join(n.shown_in),
+            "sources": " | ".join(n.sources),
+            "values": "; ".join(f"{r}={float(v)!r}" for r, v in n.shown().items()),
         })
     base = os.path.join(out_dir, "numbers")
     pd.DataFrame(rows).to_csv(base + ".csv", index=False)
@@ -858,28 +1005,51 @@ def write_numbers(items, out_dir):
         "over those of the tables: "
         + " | ".join(sorted({f"{len(n.values)} runs: " + "; ".join(n.values) for n in items}))
     )
+    heads = ["Number", "Range", "Lowest", "Highest", "Range on x86", "Lowest on x86",
+             "Highest on x86", "Shown in"]
     md, page = [intro, ""], ['<div id="numbers">', f"<p>{e(intro)}.</p>"]
     for group in dict.fromkeys(n.group for n in items):
-        md.append(f"\n**{group}**\n")
-        page.append(f"<h3>{e(group)}</h3>\n<ul>")
+        md += [f"\n**{group}**\n", "| " + " | ".join(heads) + " |",
+               "|" + " --- |" * len(heads)]
+        page.append(f"<h3>{e(group)}</h3>\n<table><thead><tr>"
+                    + "".join(f"<th>{e(h)}</th>" for h in heads) + "</tr></thead><tbody>")
         for n in (n for n in items if n.group == group):
-            shown = ", ".join(n.shown_in)
-            (_, low_run), (_, high_run) = n.bounds()
-            md.append(f"- {n.what}: {n.text()} ({shown}; {len(n.values)} runs; lowest {low_run}, "
-                      f"highest {high_run})")
-            page.append(
-                f"<li>{e(n.what)}: <strong>{e(n.text())}</strong> (see {e(shown)})"
-                f"<details><summary>{len(n.values)} runs; sources</summary>"
-                f"<p>Lowest: {e(low_run)}; highest: {e(high_run)}.</p><ul>"
-                + "".join(f"<li>{e(s)}</li>" for s in n.sources) + "</ul></details></li>"
+            cells = [n.what]
+            for x86 in (False, True):
+                ends = [f"{n.value_text(v)}: {run}" for v, run in n.bounds(x86)]
+                cells += [n.text(x86), *ends]
+            cells.append(", ".join(n.shown_in))
+            md.append("| " + " | ".join(cells) + " |")
+            details = (
+                "<details><summary>all runs; sources</summary><ul>"
+                + "".join(f"<li>{e(run)}: {e(n.value_text(v))}</li>" for run, v in n.shown().items())
+                + "</ul><ul>" + "".join(f"<li>{e(t)}</li>" for t in n.sources) + "</ul></details>"
             )
-        page.append("</ul>")
+            page.append("<tr>" + f"<td>{e(cells[0])}{details}</td>" + "".join(
+                f"<td><strong>{e(c)}</strong></td>" if i in (0, 3) else f"<td>{e(c)}</td>"
+                for i, c in enumerate(cells[1:])
+            ) + "</tr>")
+        page.append("</tbody></table>")
     page.append("</div>")
     with open(base + ".md", "w") as f:
         f.write("\n".join(md).lstrip() + "\n")
     with open(base + ".html", "w") as f:
         f.write("\n".join(page) + "\n")
     print(f"Wrote {base}.csv, .md, .html")
+
+
+def write_csv_folder(tables, folder):
+    """Write the CSVs of the tables into a folder of their own, with a README that describes
+    them."""
+    os.makedirs(folder, exist_ok=True)
+    for result in tables:
+        result.write_csv(folder)
+    with open(os.path.join(folder, "README.md"), "w") as f:
+        f.write(TABLES_README + "\n" + "\n".join(
+            f" - [`{t.name}.csv`]({t.name}.csv): **{t.title}.** {t.caption.replace(DETAIL_NOTE, '')}"
+            for t in tables
+        ) + "\n")
+    print(f"Wrote {folder}/README.md and {len(tables)} CSV files")
 
 
 def main():
@@ -893,6 +1063,8 @@ def main():
         help="Run folder of the barrier mode that only the tables show (repeatable)",
     )
     parser.add_argument("--out-dir", required=True, help="Folder of the tables and numbers")
+    parser.add_argument("--csv-dir", default=None,
+                        help="Folder for the CSVs of the tables with a README (optional)")
     args = parser.parse_args()
     if not args.dir:
         parser.error("Provide --dir")
@@ -907,12 +1079,15 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
     note_missing(all_dirs, "scalars")
     note_missing(all_dirs, "vectors")
-    for result in (
+    tables = [
         picks_table(all_dirs, "scalars"), picks_table(all_dirs, "vectors"),
         mode_table(all_dirs), genome_table(all_dirs), duohash_table(all_dirs),
         *detail_tables(all_dirs),
-    ):
+    ]
+    for result in tables:
         result.write(args.out_dir)
+    if args.csv_dir:
+        write_csv_folder(tables, args.csv_dir)
     write_numbers(numbers(args.dir, all_dirs), args.out_dir)
 
 

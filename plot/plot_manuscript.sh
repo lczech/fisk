@@ -315,7 +315,8 @@ figure S-pf-vectors ./plot/plot_picks.py "${dir_args[@]}" --callback vectors
 
 # S-tp, S-tp-vectors, S-tm, S-ge, S-dr, the detail tables S-td-*, and the numbers that the text
 # quotes.
-run_job noted_call tables python ./plot/manuscript_numbers.py "${table_args[@]}" --out-dir "$OUT"
+run_job noted_call tables python ./plot/manuscript_numbers.py "${table_args[@]}" --out-dir "$OUT" \
+  --csv-dir "${OUT}/tables"
 
 # ------------------------------------------------------------
 # PDFs and notes
