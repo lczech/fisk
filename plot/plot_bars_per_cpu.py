@@ -291,12 +291,8 @@ def main(argv=None) -> None:
              "figure of a fixed size, whose axes are at the same place in all such figures.",
     )
     ap.add_argument(
-        "--width", type=float, default=None,
-        help="Width of the figure in inches (default: by the number of variants).",
-    )
-    ap.add_argument(
-        "--print-width", type=float, default=None,
-        help="Width of the printed figure in cm, for the size of the labels (default: a page).",
+        "--column", action="store_true",
+        help="A figure for one column of a page, with horizontal labels and a compact legend.",
     )
     ap.add_argument(
         "--panel", default=None,
@@ -323,8 +319,8 @@ def main(argv=None) -> None:
     if args.variants and args.benchmark:
         ap.error("--variants and --benchmark exclude each other")
     form = variants_form(args.variants)
-    if args.print_width is not None:
-        plot_common.PRINT_WIDTH = args.print_width / 2.54
+    if args.column:
+        plot_common.PRINT_WIDTH = COLUMN_PRINT_WIDTH
     chosen = args.variants or args.benchmark
     plot_benchmarks = set(chosen) if chosen else benchmarks_for_mode(args.mode)
 
@@ -482,8 +478,11 @@ def main(argv=None) -> None:
     # The axes are at least 4 inches high above the rotated labels of the benchmarks.
     labels = [short_label(b) if args.short_labels else benchmark_label(b) for b in benchmarks]
     label_lines = [line for label in labels for line in label.split("\n")]
-    fig_height = 5 if args.short_labels else 4.6 + 0.095 * max(map(len, label_lines))
-    fig_width = args.width or (12 if args.short_labels else max(10, 0.9 * len(benchmarks) + 4))
+    horizontal = args.short_labels or args.column
+    fig_height = 5 if horizontal else 4.6 + 0.095 * max(map(len, label_lines))
+    fig_width = 12 if args.short_labels else max(10, 0.9 * len(benchmarks) + 4)
+    if args.column:
+        fig_width = COLUMN_FIGURE_WIDTH
     fig, ax = plt.subplots(figsize=(fig_width, fig_height))
 
     # for j, s in enumerate(series):
@@ -534,16 +533,14 @@ def main(argv=None) -> None:
         # scale/unit the axis ends up at.
         cut_scale = YMAX / 10.0
         for xi, row, v in zip(xpos, rows, vals):
-            top = v
             if ends is not None:
                 low, high = sorted(ends.loc[(benchmarks[row], platform, compiler)])
                 ax.errorbar(
                     xi, v, yerr=[[v - low], [high - v]], fmt="none", ecolor="black",
                     elinewidth=0.8, capsize=2, zorder=4,
                 )
-                top = high
             if pd.notna(v) and v <= YMAX:
-                label_bar(ax, xi, top, v, bar_w, offset=4 if ends is not None else 2)
+                label_bar(ax, xi, v, bar_w, outline=ends is not None)
         for xi, shown_v, true_v, bar in zip(xpos, plot_vals, vals, bars):
             if pd.notna(true_v) and true_v > YMAX:
                 x_left = bar.get_x()
@@ -638,11 +635,11 @@ def main(argv=None) -> None:
     if args.panel:
         title = f"({args.panel}) {title}"
 
-    title = wrap_title(title, fig.get_figwidth() - 1.6)
+    title = wrap_title(title, fig.get_figwidth() - (0.4 if args.column else 1.6))
     ax.set_title(title)
     ax.set_ylabel(ylabel_for_unit(args.unit, suite))
     ax.set_xticks(x)
-    if args.short_labels:
+    if horizontal:
         ax.set_xticklabels(labels)
     else:
         ax.set_xticklabels(labels, rotation=45, ha="right")
@@ -681,6 +678,7 @@ def main(argv=None) -> None:
             rows = len(legend["labels"]) // legend["ncol"]
             fig.set_size_inches(fig.get_figwidth(), fig.get_figheight() + 0.35 * rows)
             placement = {"loc": "lower center", "bbox_to_anchor": (0.5, 1.0), "frameon": False}
+            placement |= COLUMN_LEGEND if args.column else {}
             ax.set_title(title, pad=14 + 19 * rows)
         ax.legend(**legend, **placement)
 

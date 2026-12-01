@@ -43,6 +43,7 @@ import pandas as pd
 # Such a cheat to import stuff in python...
 # See https://stackoverflow.com/a/22956038
 sys.path.insert(0, '.')
+import plot_common
 from plot_common import *
 
 
@@ -59,11 +60,13 @@ LINESTYLES = {"Clang": ("solid", "dotted"), "GCC": ("dashed", "dashdot")}
 def line_style(name, compiler=None):
     """
     The color and line style of a variant, with the style of the compiler, if given.
-    BENCHMARK_COLORS gives the SIMD butterfly variants of all archs one color, as the bar plots name
+    BENCHMARK_COLORS gives the butterfly variants of all archs one color, as the bar plots name
     the arch on the x-axis; here, they have that of their arch, see ARCH_COLORS. The SIMD PEXT
     variants have a line style of their own.
     """
     styles = LINESTYLES[compiler] if compiler else ("solid", "dashed")
+    if name.endswith("_scalar_butterfly"):
+        return ARCH_COLORS["scalar"], styles[0]
     for arch in SIMD_ARCHS:
         for form in CALLBACK_FORMS:
             if name.endswith(f"_simd_butterfly_{arch}_{form}"):
@@ -88,8 +91,10 @@ def load_table(csv_path, mode, variants, unit):
 
 
 def plot_across_cpus(entries, loaded, suite, args):
-    """One panel with one line per CPU and compiler, see the --across-cpus help."""
-    fig, ax = plt.subplots(figsize=(14, 6), layout="constrained")
+    """One panel with one line per CPU and compiler, see the --across-cpus help, in a figure for one
+    column of a page."""
+    plot_common.PRINT_WIDTH = COLUMN_PRINT_WIDTH
+    fig, ax = plt.subplots(figsize=(COLUMN_FIGURE_WIDTH, 4.2), layout="constrained")
     for boundary in PIECE_BOUNDARIES:
         ax.axvline(boundary + 0.5, color="0.8", linewidth=1, zorder=0)
     values, legend = [], []
@@ -103,7 +108,7 @@ def plot_across_cpus(entries, loaded, suite, args):
         platform, compiler = infer_platform(label), infer_compiler(label)
         line, = ax.plot(
             g["span"], g["display_value"], color=color_for_platform(platform),
-            linestyle="dashed" if compiler == "GCC" else "solid", linewidth=2.4,
+            linestyle="dashed" if compiler == "GCC" else "solid", linewidth=1.8,
             label=f"{names[platform]} / {compiler}",
         )
         legend.append((platform, compiler, line, line.get_label()))
@@ -118,7 +123,7 @@ def plot_across_cpus(entries, loaded, suite, args):
     ax.grid(True, which="both", linestyle="--", alpha=0.5)
     title = args.title or f"{suite_title(suite)}: default algorithm"
     title = f"({args.panel}) {title}" if args.panel else title
-    title_and_legend(fig, title, **legend_by_cpu(legend), handlelength=3)
+    title_and_legend(fig, title, **legend_by_cpu(legend), **COLUMN_LEGEND)
     return fig
 
 

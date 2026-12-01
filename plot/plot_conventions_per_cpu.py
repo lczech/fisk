@@ -151,6 +151,19 @@ def main():
         help="One panel per CPU and compiler (default), or one per technique, with the CPUs on the "
              "x-axis.",
     )
+    ap.add_argument(
+        "--share-y", action="store_true",
+        help="With --per technique: the same y-range for all panels.",
+    )
+    ap.add_argument(
+        "--short-labels", action="store_true",
+        help="Label the techniques with what they differ in, see short_label(), and add what they "
+             "have in common to the title: --common.",
+    )
+    ap.add_argument(
+        "--common", default=None,
+        help="The text to add to the title (default: the conventions that the bars are per)",
+    )
     add_unit_scale_args(ap)
     args = ap.parse_args()
 
@@ -206,10 +219,10 @@ def main():
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     plot_axis_grid(
         usable, load, labels, colors,
-        "per " + " and ".join(fields),
+        args.common or "per " + " and ".join(fields),
         out, args.unit, args.scale, args.y_min, args.y_max, args.title,
-        xtick_label=benchmark_label, title_vary=fields,
-        title_form=form, per=args.per,
+        xtick_label=short_label if args.short_labels else benchmark_label, title_vary=fields,
+        title_form=form, per=args.per, share_y=args.share_y,
     )
 
 

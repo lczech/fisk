@@ -4,6 +4,7 @@ import argparse
 import math
 import pandas as pd
 import matplotlib.pyplot as plt
+import matplotlib.patheffects as patheffects
 import matplotlib.ticker as mticker
 import numpy as np
 import os
@@ -128,8 +129,9 @@ COMPILER_HATCHES = {
     "GCC":   "///",
 }
 
-# The color of the compilers in the legends, where the colors are those of the CPUs; none of them.
-COMPILER_GRAY = "#4D4D4D"
+# The color of the compilers in the legends, where the colors are those of the CPUs: a gray of
+# about their mean lightness, as no hue stands for a compiler.
+COMPILER_GRAY = "#8C8C8C"
 
 
 def color_for_platform(platform: str) -> str:
@@ -971,14 +973,35 @@ def variant_label(name: str) -> str | None:
     return label
 
 
-# The colors of the SIMD variants in the line plots, by arch, from light to dark with the width of
-# the vectors; Neon has that of SSE2, as both are 128 bits wide, and no CPU has both.
+# The colors of the scalar and the SIMD variants in the line plots, by arch, from light to dark with
+# the width of the vectors (viridis, at equal steps); Neon has that of SSE2, as both are 128 bits
+# wide, and no CPU has both.
 ARCH_COLORS = {
-    "sse2"   : "#8F95E6",
-    "neon"   : "#8F95E6",
-    "avx2"   : "#565AB8",
-    "avx512" : "#2B2A6B",
+    "scalar" : "#5EC962",
+    "sse2"   : "#21918C",
+    "neon"   : "#21918C",
+    "avx2"   : "#3B528B",
+    "avx512" : "#440154",
 }
+
+# The archs of the SIMD variants, without the scalar backend.
+SIMD_ARCH_NAMES = ("sse2", "avx2", "avx512", "neon")
+
+# The color of a baseline next to variants in ARCH_COLORS.
+BASELINE_GRAY = "#7F7F7F"
+
+
+def arch_color(name: str) -> str:
+    """The color of a variant in a figure that compares the archs: that of its arch, see
+    ARCH_COLORS, with PEXT and the rolling loops in their grays, as baselines."""
+    parts = name.split("_")
+    for arch in SIMD_ARCH_NAMES:
+        if "simd" in parts and arch in parts:
+            return ARCH_COLORS[arch]
+    if "pext" in parts:
+        return BENCHMARK_COLORS["pext"]
+    return ARCH_COLORS["scalar"] if name.startswith(("chunked_", "bytewise_")) else BASELINE_GRAY
+
 
 # The colors of two forms of one variant side by side, such as two layouts: the standard form first.
 PAIR_COLORS = ("#9B2335", "#DA8087")
@@ -1025,11 +1048,11 @@ BENCHMARK_COLORS = {
     "rolling_scalar_ifs"          : "#E08E0B",
     "reextract_scalar_switch"     : "#C53939",
     "rolling_scalar_switch"       : "#C53939",
-    "reextract_scalar_table"      : "#958B7C",
-    "rolling_scalar_table"        : "#958B7C",
+    "reextract_scalar_table"      : "#6AC459",
+    "rolling_scalar_table"        : "#6AC459",
     "ifs"                         : "#E08E0B",
     "switch"                      : "#C53939",
-    "table"                       : "#958B7C",
+    "table"                       : "#6AC459",
     "pack_then_bytewise_scalar"   : "#7F7F7F",
     "rolling_simd_avx2_scalars"   : "#207542",
     "rolling_simd_scalar_scalars" : "#9467BD",
@@ -1436,16 +1459,16 @@ def benchmark_label(name: str) -> str:
 
 def short_label(name: str) -> str:
     """The label of a variant in a figure whose variants only differ in what it keeps: "PEXT", the
-    arch, or "scalar"; that of benchmark_label() for the baselines."""
+    arch, or "Scalar"; that of benchmark_label() for the baselines."""
     parts = name.split("_")
     for arch, text in VARIANT_PARTS["arch"].items():
-        if "simd" in parts and arch != "scalar" and arch in parts:
+        if arch != "scalar" and arch in parts and {"simd", "direct"} & set(parts):
             return text
     if "pext" in parts:
         return VARIANT_PARTS["encoder"]["pext"]
-    return "scalar" if name.startswith(("chunked_scalar", "bytewise_scalar")) else (
-        benchmark_label(name)
-    )
+    if name.startswith(("chunked_scalar", "bytewise_scalar")) or name == "butterfly_scalar":
+        return "Scalar"
+    return benchmark_label(name)
 
 
 def legend_entries(names) -> list:
@@ -1824,20 +1847,33 @@ PRINT_WIDTH = 6.7
 PRINT_LABEL_SIZE = 6
 PRINT_LEGEND_SIZE = 6.5
 
+# The width of the figures for one column of a page, in inches, and that of the column in print, so
+# that all of them have the same font sizes there.
+COLUMN_FIGURE_WIDTH = 6.5
+COLUMN_PRINT_WIDTH = 8.5 / 2.54
+
+# The spacing of a legend of the CPUs and compilers in such a figure, within its width.
+COLUMN_LEGEND = {"handlelength": 1.3, "handletextpad": 0.4, "columnspacing": 0.9}
+
 
 def print_size(fig, points: float) -> float:
     """The font size in a figure that has `points` when the figure is printed at PRINT_WIDTH."""
     return points * fig.get_figwidth() / PRINT_WIDTH
 
 
-def label_bar(ax, x, y, value, width, offset=2) -> None:
-    """Write the value of a bar of the given `width`, with two significant digits, upright, `offset`
-    points above (x, y), the end of the bar or of its whisker. fit_bar_labels() sets its size."""
+def label_bar(ax, x, value, width, whisker=None, outline=False) -> None:
+    """Write the value of a bar of the given `width`, with two significant digits, upright, above
+    its end, or that of its `whisker`, if given; with a white `outline`, where it is over a whisker.
+    fit_bar_labels() sets its size."""
+    end = value if whisker is None else whisker
     label = ax.annotate(
-        significant(value, 2), (x, y), xytext=(0, offset), textcoords="offset points",
+        significant(value, 2), (x, end), xytext=(0, 2 if whisker is None else 4),
+        textcoords="offset points",
         ha="center", va="bottom", rotation=90, zorder=5, annotation_clip=False,
     )
     label.bar_width = width
+    if outline:
+        label.set_path_effects([patheffects.withStroke(linewidth=4, foreground="white")])
 
 
 def fit_bar_labels(fig, groups=None, y_max=None) -> None:
@@ -2008,10 +2044,10 @@ def apply_unit_scale_suffix(
 
 
 BENCHMARK_COLORS.update(PACKED_KMER_VARIANT_COLORS)
-for _arch, _color in ARCH_COLORS.items():
+for _arch in SIMD_ARCH_NAMES:
     for _loop in ("chunked", "rolling", "bytewise"):
         for _form in CALLBACK_FORMS:
-            BENCHMARK_COLORS[f"{_loop}_simd_{_arch}_{_form}"] = _color
+            BENCHMARK_COLORS[f"{_loop}_simd_{_arch}_{_form}"] = ARCH_COLORS[_arch]
 
 
 # -------------------------------------------------------------------------------------------------
@@ -2093,14 +2129,14 @@ def platform_names(platforms) -> dict:
 def plot_axis_grid(
     csv_paths, load_pivot, axis_labels, axis_colors, default_title,
     outpath, unit, scale, y_min, y_max, title=None, xtick_label=lambda t: t,
-    noun=None, title_vary=(), title_form=None, per="run",
+    noun=None, title_vary=(), title_form=None, per="run", share_y=False,
 ):
     """
     Grid of grouped bar charts, one panel per CPU/compiler (one CSV each, or a list of the CSVs of
     one directory, which are read together): techniques on the x-axis, one bar per "axis" value
     within each technique, e.g. the vectors and single k-mers of a SIMD extraction, or several
     (encoding, layout) combinations. With `per` "technique", one panel per technique instead, with
-    the CPUs on the x-axis, see draw_technique_grid().
+    the CPUs on the x-axis, see draw_cpu_grid(), and the same y-range for all with `share_y`.
 
     `load_pivot(csv_path, unit)` returns (suite, pivot), for one entry of `csv_paths`, with pivot
     index = technique, columns = axis values in display order, values in the display unit. The title
@@ -2130,8 +2166,15 @@ def plot_axis_grid(
         title = suite_title(suite, paths, title_vary, title_form)
         title += f": {default_title}" if default_title else ""
     if per == "technique":
-        draw_technique_grid(
-            loaded, axis_labels, title, outpath, unit, scale, y_min, y_max, xtick_label, noun
+        # One panel per technique, at its arch_slot().
+        panels = {}
+        for slot, text in grid_slots(loaded, xtick_label).items():
+            panels[text] = (suite, {
+                label: pivot[[arch_slot(t) == slot for t in pivot.index]].iloc[0]
+                for label, _, pivot in loaded if slot in map(arch_slot, pivot.index)
+            })
+        draw_cpu_grid(
+            panels, axis_labels, title, outpath, unit, scale, y_min, y_max, noun, share_y=share_y
         )
         return
     draw_axis_grid(
@@ -2208,7 +2251,7 @@ def draw_axis_grid(
             )
             for xi, val in zip(xpos, vals):
                 if pd.notna(val):
-                    label_bar(ax, xi, val, val, bar_width)
+                    label_bar(ax, xi, val, bar_width)
         ax.set_title(label)
         if ax in axes[:, 0]:
             ax.set_ylabel(ylabel_for_unit(unit, suite, noun))
@@ -2232,65 +2275,69 @@ def draw_axis_grid(
     )
 
 
-def draw_technique_grid(
-    loaded, axis_labels, title, outpath, unit, scale, y_min, y_max, xtick_label, noun,
+def draw_cpu_grid(
+    panels, axis_labels, title, outpath, unit, scale, y_min, y_max, noun=None, share_y=False,
 ):
     """
-    The figure of plot_axis_grid() with one panel per technique of the panels `loaded` (at their
-    arch_slot()), and the CPUs on the x-axis, in their colors: the first axis value in the color of
-    the CPU, the second one lighter, and the compilers by hatch. The value of each bar is written
-    above it.
+    A grid of bar charts with the CPUs on the x-axis, in their colors: the first axis value in the
+    color of the CPU, the second one lighter, and the compilers by hatch. `panels` maps each panel
+    title to its suite, whose unit is that of the axis (or that of the `noun`), and to the values of
+    its bars, as a series by axis value for each run, "<CPU>, <Compiler>", that has them. The value
+    of each bar is written above it. The panels have the same y-range with `share_y`.
     """
-    runs = [(*label.rpartition(", ")[::2], pivot) for label, _, pivot in loaded]
-    suite = loaded[0][1]
-    slots = grid_slots(loaded, xtick_label)
-    cpus = list(dict.fromkeys(cpu for cpu, _, _ in runs))
-    compilers = [c for c in COMPILER_ORDER if any(c == r[1] for r in runs)]
-    ncols = min(3, len(slots))
-    nrows = -(-len(slots) // ncols)
+    runs = list(dict.fromkeys(run for _, values in panels.values() for run in values))
+    cpus = list(dict.fromkeys(run.rpartition(", ")[0] for run in runs))
+    compilers = [c for c in COMPILER_ORDER if any(run.endswith(f", {c}") for run in runs)]
+    ncols = 2 if len(panels) == 4 else min(3, len(panels))
+    nrows = -(-len(panels) // ncols)
     fig, axes = plt.subplots(
-        nrows, ncols, figsize=(5.4 * ncols, 3.6 * nrows + 1.2), squeeze=False, layout="constrained",
+        nrows, ncols, figsize=((7.5 if ncols < 3 else 5.8) * ncols, 3.6 * nrows + 0.6),
+        squeeze=False, layout="constrained",
     )
-    shown = list(axes.flat)[:len(slots)]
+    shown = list(axes.flat)[:len(panels)]
     width = 0.8 / (len(axis_labels) * len(compilers))
-    for ax, (slot, text) in zip(shown, slots.items()):
+    limits, previous = [], None
+    for ax, (panel, (suite, values)) in zip(shown, panels.items()):
         apply_yscale(ax, scale)
-        values = []
+        plotted = []
         for i, cpu in enumerate(cpus):
             color = color_for_platform(infer_platform(cpu))
-            bars = []
-            for compiler, pivot in [r[1:] for r in runs if r[0] == cpu]:
-                rows = pivot[[arch_slot(t) == slot for t in pivot.index]]
-                if len(rows):
-                    bars += [(compiler, j, rows.iloc[0][name])
-                             for j, name in enumerate(pivot.columns)]
+            bars = [
+                (run.rpartition(", ")[2], j, value) for run, series in values.items()
+                if run.rpartition(", ")[0] == cpu
+                for j, value in enumerate(series[list(axis_labels)]) if pd.notna(value)
+            ]
             for b, (compiler, j, value) in enumerate(bars):
-                if pd.isna(value):
-                    continue
                 x = i + (b - (len(bars) - 1) / 2) * width
                 ax.bar(
                     x, value, width=width, color=lighter(color) if j else color,
                     hatch=hatch_for_compiler(compiler), edgecolor="white", linewidth=0, zorder=3,
                 )
-                label_bar(ax, x, value, value, width)
-                values.append(value)
-        low, high = compute_axis_limits(values, scale)
-        ax.set_ylim(y_min if y_min is not None else low, y_max if y_max is not None else high)
+                label_bar(ax, x, value, width)
+                plotted.append(value)
+        limits.append(compute_axis_limits(plotted, scale))
         ax.set_xlim(-0.6, len(cpus) - 0.4)
-        ax.set_title(text)
-        if ax in axes[:, 0]:
-            ax.set_ylabel(ylabel_for_unit(unit, suite, noun))
+        ax.set_title(panel)
+        # Once per row, if the panels of it have the same unit.
+        ylabel = ylabel_for_unit(unit, suite, noun)
+        if ax in axes[:, 0] or ylabel != previous:
+            ax.set_ylabel(ylabel)
+        previous = ylabel
         ax.grid(axis="y", linestyle="--", alpha=0.3, zorder=0)
+    for ax, (low, high) in zip(shown, limits):
+        if share_y:
+            low, high = min(l for l, _ in limits), max(h for _, h in limits)
+        ax.set_ylim(y_min if y_min is not None else low, y_max if y_max is not None else high)
     names = platform_names(infer_platform(c) for c in cpus)
     label_columns(
         axes, shown, range(len(cpus)), [names[infer_platform(c)] for c in cpus], rotation=0
     )
     handles = [
-        mpl.patches.Patch(facecolor="#707070" if j == 0 else lighter("#707070"), label=text)
+        mpl.patches.Patch(facecolor=lighter(COMPILER_GRAY) if j else COMPILER_GRAY, label=text)
         for j, text in enumerate(axis_labels.values())
     ] + [
         mpl.patches.Patch(facecolor=COMPILER_GRAY, hatch=hatch_for_compiler(c), edgecolor="white",
                           linewidth=0, label=c)
         for c in compilers
     ]
-    finish_grid(fig, axes, shown, None, title, handles, outpath, y_max)
+    finish_grid(fig, axes, shown, [shown] if share_y else None, title, handles, outpath, y_max)

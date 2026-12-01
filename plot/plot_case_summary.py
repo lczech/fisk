@@ -298,7 +298,7 @@ def make_per_cpu_plot(
                 )
             for xi, row in zip(xpos, rows.itertuples()):
                 if pd.notna(row.mean):
-                    label_bar(ax, xi, row.hi, row.mean, bar_w, offset=4 if whiskers else 2)
+                    label_bar(ax, xi, row.mean, bar_w, whisker=row.hi if whiskers else None)
         apply_yscale(ax, scale)
         axis_y_min, axis_y_max = compute_axis_limits(
             np.concatenate([lo.loc[cpu].values, hi.loc[cpu].values]), scale

@@ -89,7 +89,7 @@ BLOCKS = {
 # are of little practical use.
 MODE_K_RANGES = {"8-29": range(8, 30), "30-32": range(30, 33)}
 
-# The sink modes of S-tm and S-dr, in the order of the tables.
+# The sink modes of S-tm, S-dr and S-pm, in the order of the tables and panels.
 MODES = ["barrier", "write", "sum"]
 
 # The methods of the DuoHash benchmark to choose from, which are those of its figure, S-dh.
@@ -198,10 +198,10 @@ def pick_variant(directory, suite, form):
     return name
 
 
-def pick_and_fastest(directory, suite, form):
-    """The default algorithm and the fastest production variant, and their times, as
-    {"pick", "pick_ns", "fastest", "fastest_ns"}; the pick must have been measured."""
-    means = variant_means(directory, suite, production_variants(suite, form))
+def pick_and_fastest(directory, suite, form, fixed=FIXED_POINT):
+    """The default algorithm and the fastest production variant, and their times, at the point
+    `fixed`, as {"pick", "pick_ns", "fastest", "fastest_ns"}; the pick must have been measured."""
+    means = variant_means(directory, suite, production_variants(suite, form), fixed=fixed)
     pick = pick_variant(directory, suite, form)
     if pick not in means.index:
         raise SystemExit(f"{directory}: {suite} has no variant {pick}, the default algorithm")
@@ -478,7 +478,7 @@ GENOME_PANELS = {
 
 
 # The figures and tables with the genome, by the input.
-GENOME_FIGURES = {"ascii": ["M1-row", "M1-column", "S-fg", "S-ge"], "packed": ["S-fg", "S-ge"]}
+GENOME_FIGURES = {"ascii": ["M1", "S-fg", "S-ge"], "packed": ["S-fg", "S-ge"]}
 
 
 def genome_positions(directory):
@@ -1046,7 +1046,7 @@ def write_csv_folder(tables, folder):
         result.write_csv(folder)
     with open(os.path.join(folder, "README.md"), "w") as f:
         f.write(TABLES_README + "\n" + "\n".join(
-            f" - [`{t.name}.csv`]({t.name}.csv): **{t.title}.** {t.caption.replace(DETAIL_NOTE, '')}"
+            f" - [`{t.name}.csv`]({t.name}.csv): **{t.title}.** {' '.join(t.caption.replace(DETAIL_NOTE, '').split())}"
             for t in tables
         ) + "\n")
     print(f"Wrote {folder}/README.md and {len(tables)} CSV files")

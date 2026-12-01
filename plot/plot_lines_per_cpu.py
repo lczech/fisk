@@ -27,34 +27,36 @@ import math
 import os
 import sys
 
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib.lines import Line2D
 
 sys.path.insert(0, '.')
 from plot_common import (
-    PRINT_LEGEND_SIZE,
-    legend_entries,
-    print_size,
     BENCHMARK_COLORS,
     BENCHMARK_LINESTYLES,
     BENCHMARK_ORDER,
     FIXED_POINT,
+    PRINT_LEGEND_SIZE,
     add_mode_arg,
     add_unit_scale_args,
     add_variants_arg,
     apply_unit_scale_suffix,
     apply_yscale,
+    arch_color,
     at_fixed_point,
     benchmark_label,
     check_variants,
     compute_axis_limits,
     convert_for_display,
     infer_compiler,
+    legend_entries,
     legend_with_compilers,
     parse_case_fields,
     platform_compiler_sort_key,
     platform_from_csv_path,
+    print_size,
     read_results_csv,
     require_distinct_runs,
     require_unique_variants,
@@ -74,8 +76,9 @@ X_FIELDS = {
     "runs":     ("Number of blocks (runs of 1s)", (0, 32)),
 }
 
-# The rows of the legend in the place of an empty panel, as many as there are character encoders, so
-# that the rolling and the re-extracting variants have a column each.
+# The rows of the legend in the place of an empty panel, at least as many as there are character
+# encoders, so that the rolling and the re-extracting variants have a column each, and two columns
+# where there are more variants.
 LEGEND_ROWS = 4
 
 COMPILER_LINESTYLES = {"Clang": "solid", "GCC": "dashed"}
@@ -117,6 +120,8 @@ def main():
                         "interactively")
     parser.add_argument("--split-compilers", action="store_true",
                         help="One row of panels per CPU, and one column per compiler")
+    parser.add_argument("--arch-colors", action="store_true",
+                        help="Color the variants by the arch, see arch_color()")
     add_mode_arg(parser)
     add_variants_arg(parser)
     add_unit_scale_args(parser)
@@ -175,6 +180,9 @@ def main():
         panel_size = (7.5, 4.6)
     nrows = math.ceil(len(panels) / ncols)
 
+    def color(name):
+        return arch_color(name) if args.arch_colors else BENCHMARK_COLORS.get(name, "black")
+
     def style(name, compiler):
         """The line style and marker of a variant: re-extracting variants, dashed in the single-run
         plots and with --split-compilers, get crosses where the line style shows the compiler."""
@@ -205,12 +213,13 @@ def main():
                 g = g.sort_values("x")
                 linestyle, marker = style(name, compiler)
                 ax.plot(
-                    g["x"], g["display_value"], color=BENCHMARK_COLORS.get(name, "black"),
+                    g["x"], g["display_value"], color=color(name),
                     linestyle=linestyle, marker=marker, markersize=4, linewidth=1.6,
                 )
         ax.set_title(f"{cpu}, {shown[0]}" if split else cpu)
         ax.set_xlim(xlim[0] - margin, xlim[1] + margin)
-        ax.set_ylabel(ylabel_for_unit(args.unit, suite))
+        if not split:
+            ax.set_ylabel(ylabel_for_unit(args.unit, suite))
         ax.grid(True, which="both", linestyle="--", alpha=0.4)
         apply_yscale(ax, args.scale)
         y_min, y_max = compute_axis_limits(part["display_value"], args.scale)
@@ -222,26 +231,33 @@ def main():
     for column in axes.T:
         [ax for ax in column if ax.get_visible() and ax.axison][-1].set_xlabel(label)
 
+    # The panels of the split compilers are too low for a label each.
+    if split:
+        fig.supylabel(
+            ylabel_for_unit(args.unit, suite), fontsize=mpl.rcParams["axes.labelsize"]
+        )
+
     # One legend for all panels: the variants by color (and crosses or dashes), then the compilers.
     handles, labels = [], []
     for name, text in legend_entries(names):
         linestyle, marker = style(name, "Clang")
-        handles.append(Line2D([], [], color=BENCHMARK_COLORS.get(name, "black"), linewidth=1.6,
+        handles.append(Line2D([], [], color=color(name), linewidth=1.6,
                               linestyle=linestyle, marker=marker))
         labels.append(text)
     title = args.title or suite_title(suite, present, (xfield,), form)
     if split and empty:
         # In the place of a panel without results.
         fig.suptitle(title)
-        blank = -len(labels) % LEGEND_ROWS
+        rows = max(LEGEND_ROWS, math.ceil(len(labels) / 2))
+        blank = -len(labels) % rows
         handles += [Line2D([], [], visible=False)] * blank
         labels += [""] * blank
         size = print_size(fig, PRINT_LEGEND_SIZE)
         fig.draw_without_rendering()
         while True:
             legend = empty[-1].legend(
-                handles, labels, loc="center", ncol=len(labels) // LEGEND_ROWS, frameon=False,
-                fontsize=size, handlelength=3,
+                handles, labels, loc="center", ncol=len(labels) // rows, frameon=False,
+                fontsize=size, handlelength=2.2, columnspacing=1, handletextpad=0.5,
             )
             legend.set_in_layout(False)
             width = legend.get_window_extent(fig.canvas.get_renderer()).width

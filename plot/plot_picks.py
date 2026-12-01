@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
 The default algorithm, which for_each_kmer() and for_each_spaced_kmer() run, and the fastest
-production variant, per CPU and compiler, as two bars next to each other, one panel per block: the
-k-mers, and the spaced k-mers with one mask and with several (W22L31). This is the data of the
-tables S-tp and S-tp-vectors, which name the variants, see manuscript_numbers.py, also for the
-variants to choose from.
+production variant, as two bars next to each other for each CPU and compiler, with the CPUs on the
+x-axis. One panel per block: the k-mers, and the spaced k-mers with one mask and with several
+(W22L31). This is the data of the tables S-tp and S-tp-vectors, which name the variants, see
+manuscript_numbers.py, also for the variants to choose from. With --modes, the panels are the k-mers
+in each sink mode, in a row per k of MODE_KS.
 
 Usage example:
   python plot/plot_picks.py --dir results/AMD_EPYC_9655/Clang_21/barrier \\
@@ -21,19 +22,24 @@ import pandas as pd
 sys.path.insert(0, '.')
 from plot_common import (
     CALLBACK_FORMS,
-    PAIR_COLORS,
+    FIXED_POINT,
     add_unit_scale_args,
     apply_unit_scale_suffix,
     convert_for_display,
-    draw_axis_grid,
-    platform_names,
+    draw_cpu_grid,
+    infer_compiler,
     require_distinct_runs,
 )
-from manuscript_numbers import BLOCKS, block_titles, note_missing, picks
+from manuscript_numbers import (
+    BLOCKS, MODES, block_titles, in_mode, note_missing, pick_and_fastest, run_label, sorted_runs
+)
 
-# The bars of a panel, by the column of picks().
-BARS = {"pick": "default algorithm", "fastest": "fastest production variant"}
-BAR_COLORS = dict(zip(BARS, PAIR_COLORS))
+# The bars of a panel, by the key of pick_and_fastest().
+BARS = {"pick_ns": "default algorithm", "fastest_ns": "fastest production variant"}
+
+# The k of the panels of --modes: one for the loops of a k-mer within one word, and that of the
+# fixed point.
+MODE_KS = ["21", FIXED_POINT["k"]]
 
 
 def main():
@@ -48,6 +54,10 @@ def main():
         "--callback", choices=list(CALLBACK_FORMS), default="scalars",
         help="The callback: one k-mer per call (default), or one SIMD vector of k-mers per call",
     )
+    parser.add_argument(
+        "--modes", action="store_true",
+        help="The k-mers in each sink mode, whose folders are next to each --dir",
+    )
     parser.add_argument("--out", default=None, help="Output image; if omitted, shows interactively")
     add_unit_scale_args(parser)
     args = parser.parse_args()
@@ -55,27 +65,40 @@ def main():
         parser.error("Provide --dir")
     require_distinct_runs(args.dir)
 
-    df = picks(args.dir, args.callback)
-    note_missing(args.dir, args.callback)
-    titles = block_titles(args.dir)
-    loaded, names = [], platform_names(df["cpu"])
-    for block, suite in BLOCKS.items():
-        part = df[df["block"] == block]
-        runs = [f"{names[r.cpu]} / {r.compiler}" for r in part.itertuples()]
-        pivot = pd.DataFrame(
-            {bar: convert_for_display(part[f"{bar}_ns"], args.unit).values for bar in BARS},
-            index=runs,
-        )
-        title = titles[block].replace("spaced", "Spaced", 1)
-        loaded.append((title, suite, pivot))
+    def values(suite, mode, fixed):
+        """The bars of a panel, by the run."""
+        out = {}
+        for directory in sorted_runs(args.dir):
+            label = run_label(directory)
+            picks = pick_and_fastest(
+                in_mode(directory, mode) if mode else directory, suite, args.callback, fixed
+            )
+            run = f"{label.rpartition(', ')[0]}, {infer_compiler(label)}"
+            out[run] = convert_for_display(pd.Series({b: picks[b] for b in BARS}), args.unit)
+        return out
 
-    title = "Default algorithm and fastest production variant, from ASCII, checked, " + (
+    note_missing(args.dir, args.callback)
+    if args.modes:
+        suite = BLOCKS["kmers"]
+        panels = {
+            f"k = {k}, {mode} mode": (suite, values(suite, mode, {**FIXED_POINT, "k": k}))
+            for k in MODE_KS for mode in MODES
+        }
+        what = "k-mers from ASCII"
+    else:
+        titles = block_titles(args.dir)
+        panels = {
+            titles[block].replace("spaced", "Spaced", 1): (suite, values(suite, None, FIXED_POINT))
+            for block, suite in BLOCKS.items()
+        }
+        what = "from ASCII"
+
+    title = f"Default algorithm and fastest production variant, {what}, checked, " + (
         "SIMD vectors" if args.callback == "vectors" else "one k-mer per call"
     )
-    draw_axis_grid(
-        loaded, BARS, BAR_COLORS, title,
-        apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink),
-        args.unit, args.scale, args.y_min, args.y_max, ncols=1,
+    draw_cpu_grid(
+        panels, BARS, title, apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink),
+        args.unit, args.scale, args.y_min, args.y_max,
     )
 
 

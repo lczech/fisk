@@ -66,9 +66,9 @@ LOOP = {"ascii": "chunked", "packed": "bytewise"}
 def techniques(row: str, loop: str) -> list[str]:
     if row == "k-mers":
         return [f"{loop}_scalar"] + [f"{loop}_simd_{arch}_scalars" for arch in SIMD_ARCHS]
-    return [f"{loop}_scalar_pext", f"{loop}_scalar_butterfly"] + [
+    return [f"{loop}_scalar_butterfly"] + [
         f"{loop}_simd_butterfly_{arch}_scalars" for arch in SIMD_ARCHS
-    ]
+    ] + [f"{loop}_scalar_pext"]
 
 
 def main():
@@ -163,7 +163,7 @@ def main():
                 )
                 for x, value in zip(xpos, vals):
                     if pd.notna(value):
-                        label_bar(ax, x, value, value, width)
+                        label_bar(ax, x, value, width)
             ax.set_xlim(-0.6, len(places[cpu]) - 0.4)
             y_min, y_max = compute_axis_limits(values, args.scale)
             ax.set_ylim(
@@ -183,7 +183,7 @@ def main():
                 ax.set_ylabel(ylabel_for_unit(args.unit, suite))
                 ax.annotate(
                     name.replace(", ", ",\n"), (0, 0.5), xycoords="axes fraction",
-                    xytext=(-88, 0), textcoords="offset points", rotation=90, ha="right",
+                    xytext=(-68, 0), textcoords="offset points", rotation=90, ha="right",
                     va="center", multialignment="center", fontweight="bold",
                     fontsize=mpl.rcParams["axes.labelsize"],
                 )
@@ -194,8 +194,8 @@ def main():
 
     # The forms by shade and the compilers by hatch, in gray, as the colors are those of the CPUs.
     handles = [
-        mpl.patches.Patch(facecolor="#707070", label="checked (dark)"),
-        mpl.patches.Patch(facecolor=lighter("#707070"), label="unchecked (light)"),
+        mpl.patches.Patch(facecolor=COMPILER_GRAY, label="checked (dark)"),
+        mpl.patches.Patch(facecolor=lighter(COMPILER_GRAY), label="unchecked (light)"),
     ] + [
         mpl.patches.Patch(facecolor=COMPILER_GRAY, hatch=hatch_for_compiler(c), edgecolor="white",
                           linewidth=0, label=c)

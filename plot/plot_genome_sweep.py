@@ -28,8 +28,9 @@ import pandas as pd
 sys.path.insert(0, '.')
 import plot_common
 from plot_common import (
+    COLUMN_FIGURE_WIDTH,
+    COLUMN_PRINT_WIDTH,
     COMPILER_GRAY,
-    platform_names,
     COMPILER_ORDER,
     PLATFORM_ORDER,
     add_unit_scale_args,
@@ -44,6 +45,7 @@ from plot_common import (
     infer_platform,
     label_bar,
     parse_case_fields,
+    platform_names,
     platform_from_csv_path,
     read_results_csv,
     require_distinct_runs,
@@ -106,15 +108,12 @@ def main():
         help="Only the panels of this input (default: both)",
     )
     parser.add_argument(
-        "--arrange", choices=["grid", "row", "column"], default="grid",
-        help="The panels in a grid of one row per extraction (default), in a row, or in a column",
+        "--arrange", choices=["grid", "column"], default="grid",
+        help="The panels in a grid of one row per extraction (default), or below each other in a "
+             "figure for one column of a page",
     )
     parser.add_argument(
         "--title", default=None, help="Figure title (default: that of the suite, see suite_title())"
-    )
-    parser.add_argument(
-        "--print-width", type=float, default=None,
-        help="Width of the printed figure in cm, for the size of the labels (default: a page)",
     )
     parser.add_argument(
         "--csv", default=None, help="Output CSV file of the plotted rows (optional)"
@@ -126,8 +125,8 @@ def main():
     add_unit_scale_args(parser)
     args = parser.parse_args()
 
-    if args.print_width is not None:
-        plot_common.PRINT_WIDTH = args.print_width / 2.54
+    if args.arrange == "column":
+        plot_common.PRINT_WIDTH = COLUMN_PRINT_WIDTH
     files = list(args.file)
     for pattern in args.glob:
         files.extend(sorted(glob.glob(pattern)))
@@ -154,11 +153,13 @@ def main():
 
     panels = {key: title for key, title in PANELS.items()
               if args.input in (None, key[1])}
-    nrows, ncols = {"grid": (2, len(panels) // 2), "row": (1, len(panels)),
-                    "column": (len(panels), 1)}[args.arrange]
+    nrows, ncols = (len(panels), 1) if args.arrange == "column" else (2, len(panels) // 2)
+    panel_width = (
+        COLUMN_FIGURE_WIDTH if args.arrange == "column" else max(6.5, 1.6 * len(cpus))
+    )
     fig, axes = plt.subplots(
-        nrows, ncols, figsize=(max(6.5, 1.6 * len(cpus)) * ncols, 4.5 * nrows), squeeze=False,
-        layout="constrained",
+        nrows, ncols, figsize=(panel_width * ncols, 4 * nrows if ncols == 1 else 4.5 * nrows),
+        squeeze=False, layout="constrained",
     )
     names = platform_names(infer_platform(c) for c in cpus)
     width = 0.8 / len(families)
@@ -176,8 +177,7 @@ def main():
                     color=color_for_platform(infer_platform(cpu)),
                     hatch=hatch_for_compiler(family), edgecolor="white", linewidth=0, zorder=3,
                 )
-                value = values[rows.index[0]]
-                label_bar(ax, x, value, value, width)
+                label_bar(ax, x, values[rows.index[0]], width)
         ax.set_xticks(range(len(cpus)), [
             names[infer_platform(c)] if infer_platform(c) != "Other" else c for c in cpus
         ])
@@ -189,7 +189,7 @@ def main():
         y_min, y_max = compute_axis_limits(values[df["kind"] == kind], args.scale)
         ax.set_ylim(args.y_min if args.y_min is not None else y_min,
                     args.y_max if args.y_max is not None else y_max)
-        if ax in axes[:, 0] or args.arrange == "row":
+        if ax in axes[:, 0]:
             noun = {"kmers": "k-mers", "spaced_kmers": "spaced k-mers"}[kind]
             ax.set_ylabel(ylabel_for_unit(args.unit, noun=noun))
     handles = [
