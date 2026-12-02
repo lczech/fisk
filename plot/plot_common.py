@@ -1919,7 +1919,8 @@ def fit_bar_labels(fig, groups=None, y_max=None) -> None:
 
 def fit_ylabels(fig) -> None:
     """Make the labels of the y-axes of a figure smaller, all alike, until each is within the height
-    of its panel, once the figure has its layout."""
+    of its panel, once the figure has its layout; and align them in each column of panels, whatever
+    the widths of their tick labels."""
     fig.draw_without_rendering()
     renderer = fig.canvas.get_renderer()
     shrink = 1.0
@@ -1929,6 +1930,7 @@ def fit_ylabels(fig) -> None:
         shrink = min(shrink, ax.get_window_extent(renderer).height / height)
     for ax in axes:
         ax.yaxis.label.set_fontsize(ax.yaxis.label.get_fontsize() * shrink)
+    fig.align_ylabels(axes)
 
 
 def wrap_title(title: str, width: float) -> str:

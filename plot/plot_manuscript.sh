@@ -3,12 +3,13 @@ set -euo pipefail
 
 # Make the figures and tables of the manuscript and its supplement, for the results of the barrier
 # mode, into figures/Manuscript/. The files are named after their figure, e.g. M1a.png, as PNG, SVG
-# and PDF (the formats are in PLOT_FORMATS, if set, such as "png"); the variants of each figure are
-# listed here, in plot order; plot_summaries.sh has the plots of all others. The figures of the
-# extraction come with one k-mer per call, and those named *-vectors with one SIMD vector of k-mers
-# per call, where the scalar variants call back with one k-mer at a time as well. The tables, and the
-# numbers that the text quotes, are made by manuscript_numbers.py, which also says where they use
-# other modes, as does plot_picks.py for S-pm.
+# and PDF (the formats are in PLOT_FORMATS, if set, such as "png"; the PDF is converted from the SVG
+# with inkscape, if installed); the variants of each figure are listed here, in plot order;
+# plot_summaries.sh has the plots of all others. The figures of the extraction come with one k-mer
+# per call, and those named *-vectors with one SIMD vector of k-mers per call, where the scalar
+# variants call back with one k-mer at a time as well. The tables, and the numbers that the text
+# quotes, are made by manuscript_numbers.py, which also says where they use other modes, as does
+# plot_picks.py for S-pm.
 
 # Change to top level of git repo.
 # This ensures that the script can be called from any directory.
@@ -118,15 +119,12 @@ LINES=( ./plot/plot_lines_per_cpu.py "${dir_args[@]}" )
 
 echo "Plotting the figures of the main text"
 
-# M1: for_each_kmer() and for_each_spaced_kmer() on the genome, from ASCII, one k-mer per call. M1,
-# M1d and M2 are for one column of a page, with the same sizes of the ticks and titles.
+# M1: for_each_kmer() and for_each_spaced_kmer() on the genome, with the default algorithm of each
+# run, k-mers above and spaced k-mers below, one column per input and callback form. M1d and M2 are
+# for one column of a page.
 files genome_sweep
-figure M1 ./plot/plot_genome_sweep.py "${args[@]}" --column ascii:scalars --arrange column \
-  --title "Human genome, checked, k = 31 and one mask of W22L31"
-
-# M1-six: as M1, with SIMD vectors from ASCII and from packed input as well, in three columns.
-figure M1-six ./plot/plot_genome_sweep.py "${args[@]}" --column ascii:scalars \
-  --column ascii:vectors --column packed:vectors \
+figure M1 ./plot/plot_genome_sweep.py "${args[@]}" --column ascii:scalars \
+  --column ascii:vectors --column packed:scalars --column packed:vectors \
   --title "Human genome, checked, k = 31 and one mask of W22L31"
 
 # M1d: spaced k-mers from ASCII, checked, over the span, with the default algorithm of
@@ -147,16 +145,10 @@ PACK_ARGS=(
 # in the tables only), as manuscript_numbers.py has them.
 FASTDNA="fastdna_pext_unordered,fastdna_pext_unordered_unroll2"
 CUTE="cute_mul,cute_movemask"
-M2_ARGS=(
-  "${PACK_ARGS[@]}" --column --compact-legend --rename "butterfly_scalar=Scalar"
-  --merge "AVX2 /\nNeon=direct_double_avx2+direct_double_neon"
-  --fastest "FastDNA=${FASTDNA//,/+}" --fastest "cute-\nnucleotides=${CUTE//,/+}"
-)
-figure M2 "${BARS[@]}" "${M2_ARGS[@]}" \
+figure M2 "${BARS[@]}" "${PACK_ARGS[@]}" --column --compact-legend \
+  --rename "butterfly_scalar=Scalar" --merge "AVX2 /\nNeon=direct_double_avx2+direct_double_neon" \
+  --fastest "FastDNA=${FASTDNA//,/+}" --fastest "cute-\nnucleotides=${CUTE//,/+}" \
   --variants "butterfly_scalar,direct_double_avx2,direct_double_neon,${FASTDNA},${CUTE}"
-# M2-avx512: the same with the AVX-512 encoder, which for_each_kmer() does not pack with.
-figure M2-avx512 "${BARS[@]}" "${M2_ARGS[@]}" --rename "direct_double_avx512=AVX-512" \
-  --variants "butterfly_scalar,direct_double_avx2,direct_double_neon,direct_double_avx512,${FASTDNA},${CUTE}"
 
 # ------------------------------------------------------------
 # Supplement: summaries of the extraction
@@ -239,10 +231,6 @@ for input in ascii packed; do
   figure "S-cu-${input}" ./plot/plot_checked_vs_unchecked_grid.py "${dir_args[@]}" \
     --input "$input"
 done
-
-# S-fg: for_each_kmer() and for_each_spaced_kmer() on the genome, one k-mer per call.
-files genome_sweep
-figure S-fg ./plot/plot_genome_sweep.py "${args[@]}"
 
 # ------------------------------------------------------------
 # Supplement: encodings, layouts, bit extraction

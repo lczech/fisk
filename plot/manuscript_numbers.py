@@ -485,7 +485,7 @@ GENOME_PANELS = {
 
 
 # The figures and tables with the genome, by the input.
-GENOME_FIGURES = {"ascii": ["M1", "S-fg", "S-ge"], "packed": ["S-fg", "S-ge"]}
+GENOME_FIGURES = {"ascii": ["M1", "S-ge"], "packed": ["M1", "S-ge"]}
 
 
 def genome_positions(directory):
@@ -528,7 +528,7 @@ def genome_table(directories):
     caption = (
         "Throughput of for_each_kmer() and for_each_spaced_kmer() on the human genome in "
         f"G (spaced) k-mers/s, one k-mer per call, k = {FIXED_POINT['k']} and one mask of W22L31, "
-        "checked, LSB layout, barrier mode: as S-fg, for all CPUs of the tables. Each value is "
+        "checked, LSB layout, barrier mode: as M1 with one k-mer per call, for all CPUs of the tables. Each value is "
         "the fastest of 3 passes."
     )
     return Table("S-ge", "Human genome, default algorithm", caption, columns, pd.DataFrame(rows))
@@ -657,6 +657,11 @@ DETAIL_SUITES = {
 }
 
 
+# The variants that the detail tables leave out: our re-implementation of MISSH, whose speed depends
+# on the compiler (its encoder is a switch); S-dh has MISSH itself.
+DETAIL_EXCLUDED = ["missh"]
+
+
 # What the detail tables show of their values, apart from the CSVs.
 DETAIL_NOTE = (
     "The largest value of each CPU and compiler, before rounding, is bold; a dash means that the "
@@ -677,7 +682,7 @@ def detail_table(directories, name, suite, title, encoding, layout, form):
     order = SEQUENCE_PACK_ORDER if suite.startswith("sequence_pack") else BENCHMARK_ORDER
     means = {}
     for directory in sorted_runs(directories):
-        values = variant_means(directory, suite, fixed=fixed)
+        values = variant_means(directory, suite, fixed=fixed).drop(DETAIL_EXCLUDED, errors="ignore")
         if form:
             other = "_vectors" if form == "scalars" else "_scalars"
             values = values[[not v.endswith(other) for v in values.index]]

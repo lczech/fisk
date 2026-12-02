@@ -37,8 +37,8 @@ from manuscript_numbers import (
 # The bars of a panel, by the key of pick_and_fastest().
 BARS = {"pick_ns": "default algorithm", "fastest_ns": "fastest production variant"}
 
-# The callback forms, as the rows of the figure name them.
-FORM_TEXTS = {"scalars": "One k-mer per call", "vectors": "SIMD vectors"}
+# The callback forms, as the title or (capitalized) the rows of the figure name them.
+FORM_TEXTS = {"scalars": "one k-mer per call", "vectors": "SIMD vectors"}
 
 # The k of the panels of --modes: one for the loops of a k-mer within one word, and that of the
 # fixed point.
@@ -108,7 +108,7 @@ def main():
                 panels[key] = (suite, values(suite, None, FIXED_POINT, form))
         what = "from ASCII"
         if len(forms) > 1:
-            row_labels = [FORM_TEXTS[form] for form in forms]
+            row_labels = [FORM_TEXTS[form][:1].upper() + FORM_TEXTS[form][1:] for form in forms]
 
     title = f"Default algorithm and fastest production variant, {what}, checked"
     if len(forms) == 1:

@@ -27,10 +27,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 sys.path.insert(0, '.')
-import plot_common
 from plot_common import (
-    COLUMN_FIGURE_WIDTH,
-    COLUMN_PRINT_WIDTH,
     COMPILER_GRAY,
     COMPILER_ORDER,
     PLATFORM_ORDER,
@@ -41,6 +38,7 @@ from plot_common import (
     compute_axis_limits,
     convert_for_display,
     fit_bar_labels,
+    fit_ylabels,
     hatch_for_compiler,
     infer_compiler,
     infer_platform,
@@ -116,11 +114,6 @@ def main():
              "(repeatable; default: ascii:scalars and packed:scalars)",
     )
     parser.add_argument(
-        "--arrange", choices=["grid", "column"], default="grid",
-        help="The panels in a grid of one row per extraction (default), or below each other in a "
-             "figure for one column of a page, for one --column only",
-    )
-    parser.add_argument(
         "--title", default=None, help="Figure title (default: that of the suite, see suite_title())"
     )
     parser.add_argument(
@@ -133,8 +126,6 @@ def main():
     add_unit_scale_args(parser)
     args = parser.parse_args()
 
-    if args.arrange == "column":
-        plot_common.PRINT_WIDTH = COLUMN_PRINT_WIDTH
     files = list(args.file)
     for pattern in args.glob:
         files.extend(sorted(glob.glob(pattern)))
@@ -146,8 +137,6 @@ def main():
     columns = [tuple(c.split(":")) for c in args.column] or COLUMNS
     if any(len(c) != 2 or c[0] not in INPUTS or c[1] not in FORMS for c in columns):
         parser.error(f"--column: INPUT:FORM of {list(INPUTS)} and {list(FORMS)}")
-    if args.arrange == "column" and len(columns) != 1:
-        parser.error("--arrange column is for one --column")
 
     df = pd.concat([load(f) for f in files], ignore_index=True)
     # The rows of the panels.
@@ -178,21 +167,15 @@ def main():
         )
         for kind in KINDS for inp, form in columns
     }
-    nrows, ncols = (len(panels), 1) if args.arrange == "column" else (len(KINDS), len(columns))
-    panel_width = (
-        COLUMN_FIGURE_WIDTH if args.arrange == "column"
-        else max(5 if ncols > 2 else 6.5, 1.25 * len(cpus))
-    )
+    nrows, ncols = len(KINDS), len(columns)
+    panel_width = max(5 if ncols > 2 else 6.5, 1.25 * len(cpus))
     fig, axes = plt.subplots(
-        nrows, ncols, figsize=(panel_width * ncols, 4 * nrows if ncols == 1 else 4.5 * nrows),
-        squeeze=False, layout="constrained",
+        nrows, ncols, figsize=(panel_width * ncols, 4.5 * nrows), squeeze=False,
+        layout="constrained",
     )
     names = platform_names(infer_platform(c) for c in cpus)
     width = 0.8 / len(families)
     values = convert_for_display(df["ns_per_op"], args.unit)
-    if args.arrange == "column":
-        # Some space between the title of a panel and the labels of the one above.
-        fig.get_layout_engine().set(h_pad=0.15)
     for ax, ((kind, inp, form), title) in zip(axes.flat, panels.items()):
         part = df[(df["kind"] == kind) & (df["input"] == inp) & (df["form"] == form)]
         for i, cpu in enumerate(cpus):
@@ -234,9 +217,8 @@ def main():
     ]
     labels = [h.get_label() for h in handles]
     title_and_legend(fig, args.title or suite_title("genome_sweep"), handles, labels, len(handles))
-    fit_bar_labels(
-        fig, [list(row) for row in axes] if args.arrange == "grid" else None, args.y_max
-    )
+    fit_bar_labels(fig, [list(row) for row in axes], args.y_max)
+    fit_ylabels(fig)
 
     out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
     if out:
