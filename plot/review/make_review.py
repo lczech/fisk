@@ -66,7 +66,7 @@ for title, entries in GROUPS:
         for f, caption in files:
             if not os.path.exists(f"{OUT}/img/{f}.png"):
                 raise SystemExit(f"missing image {f}")
-            cm = ' class="col"' if f in ("M1", "M1d", "M2") else ""
+            cm = ' class="col"' if f in ("M1", "M1d", "M2", "M2-avx512") else ""
             figs.append((f'<p class="meta"><b>{e(f)}</b></p>' if len(files) > 1 else "") + f"<div{cm}>" + img(f) + "</div>")
             figs.append(f"<p><b>Caption (draft{', ' + e(f) if len(files) > 1 else ''}).</b> {e(caption)}</p>")
         figs.append("<figcaption>")
@@ -274,7 +274,7 @@ hw = ("<table><tr>" + "".join(f"<th>{h}</th>" for h in ("Folder", "CPU", "L1 dat
       + "<p>Compilers:</p><ul>" + "".join(f"<li>{e(cpus[c][0])}: {e('; '.join(v))}</li>" for c, v in compilers.items()) + "</ul>")
 
 page = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>fisk figures v4</title><style>
+<title>fisk figures v5</title><style>
 :root {{ --bg:#fff; --fg:#111; --meta:#666; --line:#ddd; --hi:#fff6d6; --hl:#e8eefc; }}
 @media (prefers-color-scheme: dark) {{ :root {{ --bg:#1b1b1b; --fg:#eee; --meta:#aaa; --line:#444; --hi:#3a3412; --hl:#243046; }} }}
 body {{ background:var(--bg); color:var(--fg); font:15px/1.45 system-ui,sans-serif; max-width:1500px; margin:0 auto; padding:0 16px 80px; }}
@@ -293,7 +293,7 @@ td:first-child,td:nth-child(2) {{ text-align:left; }}
 .sw {{ display:inline-block; margin:6px 14px 6px 0; font-size:13px; vertical-align:top; }} .sw i {{ display:block; width:64px; height:36px; border-radius:4px; }}
 #export {{ width:100%; height:200px; }} code {{ font-size:12px; }}
 .box {{ background:var(--hl); padding:10px 16px; border-radius:8px; }}
-</style></head><body><h1>fisk manuscript figures, v4</h1>
+</style></head><body><h1>fisk manuscript figures, v5</h1>
 <div class="box"><p>Built from commit {COMMIT} (branch plot-rework) with the cleaned results, including the Apple M5 and (in the tables) the M1 Pro. Sizes in cm. All figures and tables are in the barrier mode
 at the fixed point (k = 31, ACGT, LSB, mask set W22L31) where a figure does not say otherwise. Choices and notes are kept in this browser;
 "Export" lists them as text to paste back.</p></div>
@@ -317,7 +317,7 @@ at the fixed point (k = 31, ACGT, LSB, mask set W22L31) where a figure does not 
 {"".join(cards)}
 <h2>Export</h2><textarea id="export"></textarea>
 <script>
-const KEY="fisk-v4-choices"; let saved={{}}; try{{saved=JSON.parse(localStorage.getItem(KEY)||"{{}}")}}catch(x){{}}
+const KEY="fisk-v5-choices"; let saved={{}}; try{{saved=JSON.parse(localStorage.getItem(KEY)||"{{}}")}}catch(x){{}}
 function save(){{try{{localStorage.setItem(KEY,JSON.stringify(saved))}}catch(x){{}}}}
 document.querySelectorAll(".choice").forEach(d=>{{const n=d.dataset.name,s=saved[n]||{{}};
  d.querySelectorAll("input[type=radio]").forEach(r=>{{if(r.value===s.choice)r.checked=true;r.addEventListener("change",()=>{{saved[n]={{...saved[n],choice:r.value}};save()}})}});
