@@ -863,7 +863,7 @@ BENCHMARKS_MAIN = [
 # labeled by variant_label(), see benchmark_label().
 BENCHMARK_RENAMES = {
     "naive"                     : "Naive",
-    "missh"                     : "MISSH",
+    "missh"                     : "MISSH (our re-implementation)",
     "clark_original"            : "CLARK-S original",
     "clark_improved"            : "CLARK-S improved",
     "pack_then_bytewise_scalar" : "Pack, then bytewise scalar",
@@ -1762,7 +1762,7 @@ def suite_title(suite: str, paths=(), vary=(), form: str | None = None) -> str:
     if form == "vectors":
         title += ", SIMD vectors"
     elif form == "both":
-        title += ", single k-mers and SIMD vectors"
+        title += ", one k-mer per call and SIMD vectors"
     elif form not in (None, "scalars"):
         raise ValueError(f"Unknown callback form {form!r}")
     return title

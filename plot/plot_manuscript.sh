@@ -143,7 +143,9 @@ PACK_ARGS=(
   "${args[@]}" --case-filter encoding=actg --case-filter layout=lsb
   --title "Packing ASCII into two-bit codes, unchecked, ACTG, LSB layout"
 )
-FASTDNA="fastdna_pext_unordered,fastdna_pext_unordered_unroll2,fastdna_pext_unordered_unroll4"
+# The variants of the external packers in their repositories (FastDNA 4x unrolled is our addition,
+# in the tables only), as manuscript_numbers.py has them.
+FASTDNA="fastdna_pext_unordered,fastdna_pext_unordered_unroll2"
 CUTE="cute_mul,cute_movemask"
 M2_ARGS=(
   "${PACK_ARGS[@]}" --column --compact-legend --rename "butterfly_scalar=Scalar"

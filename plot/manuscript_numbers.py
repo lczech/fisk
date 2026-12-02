@@ -92,6 +92,13 @@ MODE_K_RANGES = {"8-29": range(8, 30), "30-32": range(30, 33)}
 # The sink modes of S-tm, S-dr and S-pm, in the order of the tables and panels.
 MODES = ["barrier", "write", "sum"]
 
+# The external packers, by their name in the numbers, with the variants that their repositories
+# have; FastDNA 4x unrolled is our addition, see benchmarks/external/fastdna.hpp.
+EXTERNAL_PACKERS = {
+    "FastDNA": ("fastdna", ["fastdna_pext_unordered", "fastdna_pext_unordered_unroll2"]),
+    "cute-nucleotides": ("cute", ["cute_mul", "cute_movemask"]),
+}
+
 # The methods of the DuoHash benchmark to choose from, which are those of its figure, S-dh.
 DUOHASH_METHODS = {
     "single": ["naive", "FSH", "ISSH"],
@@ -611,12 +618,12 @@ def duohash_table(directories):
         "DuoHash method is the fastest of those of S-dh in the run, as its "
         "repository has them (built with its flags, -O3 without -march; the best of 3 runs), and "
         "fisk runs the default algorithm of for_each_spaced_kmer(). With one mask, both use the "
-        "first mask of the set, not the mean over its masks as in S-tp. The DuoHash benchmark of "
+        "first mask of the set, not the mean over its masks as in S-pf. The DuoHash benchmark of "
         "our fork uses random reads of 150 bases, and its methods allocate and store all results "
         "per read; its times are converted from input bases to spaced k-mers. As DuoHash stores "
         "its results, and fisk passes them to a callback, the write mode, where the callback "
         "stores the k-mers, is the closest comparison. All other figures and tables of the "
-        "extraction show the barrier mode only, except S-tm, which compares the modes. "
+        "extraction show the barrier mode only, except S-pm and S-tm, which compare the modes. "
         + duohash_ranges(df)
     )
     return Table("S-dr", "fisk and DuoHash", caption, columns, pd.DataFrame(out))
@@ -712,7 +719,7 @@ def detail_table(directories, name, suite, title, encoding, layout, form):
     if form == "vectors":
         caption += (
             " The scalar variants, whose names have neither an instruction set nor SIMD, call back "
-            "with one k-mer at a time also with a callback that takes vectors, and have the same "
+            "with one k-mer at a time also with a callback that takes SIMD vectors, and have the same "
             "values as in the table of one k-mer per call."
         )
         if suite.startswith("kmer_extract_packed"):
@@ -947,8 +954,8 @@ def numbers(directories, all_directories):
         ))
 
     # The packing of for_each_kmer(), and its speedup over the fastest variant of each external
-    # packer, for the runs that have it.
-    times, packers = {}, {"FastDNA": "fastdna_", "cute-nucleotides": "cute_"}
+    # packer, of those in their repositories, for the runs that have it.
+    times, packers = {}, EXTERNAL_PACKERS
     speedups = {name: {} for name in packers}
     for d in directories:
         pick = pick_variant(d, BLOCKS["kmers"], "scalars")
@@ -959,8 +966,8 @@ def numbers(directories, all_directories):
         if variant not in df.index or not df.index.is_unique:
             raise SystemExit(f"{d}: not one row of {variant} in sequence_pack_unchecked")
         times[label(d)] = df[variant]
-        for name, prefix in packers.items():
-            external = df[[b.startswith(prefix) for b in df.index]]
+        for name, (_, variants) in packers.items():
+            external = df[df.index.isin(variants)]
             if len(external):
                 speedups[name][label(d)] = external.min() / df[variant]
     packing = "Packing ASCII into two-bit codes, unchecked, ACTG, LSB layout"
@@ -971,11 +978,11 @@ def numbers(directories, all_directories):
     ))
     for name, values in speedups.items():
         out.append(Number(
-            f"pack_{packers[name].rstrip('_')}", packing,
+            f"pack_{packers[name][0]}", packing,
             f"{with_encoder}, over the fastest variant of {name}", "ratio", "", values,
             ["M2", "S-pk"],
-            [f"sequence_pack_unchecked.csv: fastest of {packers[name]}* / DirectDouble of the arch "
-             "of for_each_kmer(), ACTG, LSB"],
+            [f"sequence_pack_unchecked.csv: fastest of {', '.join(packers[name][1])} / "
+             "DirectDouble of the arch of for_each_kmer(), ACTG, LSB"],
         ))
     return out
 

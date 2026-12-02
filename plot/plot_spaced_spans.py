@@ -47,8 +47,8 @@ import plot_common
 from plot_common import *
 
 
-# The largest span with one to four pieces: a first piece of up to 32 positions, then leading
-# pieces of 28 positions and a tail of up to 29, see SpacedKmerMask.
+# The largest span with one to four pieces: a span of up to 32 is one piece; a longer one has
+# leading pieces of 28 positions and a tail of up to 29, see SpacedKmerMask.
 PIECE_BOUNDARIES = [32, 57, 85, 113]
 
 # The ticks of the span: multiples of the 32 positions of one word of two-bit codes, up to the
