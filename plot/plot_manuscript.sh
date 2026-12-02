@@ -139,11 +139,16 @@ PACK_ARGS=(
 )
 FASTDNA="fastdna_pext_unordered,fastdna_pext_unordered_unroll2,fastdna_pext_unordered_unroll4"
 CUTE="cute_mul,cute_movemask"
-figure M2 "${BARS[@]}" "${PACK_ARGS[@]}" --column \
-  --variants "butterfly_scalar,direct_double_avx2,direct_double_neon,${FASTDNA},${CUTE}" \
-  --rename "butterfly_scalar=Scalar" \
-  --merge "AVX2 /\nNeon=direct_double_avx2+direct_double_neon" \
+M2_ARGS=(
+  "${PACK_ARGS[@]}" --column --compact-legend --rename "butterfly_scalar=Scalar"
+  --merge "AVX2 /\nNeon=direct_double_avx2+direct_double_neon"
   --fastest "FastDNA=${FASTDNA//,/+}" --fastest "cute-\nnucleotides=${CUTE//,/+}"
+)
+figure M2 "${BARS[@]}" "${M2_ARGS[@]}" \
+  --variants "butterfly_scalar,direct_double_avx2,direct_double_neon,${FASTDNA},${CUTE}"
+# M2-avx512: the same with the AVX-512 encoder, which for_each_kmer() does not pack with.
+figure M2-avx512 "${BARS[@]}" "${M2_ARGS[@]}" --rename "direct_double_avx512=AVX-512" \
+  --variants "butterfly_scalar,direct_double_avx2,direct_double_neon,direct_double_avx512,${FASTDNA},${CUTE}"
 
 # ------------------------------------------------------------
 # Supplement: summaries of the extraction
@@ -163,7 +168,7 @@ figure M1b "${BARS[@]}" "${args[@]}" --short-labels --variants "$SPACED_MAIN"
 files spaced_kmer_extract_ascii_checked_multi
 figure M1c "${BARS[@]}" "${args[@]}" --short-labels --variants "$SPACED_MAIN"
 # S-pk: packing, with all variants of the external packers and all SIMD archs.
-PACKERS="butterfly_scalar$(archs direct_double_ "")"
+PACKERS="butterfly_scalar,direct_scalar$(archs direct_double_ "")"
 figure S-pk "${BARS[@]}" "${PACK_ARGS[@]}" --variants "${PACKERS},${FASTDNA},${CUTE}"
 
 # ------------------------------------------------------------
@@ -182,10 +187,9 @@ ENCODERS+=",reextract_scalar_table"
 SCALE=log figure S-ke "${LINES[@]}" --split-compilers --suite kmer_extract_ascii_checked \
   --variants "$ENCODERS"
 
-# The figures of both callback forms.
+# The figures of both callback forms, named *-scalars and *-vectors.
 for form in scalars vectors; do
-  suffix=""
-  [[ "$form" == "vectors" ]] && suffix="-vectors"
+  suffix="-${form}"
 
   # S-ka, S-kp: k-mers from ASCII and from packed input, over k.
   figure "S-ka${suffix}" "${LINES[@]}" --suite kmer_extract_ascii_checked --arch-colors \
@@ -258,10 +262,11 @@ for spec in "S-bw weights" "S-bb blocks"; do
   SCALE=log figure "$name" "${LINES[@]}" --split-compilers --suite "bit_extract_${cases}" \
     --variants "$BIT_EXTRACT"
 done
-for cases in weights blocks; do
-  files "bit_extract_${cases}"
-  SCALE=log figure "S-bo-${cases}" "${BARS[@]}" "${args[@]}" --variants "$BIT_EXTRACT" --whiskers
-done
+build_file_args bit_extract_weights.csv bit_extract_blocks.csv
+SCALE=log figure S-bo "${BARS[@]}" "${args[@]}" --variants "$BIT_EXTRACT" --whiskers \
+  --suite bit_extract_weights --panel-title "Mean over the mask weights" \
+  --suite bit_extract_blocks --panel-title "Mean over the numbers of blocks" \
+  --arrange column --panel-height 3.4 --title "Bit extraction"
 
 # ------------------------------------------------------------
 # Supplement: existing methods
@@ -281,10 +286,11 @@ for run in "${RUNS[@]}"; do
   fi
 done
 if ((${#args_duohash[@]} > 0)); then
-  figure S-dh-single "${BARS[@]}" "${args_duohash[@]}" --suite duohash_single \
-    --variants "naive,FSH,ISSH"
-  figure S-dh-multi "${BARS[@]}" "${args_duohash[@]}" --suite duohash_multi \
-    --variants "naive,FSH,ISSH,FSH_multi,MISSH_v1,MISSH_col,MISSH_row"
+  figure S-dh "${BARS[@]}" "${args_duohash[@]}" \
+    --variants "naive,FSH,ISSH,FSH_multi,MISSH_v1,MISSH_col,MISSH_row" \
+    --suite duohash_single --panel-title "One mask (the first)" \
+    --suite duohash_multi --panel-title "All 9 masks" \
+    --title "Spaced k-mers with DuoHash, W22L31"
 fi
 
 # S-cl: the k-mer loop of CLARK, as it is and improved.
@@ -297,9 +303,9 @@ figure S-cl "${BARS[@]}" "${args[@]}" --variants "clark_original,clark_improved"
 
 echo "Writing the tables and numbers, and plotting the default algorithms"
 
-# S-pf: the default algorithm and the fastest production variant, the data of S-tp.
+# S-pf: the default algorithm and the fastest production variant, the data of S-tp and
+# S-tp-vectors, with one k-mer per call and with SIMD vectors.
 figure S-pf ./plot/plot_picks.py "${dir_args[@]}"
-figure S-pf-vectors ./plot/plot_picks.py "${dir_args[@]}" --callback vectors
 
 # S-pm: the same for the k-mers, in each mode.
 figure S-pm ./plot/plot_picks.py "${dir_args[@]}" --modes

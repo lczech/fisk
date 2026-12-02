@@ -3,7 +3,7 @@
 The default algorithm, which for_each_kmer() and for_each_spaced_kmer() run, and the fastest
 production variant, as two bars next to each other for each CPU and compiler, with the CPUs on the
 x-axis. One panel per block: the k-mers, and the spaced k-mers with one mask and with several
-(W22L31). This is the data of the tables S-tp and S-tp-vectors, which name the variants, see
+(W22L31), in a row for each callback form. This is the data of the tables S-tp and S-tp-vectors, which name the variants, see
 manuscript_numbers.py, also for the variants to choose from. With --modes, the panels are the k-mers
 in each sink mode, in a row per k of MODE_KS.
 
@@ -37,6 +37,9 @@ from manuscript_numbers import (
 # The bars of a panel, by the key of pick_and_fastest().
 BARS = {"pick_ns": "default algorithm", "fastest_ns": "fastest production variant"}
 
+# The callback forms, as the rows of the figure name them.
+FORM_TEXTS = {"scalars": "One k-mer per call", "vectors": "SIMD vectors"}
+
 # The k of the panels of --modes: one for the loops of a k-mer within one word, and that of the
 # fixed point.
 MODE_KS = ["21", FIXED_POINT["k"]]
@@ -51,8 +54,9 @@ def main():
         help="Run folder of the barrier mode of one CPU and compiler (repeatable)",
     )
     parser.add_argument(
-        "--callback", choices=list(CALLBACK_FORMS), default="scalars",
-        help="The callback: one k-mer per call (default), or one SIMD vector of k-mers per call",
+        "--callback", choices=[*CALLBACK_FORMS, "both"], default="both",
+        help="The callback: one k-mer per call, one SIMD vector of k-mers per call, or both, in a "
+             "row each (default); --modes has one k-mer per call",
     )
     parser.add_argument(
         "--modes", action="store_true",
@@ -65,40 +69,53 @@ def main():
         parser.error("Provide --dir")
     require_distinct_runs(args.dir)
 
-    def values(suite, mode, fixed):
+    def values(suite, mode, fixed, form):
         """The bars of a panel, by the run."""
         out = {}
         for directory in sorted_runs(args.dir):
             label = run_label(directory)
             picks = pick_and_fastest(
-                in_mode(directory, mode) if mode else directory, suite, args.callback, fixed
+                in_mode(directory, mode) if mode else directory, suite, form, fixed
             )
             run = f"{label.rpartition(', ')[0]}, {infer_compiler(label)}"
             out[run] = convert_for_display(pd.Series({b: picks[b] for b in BARS}), args.unit)
         return out
 
-    note_missing(args.dir, args.callback)
+    forms = list(CALLBACK_FORMS) if args.callback == "both" else [args.callback]
+    if args.modes:
+        forms = ["scalars"]
+    for form in forms:
+        note_missing(args.dir, form)
+    row_labels = None
     if args.modes:
         suite = BLOCKS["kmers"]
         panels = {
-            f"k = {k}, {mode} mode": (suite, values(suite, mode, {**FIXED_POINT, "k": k}))
+            f"k = {k}, {mode} mode": (
+                suite, values(suite, mode, {**FIXED_POINT, "k": k}, "scalars")
+            )
             for k in MODE_KS for mode in MODES
         }
         what = "k-mers from ASCII"
     else:
+        # The panels of the forms have the same titles, in rows of their own; the keys tell them
+        # apart.
         titles = block_titles(args.dir)
-        panels = {
-            titles[block].replace("spaced", "Spaced", 1): (suite, values(suite, None, FIXED_POINT))
-            for block, suite in BLOCKS.items()
-        }
+        panels = {}
+        for form in forms:
+            for block, suite in BLOCKS.items():
+                text = titles[block].replace("spaced", "Spaced", 1)
+                key = text + " " * forms.index(form)
+                panels[key] = (suite, values(suite, None, FIXED_POINT, form))
         what = "from ASCII"
+        if len(forms) > 1:
+            row_labels = [FORM_TEXTS[form] for form in forms]
 
-    title = f"Default algorithm and fastest production variant, {what}, checked, " + (
-        "SIMD vectors" if args.callback == "vectors" else "one k-mer per call"
-    )
+    title = f"Default algorithm and fastest production variant, {what}, checked"
+    if len(forms) == 1:
+        title += f", {FORM_TEXTS[forms[0]]}"
     draw_cpu_grid(
         panels, BARS, title, apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink),
-        args.unit, args.scale, args.y_min, args.y_max,
+        args.unit, args.scale, args.y_min, args.y_max, row_labels=row_labels,
     )
 
 

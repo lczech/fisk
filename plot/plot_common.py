@@ -2277,13 +2277,15 @@ def draw_axis_grid(
 
 def draw_cpu_grid(
     panels, axis_labels, title, outpath, unit, scale, y_min, y_max, noun=None, share_y=False,
+    row_labels=None,
 ):
     """
     A grid of bar charts with the CPUs on the x-axis, in their colors: the first axis value in the
     color of the CPU, the second one lighter, and the compilers by hatch. `panels` maps each panel
     title to its suite, whose unit is that of the axis (or that of the `noun`), and to the values of
     its bars, as a series by axis value for each run, "<CPU>, <Compiler>", that has them. The value
-    of each bar is written above it. The panels have the same y-range with `share_y`.
+    of each bar is written above it. The panels have the same y-range with `share_y`. The
+    `row_labels`, if given, name the rows of panels, on the left of them.
     """
     runs = list(dict.fromkeys(run for _, values in panels.values() for run in values))
     cpus = list(dict.fromkeys(run.rpartition(", ")[0] for run in runs))
@@ -2324,6 +2326,12 @@ def draw_cpu_grid(
             ax.set_ylabel(ylabel)
         previous = ylabel
         ax.grid(axis="y", linestyle="--", alpha=0.3, zorder=0)
+    for row, text in zip(axes[:, 0], row_labels or []):
+        row.annotate(
+            text, (0, 0.5), xycoords="axes fraction", xytext=(-68, 0), textcoords="offset points",
+            rotation=90, ha="right", va="center", multialignment="center", fontweight="bold",
+            fontsize=mpl.rcParams["axes.labelsize"],
+        )
     for ax, (low, high) in zip(shown, limits):
         if share_y:
             low, high = min(l for l, _ in limits), max(h for _, h in limits)

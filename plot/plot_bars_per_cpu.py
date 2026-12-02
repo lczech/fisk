@@ -218,9 +218,28 @@ def main(argv=None) -> None:
         help="Glob pattern(s) for CSV files, e.g. 'artifacts/*/pext.csv'. Can be given multiple times.",
     )
     ap.add_argument(
-        "--suite",
-        default=None,
-        help="Suite name to filter (recommended). If omitted, all suites are combined.",
+        "--suite", action="append", default=[],
+        help="Suite name to filter (recommended). If omitted, all suites are combined. Several "
+             "make a panel each, see --arrange.",
+    )
+    ap.add_argument(
+        "--panel-title", action="append", default=[],
+        help="The title of the panel of each --suite, where there are several.",
+    )
+    ap.add_argument(
+        "--arrange", choices=["row", "column"], default="row",
+        help="The panels of several --suite next to each other (default), with the widths by their "
+             "number of bars, or below each other, with the labels of the variants once.",
+    )
+    ap.add_argument(
+        "--panel-height", type=float, default=None,
+        help="Height of a panel in inches, without the labels of the variants (default: 4.6, or 5 "
+             "with horizontal labels).",
+    )
+    ap.add_argument(
+        "--compact-legend", action="store_true",
+        help="A legend of the CPUs by color and of the compilers by hatch, instead of one entry "
+             "per CPU and compiler.",
     )
     ap.add_argument(
         "--benchmark", action="append", default=[],
@@ -331,7 +350,13 @@ def main(argv=None) -> None:
     files = [f for f in files if f]
     if not files:
         raise SystemExit("No input files. Provide --file ... or --glob ...")
-    require_distinct_runs(files)
+    # The tables of one suite are of distinct runs; the panels of several suites can have the
+    # tables of one run each, such as bit_extract_weights.csv and bit_extract_blocks.csv.
+    by_name = {}
+    for f in files:
+        by_name.setdefault(Path(f).name, []).append(f)
+    for group in by_name.values():
+        require_distinct_runs(group)
 
     dfs = [load_one(f, plot_benchmarks=plot_benchmarks) for f in files]
     df = pd.concat(dfs, ignore_index=True)
@@ -341,18 +366,22 @@ def main(argv=None) -> None:
     if missing:
         raise SystemExit(f"Missing required columns in input CSV(s): {sorted(missing)}")
 
-    suite = args.suite
-    if suite is not None:
-        df = df[df["suite"] == suite]
-        if df.empty:
-            available = sorted(set(pd.concat(dfs)["suite"].astype(str)))
-            raise SystemExit(f"No rows for suite='{suite}'. Available suites: {available}")
-    suite = single_suite(df, suite)
+    # The panels: one per --suite, or one of all rows.
+    suites = args.suite or [None]
+    if args.panel_title and len(args.panel_title) != len(suites):
+        ap.error("Give one --panel-title per --suite")
+    available = set(df["suite"].astype(str))
+    for s in suites:
+        if s is not None and s not in available:
+            raise SystemExit(f"No rows for suite='{s}'. Available suites: {sorted(available)}")
+    if args.suite:
+        df = df[df["suite"].isin(args.suite)]
     # One k-mer per call, except with --variants: figures show one callback form, see
     # callback_form().
     if args.variants is None:
         df = select_callback_form(df, "scalars")
-    require_unique_variants(df)
+    for _, rows in df.groupby("suite"):
+        require_unique_variants(rows)
 
     def case_key(f):
         return re.match(r'^[A-Za-z_][A-Za-z0-9_]*', f).group(0)
@@ -364,93 +393,110 @@ def main(argv=None) -> None:
         rows = apply_case_filters(rows, filters, args.case_default)
         return require_complete_variants(rows, group=("platform", "compiler"))
 
-    all_rows = df
-    df = select(all_rows, args.case_filter, ())
-    if df.empty:
-        raise SystemExit(f"No rows left at the fixed point and --case-filter {args.case_filter}")
-    if args.variants is None:
-        require_callback_form(df, "scalars")
-    runs = [platform_from_csv_path(f) for f in files]
-    check_variants(
-        args.variants, {r: set(df.loc[df["raw_label"] == r, "benchmark"]) for r in runs},
-        benchmark_label,
-    )
-
-    # The variants of --merge under the name of the first of them.
-    for text, (first, *others_of) in args.merge:
-        both = df[df["benchmark"].isin([first, *others_of])]
-        if both.groupby("raw_label")["benchmark"].nunique().gt(1).any():
-            raise SystemExit(f"--merge {text}: several of the variants in one run")
-        df["benchmark"] = df["benchmark"].replace(dict.fromkeys(others_of, first))
-        BENCHMARK_RENAMES[first] = text
-
-    # The fastest of the variants of --fastest, by their mean in each run, likewise.
-    for text, members in args.fastest:
-        group = df[df["benchmark"].isin(members)]
-        means = group.groupby(["raw_label", "benchmark"])["ns_per_op"].mean()
-        fastest = set(means.groupby(level="raw_label").idxmin())
-        keep = [pair in fastest for pair in zip(group["raw_label"], group["benchmark"])]
-        df = df.drop(group.index[~np.array(keep)])
-        df["benchmark"] = df["benchmark"].replace(dict.fromkeys(members[1:], members[0]))
-        BENCHMARK_RENAMES[members[0]] = text
-
-    # The rows of --mark-other: the same cases as the bars, but with the other value of its field.
-    other_df = None
-    if args.mark_other:
-        field = case_key(args.mark_other)
-        filters = [f for f in args.case_filter if case_key(f) != field] + [args.mark_other]
-        other_df = select(all_rows, filters, (field,))
-
-    # Aggregate: mean over cases for each (benchmark, platform, compiler), in ns/op space --
-    # converting to the display unit happens after, on the aggregated means only. Converting each
-    # row to throughput first and then averaging would be a different, non-equivalent statistic
-    # (see convert_for_display()'s docstring).
-    def aggregate(rows):
-        agg = (
-            rows.groupby(["benchmark", "platform", "compiler"], as_index=False)["ns_per_op"]
-                .mean()
-                .rename(columns={"ns_per_op": "mean_ns_per_op"})
+    def prepare(rows, suite):
+        """The bars of one panel, of the rows of one suite (or of all), as a dict: the suite, the
+        pivot of the means (variants x series, in plot order), the ends of the --whiskers, and the
+        means of --mark-other, if any."""
+        all_rows = rows
+        rows = select(all_rows, args.case_filter, ())
+        if rows.empty:
+            raise SystemExit(
+                f"No rows left at the fixed point and --case-filter {args.case_filter}"
+            )
+        if args.variants is None:
+            require_callback_form(rows, "scalars")
+        runs = list(dict.fromkeys(rows["raw_label"]))
+        check_variants(
+            args.variants, {r: set(rows.loc[rows["raw_label"] == r, "benchmark"]) for r in runs},
+            benchmark_label,
         )
-        agg["display_value"] = convert_for_display(agg["mean_ns_per_op"], args.unit)
-        agg["series"] = agg["platform"] + " | " + agg["compiler"]
-        # Pivot for plotting: rows=benchmark, columns=series
-        return agg.pivot(index="benchmark", columns="series", values="display_value")
+        rows = rows.copy()
 
-    pivot = aggregate(df)
-    # The ends of the --whiskers, where each bar is over several cases.
-    ends = None
-    if args.whiskers:
-        ends = df.groupby(["benchmark", "platform", "compiler"])["ns_per_op"].agg(["min", "max"])
-        ends = convert_for_display(ends, args.unit)
+        # The variants of --merge under the name of the first of them.
+        for text, (first, *others_of) in args.merge:
+            both = rows[rows["benchmark"].isin([first, *others_of])]
+            if both.groupby("raw_label")["benchmark"].nunique().gt(1).any():
+                raise SystemExit(f"--merge {text}: several of the variants in one run")
+            rows["benchmark"] = rows["benchmark"].replace(dict.fromkeys(others_of, first))
+            labels[first] = text
 
-    # Stable benchmark order
-    order = chosen or BENCHMARK_ORDER
-    benchmark_order = [b for b in dict.fromkeys(order) if b in pivot.index]
-    benchmark_order += [b for b in pivot.index if b not in benchmark_order]
-    pivot = pivot.reindex(benchmark_order)
-    benchmarks = pivot.index.tolist()
+        # The fastest of the variants of --fastest, by their mean in each run, likewise.
+        for text, members in args.fastest:
+            group = rows[rows["benchmark"].isin(members)]
+            means = group.groupby(["raw_label", "benchmark"])["ns_per_op"].mean()
+            fastest = set(means.groupby(level="raw_label").idxmin())
+            keep = [pair in fastest for pair in zip(group["raw_label"], group["benchmark"])]
+            rows = rows.drop(group.index[~np.array(keep)])
+            rows["benchmark"] = rows["benchmark"].replace(dict.fromkeys(members[1:], members[0]))
+            labels[members[0]] = text
 
-    # Stable series order: platform first, then compiler
-    series = sorted(list(pivot.columns), key=series_sort_key)
-    pivot = pivot.reindex(columns=series)
-    series = pivot.columns.tolist()
-    others = None
-    if other_df is not None and len(other_df):
-        others = aggregate(other_df).reindex(index=benchmarks, columns=series)
+        # The Neon variants at the place of their SSE2 ones, see arch_slot(), where both are there:
+        # no CPU has both, and both are 128 bits wide.
+        present = set(rows["benchmark"])
+        for name in sorted(present):
+            slot = arch_slot(name)
+            if slot != name and slot in present:
+                labels[slot] = slot_labels([slot, name], label_of)[slot]
+                rows["benchmark"] = rows["benchmark"].replace({name: slot})
+        if rows.groupby(["raw_label", "benchmark", "case"]).size().gt(1).any():
+            raise SystemExit("A run has both variants of one place of the x-axis")
+
+        # Aggregate: mean over cases for each (benchmark, platform, compiler), in ns/op space --
+        # converting to the display unit happens after, on the aggregated means only. Converting
+        # each row to throughput first and then averaging would be a different, non-equivalent
+        # statistic (see convert_for_display()'s docstring).
+        def aggregate(part):
+            agg = (
+                part.groupby(["benchmark", "platform", "compiler"], as_index=False)["ns_per_op"]
+                    .mean()
+                    .rename(columns={"ns_per_op": "mean_ns_per_op"})
+            )
+            agg["display_value"] = convert_for_display(agg["mean_ns_per_op"], args.unit)
+            agg["series"] = agg["platform"] + " | " + agg["compiler"]
+            return agg.pivot(index="benchmark", columns="series", values="display_value")
+
+        pivot = aggregate(rows)
+        # Stable orders: the variants as given, the series by platform, then compiler.
+        order = [arch_slot(b) for b in chosen or BENCHMARK_ORDER]
+        benchmark_order = [b for b in dict.fromkeys(order) if b in pivot.index]
+        benchmark_order += [b for b in pivot.index if b not in benchmark_order]
+        pivot = pivot.reindex(index=benchmark_order,
+                              columns=sorted(pivot.columns, key=series_sort_key))
+        # The ends of the --whiskers, where each bar is over several cases.
+        ends = None
+        if args.whiskers:
+            ends = rows.groupby(["benchmark", "platform", "compiler"])["ns_per_op"].agg(
+                ["min", "max"]
+            )
+            ends = convert_for_display(ends, args.unit)
+        # The rows of --mark-other: the same cases as the bars, with the other value of its field.
+        others = None
+        if args.mark_other:
+            field = case_key(args.mark_other)
+            filters = [f for f in args.case_filter if case_key(f) != field] + [args.mark_other]
+            other_rows = select(all_rows, filters, (field,))
+            if len(other_rows):
+                others = aggregate(other_rows).reindex(index=pivot.index, columns=pivot.columns)
+        return {"suite": single_suite(rows), "pivot": pivot, "ends": ends, "others": others}
+
+    def label_of(name):
+        return short_label(name) if args.short_labels else benchmark_label(name)
+
+    labels = {}  # The labels of the merged variants.
+    panels = [prepare(df if s is None else df[df["suite"] == s], s) for s in suites]
 
     # --------------------------------------
     #      Generate the plot
     # --------------------------------------
 
-    # Auto-scale from this plot's own data unless explicitly overridden -- --y-max is also what
+    # Auto-scale from the data of all panels unless explicitly overridden -- --y-max is also what
     # sets a shared ceiling across a family of separate per-CPU/per-suite invocations (driven from
     # the shell wrapper scripts), which is when the truncation ("torn bar") mechanism below can
     # actually fire; by default nothing exceeds its own auto-computed ceiling so it stays dormant.
-    values = pivot.values.flatten()
-    if ends is not None:
-        values = np.concatenate([values, ends.values.flatten()])
-    if others is not None:
-        values = np.concatenate([values, others.values.flatten()])
+    values = np.concatenate([
+        part.values.flatten() for p in panels for part in (p["pivot"], p["ends"], p["others"])
+        if part is not None
+    ])
     default_y_min, default_y_max = compute_axis_limits(values, args.scale)
     YMIN = args.y_min if args.y_min is not None else default_y_min
     if args.y_max is not None:
@@ -470,240 +516,178 @@ def main(argv=None) -> None:
     # width depends on their number; the axis is in bars, with a gap between the groups.
     bar_w = 1.0
     gap = 1.75
-    present = pivot.notna().values
-    counts = present.sum(axis=1)
-    starts = np.concatenate([[0.0], np.cumsum(counts[:-1] + gap)])
-    x = starts + (counts - 1) / 2
+    for p in panels:
+        present = p["pivot"].notna().values
+        counts = present.sum(axis=1)
+        p["present"], p["counts"] = present, counts
+        p["starts"] = np.concatenate([[0.0], np.cumsum(counts[:-1] + gap)])
+        p["x"] = p["starts"] + (counts - 1) / 2
+        p["labels"] = [labels.get(b) or label_of(b) for b in p["pivot"].index]
+        p["extent"] = p["starts"][-1] + counts[-1] + gap
 
-    # The axes are at least 4 inches high above the rotated labels of the benchmarks.
-    labels = [short_label(b) if args.short_labels else benchmark_label(b) for b in benchmarks]
-    label_lines = [line for label in labels for line in label.split("\n")]
+    # The axes are at least 4 inches high above the rotated labels of the benchmarks; panels in a
+    # row have widths by their number of bars, so that all bars have one width.
+    label_lines = [line for p in panels for label in p["labels"] for line in label.split("\n")]
     horizontal = args.short_labels or args.column
-    fig_height = 5 if horizontal else 4.6 + 0.095 * max(map(len, label_lines))
-    fig_width = 12 if args.short_labels else max(10, 0.9 * len(benchmarks) + 4)
+    label_height = 0 if horizontal else 0.095 * max(map(len, label_lines))
+    n_bars = max(len(p["pivot"].index) for p in panels)
+    if args.arrange == "row":
+        n_bars = sum(len(p["pivot"].index) for p in panels)
+    fig_width = 12 if args.short_labels else max(10, 0.9 * n_bars + 4)
     if args.column:
         fig_width = COLUMN_FIGURE_WIDTH
-    fig, ax = plt.subplots(figsize=(fig_width, fig_height))
-
-    # for j, s in enumerate(series):
-    #     vals = pivot[s].values
-    #     platform, compiler = s.split(" | ", 1)
-
-    #     ax.bar(
-    #         x + (j - (len(series) - 1) / 2.0) * bar_w,
-    #         vals,
-    #         width=bar_w,
-    #         label=legend_label(s),
-    #         color=color_for_platform(platform),
-    #         hatch=hatch_for_compiler(compiler),
-    #         edgecolor="black",
-    #         linewidth=0.8,
-    #     )
-
-    # Plot all bars, manually for full control
-    names = platform_names(s.split(" | ", 1)[0] for s in series)
-    for j, s in enumerate(series):
-        vals = pivot[s].values
-        platform, compiler = s.split(" | ", 1)
-
-        rows = np.flatnonzero(present[:, j])
-        vals = vals[rows]
-        xpos = starts[rows] + present[rows, :j].sum(axis=1) * bar_w
-        plot_vals = [min(v, YMAX) for v in vals]
-
-        bars = ax.bar(
-            xpos,
-            plot_vals,
-            width=bar_w,
-            label=legend_label(s, names),
-            color=color_for_platform(platform),
-            hatch=hatch_for_compiler(compiler),
-            edgecolor="white",
-            linewidth=0.0,
+    if args.panel_height is not None:
+        fig_height = args.panel_height
+    else:
+        fig_height = 5 if horizontal else 4.6
+    several = len(panels) > 1
+    if several:
+        nrows, ncols = (len(panels), 1) if args.arrange == "column" else (1, len(panels))
+        fig, axes = plt.subplots(
+            nrows, ncols, figsize=(fig_width, fig_height * nrows + label_height), squeeze=False,
+            layout="constrained",
+            width_ratios=[p["extent"] for p in panels] if ncols > 1 else None,
         )
-        if others is not None:
-            ax.hlines(
-                [min(v, YMAX) for v in others[s].values[rows]], xpos - 0.45 * bar_w, xpos + 0.45 * bar_w,
-                color="black", linewidth=1.6, zorder=6,
+        axes = list(axes.flat)
+    else:
+        fig, ax = plt.subplots(figsize=(fig_width, fig_height + label_height))
+        axes = [ax]
+
+    series = list(dict.fromkeys(s for p in panels for s in p["pivot"].columns))
+    series.sort(key=series_sort_key)
+    names = platform_names(s.split(" | ", 1)[0] for s in series)
+    handles = {}
+    for ax, p in zip(axes, panels):
+        pivot, ends, others, present = p["pivot"], p["ends"], p["others"], p["present"]
+        starts, benchmarks = p["starts"], p["pivot"].index.tolist()
+        for j, s in enumerate(pivot.columns):
+            platform, compiler = s.split(" | ", 1)
+            rows = np.flatnonzero(present[:, j])
+            vals = pivot[s].values[rows]
+            xpos = starts[rows] + present[rows, :j].sum(axis=1) * bar_w
+            plot_vals = [min(v, YMAX) for v in vals]
+            bars = ax.bar(
+                xpos, plot_vals, width=bar_w, label=legend_label(s, names),
+                color=color_for_platform(platform), hatch=hatch_for_compiler(compiler),
+                edgecolor="white", linewidth=0.0,
             )
-
-        # Mark truncated bars and annotate true values. The cut geometry below (depth, slope,
-        # amplitude) is expressed as a fraction of YMAX rather than fixed absolute numbers, so it
-        # keeps the same proportions it was originally tuned at (YMAX ~= 10, in ns/op) at whatever
-        # scale/unit the axis ends up at.
-        cut_scale = YMAX / 10.0
-        for xi, row, v in zip(xpos, rows, vals):
-            if ends is not None:
-                low, high = sorted(ends.loc[(benchmarks[row], platform, compiler)])
-                ax.errorbar(
-                    xi, v, yerr=[[v - low], [high - v]], fmt="none", ecolor="black",
-                    elinewidth=0.8, capsize=2, zorder=4,
+            handles.setdefault(s, bars)
+            if others is not None:
+                ax.hlines(
+                    [min(v, YMAX) for v in others[s].values[rows]], xpos - 0.45 * bar_w,
+                    xpos + 0.45 * bar_w, color="black", linewidth=1.6, zorder=6,
                 )
-            if pd.notna(v) and v <= YMAX:
-                label_bar(ax, xi, v, bar_w, outline=ends is not None)
-        for xi, shown_v, true_v, bar in zip(xpos, plot_vals, vals, bars):
-            if pd.notna(true_v) and true_v > YMAX:
-                x_left = bar.get_x()
-                x_right = x_left + bar.get_width()
-                width = x_right - x_left
+            for xi, row, v in zip(xpos, rows, vals):
+                if ends is not None:
+                    low, high = sorted(ends.loc[(benchmarks[row], platform, compiler)])
+                    ax.errorbar(
+                        xi, v, yerr=[[v - low], [high - v]], fmt="none", ecolor="black",
+                        elinewidth=0.8, capsize=2, zorder=4,
+                    )
+                if pd.notna(v) and v <= YMAX:
+                    label_bar(ax, xi, v, bar_w, outline=ends is not None)
+            draw_torn_bars(ax, xpos, vals, bars, YMAX)
 
-                # Place the cut near the top of the visible bar
-                # y_bottom_left = YMAX - 0.92 * cut_scale
-                # y_top_left    = YMAX - 0.62 * cut_scale
-                y_bottom_left = YMAX - 0.2 * cut_scale
-                y_top_left    = YMAX
-                slope = 0.16 * cut_scale
-
-                # Make the white patch slightly wider so it visually reaches the bar outline
-                overhang = width * 0.01
-                xl = x_left - overhang
-                xr = x_right + overhang
-
-                # Three zig-zags across the width
-                n_zigs = 3
-                step = (xr - xl) / n_zigs
-                amp = 0.07 * cut_scale  # zig-zag amplitude in y-direction
-
-                def zigzag_points(y_left):
-                    pts = []
-                    for i in range(n_zigs):
-                        x0 = xl + i * step
-                        x1 = x0 + step / 2.0
-                        x2 = x0 + step
-                        y0 = y_left + slope * ((x0 - xl) / (xr - xl))
-                        y1 = y_left + slope * ((x1 - xl) / (xr - xl)) + amp
-                        y2 = y_left + slope * ((x2 - xl) / (xr - xl))
-                        if i == 0:
-                            pts.append((x0, y0))
-                        pts.append((x1, y1))
-                        pts.append((x2, y2))
-                    return pts
-
-                bottom_edge = zigzag_points(y_bottom_left)
-                top_edge = zigzag_points(y_top_left)
-
-                # Polygon: bottom zig-zag left->right, then top zig-zag right->left
-                cut_poly_pts = bottom_edge + list(reversed(top_edge))
-
-                cut_patch = plt.Polygon(
-                    cut_poly_pts,
-                    closed=True,
-                    facecolor="white",
-                    edgecolor="none",
-                    zorder=5,
-                    clip_on=True,
-                )
-                cut_patch.set_clip_path(bar)
-                ax.add_patch(cut_patch)
-
-                # # Draw the zig-zag boundaries on top
-                # line_bottom, = ax.plot(
-                #     [p[0] for p in bottom_edge],
-                #     [p[1] for p in bottom_edge],
-                #     color="black",
-                #     linewidth=0.8,
-                #     zorder=6,
-                # )
-                # line_top, = ax.plot(
-                #     [p[0] for p in top_edge],
-                #     [p[1] for p in top_edge],
-                #     color="black",
-                #     linewidth=0.8,
-                #     zorder=6,
-                # )
-                # line_bottom.set_clip_path(bar)
-                # line_top.set_clip_path(bar)
-
-                # Smaller label with the true value
-                label = f"{true_v:.0f}" if float(true_v).is_integer() else f"{true_v:.1f}"
-                ax.text(
-                    xi,
-                    YMAX + 0.10 * cut_scale,
-                    label,
-                    ha="center",
-                    va="bottom",
-                    rotation=90,
-                    fontsize=10,
-                    clip_on=False,
-                )
+        if several and args.panel_title:
+            ax.set_title(args.panel_title[axes.index(ax)])
+        if ax is axes[0] or args.arrange == "column":
+            ax.set_ylabel(ylabel_for_unit(args.unit, p["suite"]))
+        ax.set_xticks(p["x"])
+        # In a column, the panels have the same variants, labeled under the lowest.
+        if several and args.arrange == "column" and ax is not axes[-1]:
+            ax.set_xticklabels([""] * len(p["x"]))
+        elif horizontal:
+            ax.set_xticklabels(p["labels"])
+        else:
+            ax.set_xticklabels(p["labels"], rotation=45, ha="right")
+        apply_yscale(ax, args.scale)
+        ax.set_ylim(YMIN, YLIM)
+        ax.grid(axis="y", linestyle="--", alpha=0.3)
+        ax.set_xlim(-0.5 - gap / 2, p["extent"] - 0.5 - gap / 2)
 
     # --------------------------------------
     #      Axes and finalization
     # --------------------------------------
 
+    suite = panels[0]["suite"]
     title = args.title or suite_title(suite, files, form=form)
     if args.panel:
         title = f"({args.panel}) {title}"
 
-    title = wrap_title(title, fig.get_figwidth() - (0.4 if args.column else 1.6))
-    ax.set_title(title)
-    ax.set_ylabel(ylabel_for_unit(args.unit, suite))
-    ax.set_xticks(x)
-    if horizontal:
-        ax.set_xticklabels(labels)
+    if args.compact_legend:
+        # The CPUs by color, and the compilers by hatch, in white, as the CPUs have the colors.
+        cpus = list(dict.fromkeys(s.split(" | ", 1)[0] for s in series))
+        compilers = [c for c in COMPILER_ORDER if any(s.endswith(f" | {c}") for s in series)]
+        entries = [mpl.patches.Patch(facecolor=color_for_platform(c), label=names[c]) for c in cpus]
+        entries += [mpl.patches.Patch(facecolor="white", edgecolor=COMPILER_GRAY, linewidth=0.8,
+                                      hatch=hatch_for_compiler(c), label=c) for c in compilers]
+        rows_ = 2
+        blank = -len(entries) % rows_
+        entries[len(cpus):len(cpus)] = [mpl.patches.Patch(visible=False, label="")] * blank
+        legend = {"handles": entries, "labels": [h.get_label() for h in entries],
+                  "ncol": len(entries) // rows_}
     else:
-        ax.set_xticklabels(labels, rotation=45, ha="right")
-
-    apply_yscale(ax, args.scale)
-    ax.set_ylim(YMIN, YLIM)
-
-    ax.grid(axis="y", linestyle="--", alpha=0.3)
-
-    # A column per CPU, with its compilers below each other.
-    legend = legend_by_cpu([
-        (*s.split(" | ", 1), handle, label)
-        for s, handle, label in zip(series, *ax.get_legend_handles_labels())
-    ])
-    if others is not None:
+        # A column per CPU, with its compilers below each other.
+        legend = legend_by_cpu([
+            (*s.split(" | ", 1), handles[s], legend_label(s, names)) for s in series
+        ])
+    extra = []
+    if any(p["others"] is not None for p in panels):
+        extra.append((Line2D([], [], color="black", linewidth=1.6),
+                      args.mark_label or args.mark_other))
+    if any(p["ends"] is not None for p in panels):
+        extra.append((Line2D([], [], color="black", linewidth=0.8), "min/max"))
+    for handle, text in extra:
         # In a column of its own.
-        rows = len(legend["labels"]) // legend["ncol"]
-        legend["handles"] += [Line2D([], [], color="black", linewidth=1.6)]
-        legend["labels"] += [args.mark_label or args.mark_other]
-        legend["handles"] += [mpl.patches.Patch(visible=False)] * (rows - 1)
-        legend["labels"] += [""] * (rows - 1)
+        rows_ = len(legend["labels"]) // legend["ncol"]
+        legend["handles"] += [handle] + [mpl.patches.Patch(visible=False)] * (rows_ - 1)
+        legend["labels"] += [text] + [""] * (rows_ - 1)
         legend["ncol"] += 1
-    if ends is not None:
-        # In a column of its own.
-        rows = len(legend["labels"]) // legend["ncol"]
-        legend["handles"] += [Line2D([], [], color="black", linewidth=0.8)]
-        legend["labels"] += ["min/max"]
-        legend["handles"] += [mpl.patches.Patch(visible=False)] * (rows - 1)
-        legend["labels"] += [""] * (rows - 1)
-        legend["ncol"] += 1
-    if not args.no_legend:
-        placement = {"loc": "upper right"}
-        if args.legend_outside:
-            # Above the axes, with the figure taller by the legend, so that the axes keep their
-            # height.
-            rows = len(legend["labels"]) // legend["ncol"]
-            fig.set_size_inches(fig.get_figwidth(), fig.get_figheight() + 0.35 * rows)
-            placement = {"loc": "lower center", "bbox_to_anchor": (0.5, 1.0), "frameon": False}
-            placement |= COLUMN_LEGEND if args.column else {}
-            ax.set_title(title, pad=14 + 19 * rows)
-        ax.legend(**legend, **placement)
+    spacing = COLUMN_LEGEND if args.column else {}
 
-    # ax.margins(x=0)
-    if len(labels) > 0:
-        ax.set_xlim(-0.5 - gap / 2, starts[-1] + counts[-1] - 0.5 + gap / 2)
-
-    def lay_out():
-        if args.short_labels:
-            # Margins in inches, the same for all figures.
-            w, h = fig.get_size_inches()
-            fig.subplots_adjust(left=0.9 / w, right=1 - 0.1 / w, bottom=0.45 / h, top=1 - 1.15 / h)
-        elif args.untight:
-            fig.subplots_adjust(left=0.07, right=0.99, bottom=0.28, top=0.94)
+    if several:
+        if not args.no_legend:
+            title_and_legend(fig, title, legend["handles"], legend["labels"], legend["ncol"],
+                             **spacing)
         else:
-            fig.tight_layout(pad=0.3)
+            fig.suptitle(title)
+        fit_bar_labels(fig, [axes], args.y_max)
+        fit_ylabels(fig)
+    else:
+        ax = axes[0]
+        title = wrap_title(title, fig.get_figwidth() - (0.4 if args.column else 1.6))
+        ax.set_title(title)
+        if not args.no_legend:
+            placement = {"loc": "upper right"}
+            if args.legend_outside:
+                # Above the axes, with the figure taller by the legend, so that the axes keep
+                # their height.
+                rows_ = len(legend["labels"]) // legend["ncol"]
+                fig.set_size_inches(fig.get_figwidth(), fig.get_figheight() + 0.35 * rows_)
+                placement = {"loc": "lower center", "bbox_to_anchor": (0.5, 1.0),
+                             "frameon": False, **spacing}
+                ax.set_title(title, pad=14 + 19 * rows_)
+            ax.legend(**legend, **placement)
 
-    lay_out()
-    fit_bar_labels(fig, y_max=args.y_max)
-    top = YMAX if args.y_max is not None else ax.get_ylim()[1]
-    if args.scale == "linear" and top <= 20:
-        step = nice_tick_step(top)
-        ax.set_yticks(np.arange(0, top * (1 + 1e-9), step))
-    # Again, for the width of the new tick labels.
-    lay_out()
+        def lay_out():
+            if args.short_labels:
+                # Margins in inches, the same for all figures.
+                w, h = fig.get_size_inches()
+                fig.subplots_adjust(left=0.9 / w, right=1 - 0.1 / w, bottom=0.45 / h,
+                                    top=1 - 1.15 / h)
+            elif args.untight:
+                fig.subplots_adjust(left=0.07, right=0.99, bottom=0.28, top=0.94)
+            else:
+                fig.tight_layout(pad=0.3)
+
+        lay_out()
+        fit_bar_labels(fig, y_max=args.y_max)
+        top = YMAX if args.y_max is not None else ax.get_ylim()[1]
+        if args.scale == "linear" and top <= 20:
+            step = nice_tick_step(top)
+            ax.set_yticks(np.arange(0, top * (1 + 1e-9), step))
+        # Again, for the width of the new tick labels.
+        lay_out()
 
     if args.out:
         out = apply_unit_scale_suffix(args.out, args.unit, args.scale, args.sink)
@@ -717,6 +701,52 @@ def main(argv=None) -> None:
         plt.show()
     plt.close(fig)
 
+
+def draw_torn_bars(ax, xpos, vals, bars, y_max):
+    """Mark the bars of `vals` that are higher than `y_max`, which are drawn up to it, with a cut,
+    and write their true value above them. The cut geometry (depth, slope, amplitude) is a fraction
+    of `y_max`, so that it keeps the proportions it was tuned at (y_max ~= 10, in ns/op)."""
+    cut_scale = y_max / 10.0
+    for xi, true_v, bar in zip(xpos, vals, bars):
+        if not (pd.notna(true_v) and true_v > y_max):
+            continue
+        x_left = bar.get_x()
+        width = bar.get_width()
+        # The white patch slightly wider, so that it reaches the bar outline.
+        overhang = width * 0.01
+        xl, xr = x_left - overhang, x_left + width + overhang
+        y_bottom_left, y_top_left = y_max - 0.2 * cut_scale, y_max
+        slope = 0.16 * cut_scale
+        # Three zig-zags across the width.
+        n_zigs = 3
+        step = (xr - xl) / n_zigs
+        amp = 0.07 * cut_scale
+
+        def zigzag_points(y_left):
+            pts = []
+            for i in range(n_zigs):
+                x0 = xl + i * step
+                x1 = x0 + step / 2.0
+                x2 = x0 + step
+                y0 = y_left + slope * ((x0 - xl) / (xr - xl))
+                y1 = y_left + slope * ((x1 - xl) / (xr - xl)) + amp
+                y2 = y_left + slope * ((x2 - xl) / (xr - xl))
+                if i == 0:
+                    pts.append((x0, y0))
+                pts.append((x1, y1))
+                pts.append((x2, y2))
+            return pts
+
+        # Polygon: bottom zig-zag left->right, then top zig-zag right->left.
+        cut_patch = plt.Polygon(
+            zigzag_points(y_bottom_left) + list(reversed(zigzag_points(y_top_left))), closed=True,
+            facecolor="white", edgecolor="none", zorder=5, clip_on=True,
+        )
+        cut_patch.set_clip_path(bar)
+        ax.add_patch(cut_patch)
+        label = f"{true_v:.0f}" if float(true_v).is_integer() else f"{true_v:.1f}"
+        ax.text(xi, y_max + 0.10 * cut_scale, label, ha="center", va="bottom", rotation=90,
+                fontsize=10, clip_on=False)
 
 if __name__ == "__main__":
     main()

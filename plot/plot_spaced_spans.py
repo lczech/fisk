@@ -51,6 +51,10 @@ from plot_common import *
 # pieces of 28 positions and a tail of up to 29, see SpacedKmerMask.
 PIECE_BOUNDARIES = [32, 57, 85, 113]
 
+# The ticks of the span: multiples of the 32 positions of one word of two-bit codes, up to the
+# largest span of the benchmarks.
+SPAN_TICKS = range(32, 129, 32)
+
 SIMD_ARCHS = ["scalar", "sse2", "avx2", "avx512", "neon"]
 
 # The line styles of the compilers, for the variants and for the SIMD PEXT ones.
@@ -117,13 +121,23 @@ def plot_across_cpus(entries, loaded, suite, args):
     ax.set_xlabel("Span of the mask")
     ax.set_ylabel(ylabel_for_unit(args.unit, suite))
     ax.set_xlim(1, max(df["span"].max() for _, _, df in loaded))
+    ax.set_xticks(SPAN_TICKS)
     apply_yscale(ax, args.scale)
     ax.set_ylim(args.y_min if args.y_min is not None else y_min,
                 args.y_max if args.y_max is not None else y_max)
     ax.grid(True, which="both", linestyle="--", alpha=0.5)
     title = args.title or f"{suite_title(suite)}: default algorithm"
     title = f"({args.panel}) {title}" if args.panel else title
-    title_and_legend(fig, title, **legend_by_cpu(legend), **COLUMN_LEGEND)
+    # The CPUs by color, and the compilers by line style, in black, as the CPUs have the colors.
+    cpus = list(dict.fromkeys(entry[0] for entry in legend))
+    compilers = [c for c in COMPILER_ORDER if any(entry[1] == c for entry in legend)]
+    handles = [plt.Line2D([], [], color=color_for_platform(c), linewidth=1.8, label=names[c])
+               for c in cpus]
+    handles += [plt.Line2D([], [], visible=False, label="")] * (-(len(cpus) + len(compilers)) % 2)
+    handles += [plt.Line2D([], [], color="black", linewidth=1.8, label=c,
+                           linestyle="dashed" if c == "GCC" else "solid") for c in compilers]
+    title_and_legend(fig, title, handles, [h.get_label() for h in handles], len(handles) // 2,
+                     **{**COLUMN_LEGEND, "handlelength": 2.4})
     return fig
 
 
@@ -230,6 +244,7 @@ def main():
         ax.set_title(label)
         ax.set_ylabel(ylabel_for_unit(args.unit, suite))
         ax.set_xlim(1, max(df["span"].max() for _, df in runs))
+        ax.set_xticks(SPAN_TICKS)
         apply_yscale(ax, args.scale)
         y_min, y_max = compute_axis_limits(
             np.concatenate([df["display_value"].values for _, df in runs]), args.scale

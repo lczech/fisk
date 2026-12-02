@@ -393,7 +393,7 @@ def picks_table(directories, form):
     per_call = "one SIMD vector of k-mers" if form == "vectors" else "one k-mer"
     caption = (
         f"Throughput in G (spaced) k-mers/s with {per_call} per call, from ASCII, checked, LSB "
-        f"layout, barrier mode; S-pf{'-vectors' if form == 'vectors' else ''} draws those of the CPUs of the figures. The "
+        f"layout, barrier mode; S-pf draws those of the CPUs of the figures. The "
         "fastest production variant is the fastest of the loops of for_each_kmer() and "
         "for_each_spaced_kmer(), with all SIMD widths, of which these functions have one only. The spaced k-mers are of the mask set W22L31, "
         "one mask at a time (the mean over its masks), or all of its masks per position. Each "
@@ -608,7 +608,7 @@ def duohash_table(directories):
     ]
     caption = (
         "Throughput in G spaced k-mers/s, mask set W22L31, from ASCII, unchecked, LSB layout. The "
-        "DuoHash method is the fastest of those of S-dh-single and S-dh-multi in the run, as its "
+        "DuoHash method is the fastest of those of S-dh in the run, as its "
         "repository has them (built with its flags, -O3 without -march; the best of 3 runs), and "
         "fisk runs the default algorithm of for_each_spaced_kmer(). With one mask, both use the "
         "first mask of the set, not the mean over its masks as in S-tp. The DuoHash benchmark of "
@@ -831,7 +831,7 @@ def numbers(directories, all_directories):
                     " (PEXT calls back with one k-mer at a time)"
                     if form == "vectors" and block != "kmers" else ""
                 ), "throughput", nouns[block], values,
-                [f"S-tp{suffix}", f"S-pf{suffix}",
+                [f"S-tp{suffix}", "S-pf",
                  titles[block] if form == "scalars" else figures[block]],
                 [f"{suite}.csv: the default algorithm with {form}, {filters}",
                  "for_each_scaling.csv: the default algorithms"],
@@ -858,7 +858,7 @@ def numbers(directories, all_directories):
     out.append(Number(
         "rolling", f"Speedup of the default algorithm over the rolling loop, {conditions}",
         f"{what['kmers']}, one k-mer per call, over Rolling (lookup table)", "ratio", "", values,
-        ["M1a", "S-ka"],
+        ["M1a", "S-ka-scalars"],
         [f"{BLOCKS['kmers']}.csv: rolling_scalar_table / default algorithm, {filters}"],
     ))
 
