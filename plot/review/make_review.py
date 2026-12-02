@@ -25,7 +25,6 @@ e = html.escape
 os.makedirs(f"{OUT}/img", exist_ok=True)
 for f in glob.glob(f"{FIG}/Manuscript/*.png"):
     shutil.copy(f, f"{OUT}/img/")
-shutil.copy(glob.glob(f"{FIG}/AMD_EPYC_9655/GCC_15/barrier/for_each_scaling_*.png")[0], f"{OUT}/img/scaling_one_run.png")
 
 
 def selector(code, main="main", choices=("main", "supp", "off")):
@@ -59,7 +58,6 @@ def per_run(r):
     return [f"{x.split('=')[0]}={float(x.split('=')[1]):.1f}x" for x in r["values"].split("; ")]
 
 
-VIRIDIS = {"S-ka": ["S-ka", "S-ka-vectors"], "S-kp": ["S-kp", "S-kp-vectors"], "S-xa": ["S-xa", "S-xa-vectors"], "S-xp": ["S-xp", "S-xp-vectors"]}
 figs = []
 for title, entries in GROUPS:
     figs.append(f'<h2 id="{e(title.split()[0].lower())}">{e(title)}</h2>')
@@ -68,11 +66,9 @@ for title, entries in GROUPS:
         for f, caption in files:
             if not os.path.exists(f"{OUT}/img/{f}.png"):
                 raise SystemExit(f"missing image {f}")
-            cm = ' class="col"' if f in ("M1-column", "M2") else ""
+            cm = ' class="col"' if f in ("M1", "M1d", "M2") else ""
             figs.append((f'<p class="meta"><b>{e(f)}</b></p>' if len(files) > 1 else "") + f"<div{cm}>" + img(f) + "</div>")
             figs.append(f"<p><b>Caption (draft{', ' + e(f) if len(files) > 1 else ''}).</b> {e(caption)}</p>")
-        for f in VIRIDIS.get(code, []):
-            figs.append(f'<p class="meta"><b>{e(f)}, viridis version</b> (Neon orange, scalar green)</p>' + img(f"viridis-{f}"))
         figs.append("<figcaption>")
         if notes:
             figs.append("<b>For the caption or the text:</b><ul>" + "".join(f"<li>{e(n)}</li>" for n in notes) + "</ul>")
@@ -81,8 +77,6 @@ for title, entries in GROUPS:
             figs.append('<div class="decide"><b>To decide:</b><ul>' + "".join(
                 f"<li>{e(d)}</li>" for d in decide) + "</ul></div>")
         figs.append(selector(code) + "</figcaption></figure>")
-        if code == "S-fl":
-            figs.append("<h3>One run: the scaling with the cache sizes as vertical lines (exploratory, EPYC 9655, GCC)</h3>" + img("scaling_one_run"))
         if code == "S-fg":
             f = sorted(glob.glob(f"{FIG}/Summaries/human_genome_per_cpu*.png"))[0]
             shutil.copy(f, f"{OUT}/img/human_genome.png")
@@ -92,14 +86,14 @@ for title, entries in GROUPS:
 
 # Tables
 names = sorted(os.path.basename(f)[:-5] for f in glob.glob(f"{DATA}/*.html"))
-first = [n for n in ("S-tm", "S-dr") if n in names]
+first = [n for n in ("S-dr",) if n in names]
 rest = [n for n in names if n not in first and n != "numbers"]
 tables, hidden = [], []
 for n in first + rest:
     body = open(f"{DATA}/{n}.html").read()
     target = tables if n in first else hidden
     target.append(f'<div class="table" id="t-{e(n)}"><p><b>{e(n)}</b></p><div class="scroll">{body}</div>{selector("table " + n) if n in first else ""}</div>')
-hidden_html = (f'<details><summary>The other tables ({len(rest)}), for the repository as CSVs in results/tables/ (S-tp, S-tp-vectors, S-ge, S-td-*)</summary>'
+hidden_html = (f'<details><summary>The other tables ({len(rest)}), for the repository as CSVs in results/tables/ (S-tm, S-tp, S-tp-vectors, S-ge, S-td-*)</summary>'
                + "".join(hidden) + "</details>")
 readme = open(f"{DATA}/tables/README.md").read()
 numbers = open(f"{DATA}/numbers.html").read()
@@ -142,15 +136,19 @@ def mini(bars):
     return f'<svg viewBox="0 0 {x + 4} 62" width="{x * 1.6:.0f}" height="100" role="img">{"".join(out)}</svg>'
 
 
-ARCH = pc.ARCH_COLORS
-swatches = ("<h4>Instruction sets in the line figures, indigo (as in the figures; SSE2 darker than in v2)</h4>"
-            + swatch([("SSE2 = Neon", ARCH["sse2"]), ("AVX2", ARCH["avx2"]), ("AVX-512", ARCH["avx512"]), ("Chunked scalar", "#107D84"), ("Chunked butterfly", "#BB2F98"), ("PEXT", "#5F5F5F"), ("Rolling", "#958B7C")])
-            + "<h4>viridis (shown in the figures S-ka, S-kp, S-xa, S-xp as second images)</h4>"
-            + swatch([("scalar", "#4AC16D"), ("SSE2", "#21918C"), ("AVX2", "#3A538B"), ("AVX-512", "#440154"), ("Neon", "#D9632A"), ("PEXT", "#5F5F5F"), ("Rolling", "#958B7C")])
-            + "<h4>Bars by extractor (S-ss, S-sm)</h4>" + swatch([("Naive", "#23628f"), ("Rolling block shift", "#006d2c"), ("PEXT", "#5F5F5F"), ("butterfly", "#BB2F98")])
-            + "<h4>Pair (S-la, S-ce, S-sv, S-pf): the standard form first</h4>" + swatch([("first", pc.PAIR_COLORS[0]), ("second", pc.PAIR_COLORS[1])])
-            + "<h4>Character encoders (S-ke)</h4>" + swatch([("if", "#E08E0B"), ("switch", "#C53939"), ("ASCII bit trick", "#3C5BBE"), ("lookup table (Rolling)", "#958B7C")])
-            + selector("colors", choices=("indigo", "viridis")))
+A = pc.ARCH_COLORS
+B = pc.BENCHMARK_COLORS
+cpu = [(n, pc.PLATFORM_COLORS[k]) for n, k in (("EPYC 9655", "EPYC 9655"), ("Ryzen", "Ryzen"), ("Xeon", "Xeon"), ("M5", "M5"))]
+hexa = lambda c: pc.mpl.colors.to_hex(c)
+swatches = ("<h4>CPUs (bars by CPU; Clang plain, GCC hatched, in gray in the legends)</h4>" + swatch(cpu + [("compilers, forms (legend)", pc.COMPILER_GRAY)])
+            + "<h4>Second bar of a pair (unchecked, MSB, ACTG, SIMD vectors, fastest): the light color of the CPU</h4>" + swatch([(n, hexa(pc.lighter(c))) for n, c in cpu])
+            + "<h4>Instruction sets in the line figures (S-ka, S-kp, S-xa, S-xp): viridis at equal steps</h4>"
+            + swatch([("Scalar", A["scalar"]), ("SSE2 = Neon", A["sse2"]), ("AVX2", A["avx2"]), ("AVX-512", A["avx512"]), ("Rolling (baseline)", pc.BASELINE_GRAY), ("PEXT", B["pext"])])
+            + "<h4>Bars by extractor (S-ss, S-sm)</h4>" + swatch([("Naive", B["naive"]), ("Rolling block shift", B["block_shift_unrolled8"]), ("butterfly", B["butterfly"]), ("PEXT", B["pext"])])
+            + "<h4>Bit extraction (S-bw, S-bb)</h4>" + swatch([("bit loop", B["bit_loop"]), ("byte lookup", B["byte_lookup"]), ("butterfly", B["butterfly"]), ("PEXT", B["pext"]), ("block shift", B["block_shift"]), ("2x", B["block_shift_unrolled2"]), ("4x", B["block_shift_unrolled4"]), ("8x", B["block_shift_unrolled8"])])
+            + "<h4>Character encoders (S-ke)</h4>" + swatch([("if", B["rolling_scalar_ifs"]), ("switch", B["rolling_scalar_switch"]), ("ASCII bit trick", B["rolling_scalar_ascii"]), ("lookup table", B["rolling_scalar_table"]), ("Chunked scalar", B["chunked_scalar"])])
+            + "<p>The rose/crimson pair is in no figure of the manuscript any more; only exploratory plots use it.</p>"
+            + selector("colors", choices=("ok", "change")))
 
 # Non-manuscript figures
 extra = sorted(glob.glob(f"{FIG}/Summaries/*.png")) + sorted(glob.glob(f"{FIG}/AMD_EPYC_9655/GCC_15/barrier/*.png"))
@@ -258,10 +256,10 @@ for i, (desc, items) in enumerate(sorted(groups.items())):
                  + selector(f"other: {desc[:60]}", choices=("keep", "drop")) + "".join(links) + "</div>")
 
 # Methods facts and hardware
-cpus, compilers = {}, {}
+cpus, compilers, clocks = {}, {}, {}
 for d in sorted(glob.glob("results/*/*/barrier/sys_info.txt")):
     cpu, comp = d.split("/")[-4], d.split("/")[-3]
-    if cpu.startswith(("old", "github")) or cpu == "Apple_M1_Pro":
+    if cpu.startswith(("old", "github")):
         continue
     t = open(d).read()
     g = lambda pat: re.sub(r"\s+", " ", (re.search(pat, t) or [None, "n/a"])[1]).strip()
@@ -269,13 +267,14 @@ for d in sorted(glob.glob("results/*/*/barrier/sys_info.txt")):
         kib = re.search(rf"{level} +: (\d+) KiB", t)
         return "n/a" if not kib else (f"{int(kib[1]) // 1024} MiB" if int(kib[1]) >= 1024 else f"{kib[1]} KiB")
     cpus[cpu] = [cpu.replace("_", " "), g(r"model +: (.*)"), size("L1d"), size("L2"), size("L3"), g(r"max +: (.*?)(?: \(|\n)")]
+    clocks.setdefault(cpu, []).extend(float(x) for m in ("barrier", "write", "sum") for x in re.findall(r"(?:before|after) +: ([\d.]+) GHz \(measured\)", open(d.replace("/barrier/", f"/{m}/")).read()))
     compilers.setdefault(cpu, []).append(f"{comp.replace('_', ' ')}: {g('family +: (gcc|clang)')} {g(r'version +: ([^(\n]*)')}")
-hw = ("<table><tr>" + "".join(f"<th>{h}</th>" for h in ("Folder", "CPU", "L1 data", "L2", "L3 (per core complex where several)", "Max clock (OS)"))
-      + "</tr>" + "".join("<tr>" + "".join(f"<td>{e(c)}</td>" for c in r) + "</tr>" for r in cpus.values()) + "</table>"
+hw = ("<table><tr>" + "".join(f"<th>{h}</th>" for h in ("Folder", "CPU", "L1 data", "L2", "L3 (per core complex where several)", "Max clock (OS)", "Clock measured by the benchmarks (range over the runs, before and after)"))
+      + "</tr>" + "".join("<tr>" + "".join(f"<td>{e(c)}</td>" for c in r + [f"{min(clocks[k]):.2f}-{max(clocks[k]):.2f} GHz"]) + "</tr>" for k, r in cpus.items()) + "</table>"
       + "<p>Compilers:</p><ul>" + "".join(f"<li>{e(cpus[c][0])}: {e('; '.join(v))}</li>" for c, v in compilers.items()) + "</ul>")
 
 page = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>fisk figures v3</title><style>
+<title>fisk figures v4</title><style>
 :root {{ --bg:#fff; --fg:#111; --meta:#666; --line:#ddd; --hi:#fff6d6; --hl:#e8eefc; }}
 @media (prefers-color-scheme: dark) {{ :root {{ --bg:#1b1b1b; --fg:#eee; --meta:#aaa; --line:#444; --hi:#3a3412; --hl:#243046; }} }}
 body {{ background:var(--bg); color:var(--fg); font:15px/1.45 system-ui,sans-serif; max-width:1500px; margin:0 auto; padding:0 16px 80px; }}
@@ -294,31 +293,31 @@ td:first-child,td:nth-child(2) {{ text-align:left; }}
 .sw {{ display:inline-block; margin:6px 14px 6px 0; font-size:13px; vertical-align:top; }} .sw i {{ display:block; width:64px; height:36px; border-radius:4px; }}
 #export {{ width:100%; height:200px; }} code {{ font-size:12px; }}
 .box {{ background:var(--hl); padding:10px 16px; border-radius:8px; }}
-</style></head><body><h1>fisk manuscript figures, v3</h1>
-<div class="box"><p>Built from commit {COMMIT} (branch plot-rework) with the results including the Apple M5. Sizes in cm. All figures and tables are in the barrier mode
+</style></head><body><h1>fisk manuscript figures, v4</h1>
+<div class="box"><p>Built from commit {COMMIT} (branch plot-rework) with the cleaned results, including the Apple M5 and (in the tables) the M1 Pro. Sizes in cm. All figures and tables are in the barrier mode
 at the fixed point (k = 31, ACGT, LSB, mask set W22L31) where a figure does not say otherwise. Choices and notes are kept in this browser;
 "Export" lists them as text to paste back.</p></div>
 <div class="box"><b>Read first</b><ul>
 <li><b>Ratios with their origin</b> are in the table <a href="#numbers">Numbers</a> (from plot/manuscript_numbers.py), for all runs and for x86 only, and repeated below each figure that shows them.</li>
-<li><b>M5 and the default k-mer algorithm:</b> in barrier mode the scalar loop is faster than the default for most k also on x86; only the sum mode is special to the M5. Visible in S-ka (M5 panel, k up to 29: 10.5 against 5.7 G/s), S-pf (k = 31), S-tm.</li>
+<li><b>M5 and the default k-mer algorithm:</b> in barrier mode the scalar loop is faster than the default for most k also on x86; only the sum mode is special to the M5. Visible in S-ka (M5 panel, k up to 29: 10.5 against 5.7 G/s), S-pf (k = 31), and S-pm (all modes).</li>
 <li><b>For the text:</b> contiguous k-mers have no comparison with other tools; a sentence could say that the default is 1.9-3.9x faster than the rolling loop with a lookup table (Numbers). Packing: 1.01-2.0x faster than the fastest variant of cute-nucleotides, 1.9-130x than FastDNA (the upper end is the Ryzen, whose PEXT is microcoded). Cost per position of 9 masks, weight dependence, seconds per genome are in Numbers.</li>
 </ul></div>
-<nav><a href="#main">Main</a> <a href="#summaries">Summaries</a> <a href="#k-mers">k-mers</a> <a href="#spaced">Spaced</a> <a href="#checked,">Checked etc.</a>
+<nav><a href="#main">Main</a> <a href="#k-mers">k-mers</a> <a href="#spaced">Spaced</a> <a href="#checked,">Checked etc.</a>
 <a href="#bit">Bit extraction</a> <a href="#existing">Existing</a> <a href="#default">Default</a> <a href="#tables">Tables</a> <a href="#numbers">Numbers</a> <a href="#labels">Labels</a>
 <a href="#colors">Colors</a> <a href="#methods">Methods</a> <a href="#other">Other plots</a> <button onclick="exportChoices()">Export</button></nav>
 {"".join(figs)}
-<h2 id="tables">Tables</h2><p>All from CSVs by plot/manuscript_numbers.py. Open: S-tm (quoted in the text, related figures S-ka, S-pf) and S-dr (the speedups over DuoHash, the ranges in its caption). The others are collapsed below.</p>
+<h2 id="tables">Tables</h2><p>All from CSVs by plot/manuscript_numbers.py. Open: S-dr (the speedups over DuoHash, the ranges in its caption; now with the M1 Pro, 12 runs). S-tm is replaced by the figure S-pm, and stays a CSV. The others are collapsed below.</p>
 {"".join(tables)}
 {hidden_html}
 <details><summary>The README of results/tables/ (draft)</summary><pre style="white-space:pre-wrap">{e(readme)}</pre></details>
 <h2 id="numbers">Numbers that the text quotes</h2><div class="scroll">{numbers}</div>
 <h2 id="labels">Labels</h2>{labels}
 <h2 id="colors">Colors</h2>{swatches}
-<h2 id="methods">Methods facts and hardware</h2><p>Input: 256 Ki random nucleotides (fixed seed 42, N probability 0.001; for k-mers with k = 31 about 3% of the positions have an N, for a spaced k-mer of W22L31 about 2%, as only the kept positions count; such positions emit no k-mer). The bit extraction and scaling suites make their own input. Inputs are 64-byte aligned; code is built with -O3 -march=native (auto-vectorization on; DuoHash is built with its own flags, -O3 without -march) and -falign-functions=64 -falign-loops=64. Callbacks are inlined. Each measurement: whole passes filling 10 ms, 1 ms warm-up, 5 repeats, the best is reported. Pinned to one core on Linux; one thread. On the cluster, 8 cores of an otherwise idle node (not exclusive). "Throughput per position" counts n - k + 1 positions, including those with N. The span figures use masks of maximum span 128 (default 64), and the 9-mask figures a maximum of 10 masks per call (default 4), both compile-time settings. Modes: barrier passes each k-mer through an optimization barrier (a register); write stores the k-mers into a wrapping 64 KiB buffer; sum adds them up. Limits of the library: weight at most 32; all masks of one call share their span; rolling loops up to span 32. The same loop can run 14-21% apart in two places of one binary (compiler context), and for_each differs from a direct call of its loop by up to 13%. DuoHash: 3 runs, best of 3, 500,000 random reads of 150 bases. M5: no maximum clock from the OS; the measured clock varies (3.8 to 4.6 GHz). Not used: the M1 Pro (new results since 2026-12-01 in results/).</p><div class="scroll">{hw}</div><h2 id="other">Other plots ({n_extra} in {len(cards)} groups), not in the manuscript</h2><p>For the decision to keep or drop, by plot type: what it shows, the recommendation, and the plots behind it. Click a name to open a plot.</p>
+<h2 id="methods">Methods facts and hardware</h2><p>Input: 256 Ki random nucleotides (fixed seed 42, N probability 0.001; for k-mers with k = 31 about 3% of the positions have an N, for a spaced k-mer of W22L31 about 2%, as only the kept positions count; such positions emit no k-mer). The bit extraction and scaling suites make their own input. Inputs are 64-byte aligned; code is built with -O3 -march=native (auto-vectorization on; DuoHash is built with its own flags, -O3 without -march) and -falign-functions=64 -falign-loops=64. Callbacks are inlined. Each measurement: whole passes filling 10 ms, 1 ms warm-up, 5 repeats, the best is reported. Pinned to one core on Linux; one thread. On the cluster, 8 cores of an otherwise idle node (not exclusive). "Throughput per position" counts n - k + 1 positions, including those with N. The span figures use masks of maximum span 128 (default 64), and the 9-mask figures a maximum of 10 masks per call (default 4), both compile-time settings. Modes: barrier passes each k-mer through an optimization barrier (a register); write stores the k-mers into a wrapping 64 KiB buffer; sum adds them up. Limits of the library: weight at most 32; all masks of one call share their span; rolling loops up to span 32. The same loop can run 14-21% apart in two places of one binary (compiler context), and for_each differs from a direct call of its loop by up to 13%. DuoHash: 3 runs, best of 3, 500,000 random reads of 150 bases. The M1 Pro is in the tables only. The measured clock is that of a short loop before and after the benchmarks of a mode. Core 7: 3.6-3.8 GHz measured against 5.0 GHz from the OS, so the OS value is not what it ran at; the Ryzen reports 1.7 GHz, its base clock.</p><div class="scroll">{hw}</div><h2 id="other">Other plots ({n_extra} in {len(cards)} groups), not in the manuscript</h2><p>For the decision to keep or drop, by plot type: what it shows, the recommendation, and the plots behind it. Click a name to open a plot.</p>
 {"".join(cards)}
 <h2>Export</h2><textarea id="export"></textarea>
 <script>
-const KEY="fisk-v3-choices"; let saved={{}}; try{{saved=JSON.parse(localStorage.getItem(KEY)||"{{}}")}}catch(x){{}}
+const KEY="fisk-v4-choices"; let saved={{}}; try{{saved=JSON.parse(localStorage.getItem(KEY)||"{{}}")}}catch(x){{}}
 function save(){{try{{localStorage.setItem(KEY,JSON.stringify(saved))}}catch(x){{}}}}
 document.querySelectorAll(".choice").forEach(d=>{{const n=d.dataset.name,s=saved[n]||{{}};
  d.querySelectorAll("input[type=radio]").forEach(r=>{{if(r.value===s.choice)r.checked=true;r.addEventListener("change",()=>{{saved[n]={{...saved[n],choice:r.value}};save()}})}});
