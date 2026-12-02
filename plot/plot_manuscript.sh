@@ -121,13 +121,19 @@ echo "Plotting the figures of the main text"
 # M1: for_each_kmer() and for_each_spaced_kmer() on the genome, from ASCII, one k-mer per call. M1,
 # M1d and M2 are for one column of a page, with the same sizes of the ticks and titles.
 files genome_sweep
-figure M1 ./plot/plot_genome_sweep.py "${args[@]}" --input ascii --arrange column \
+figure M1 ./plot/plot_genome_sweep.py "${args[@]}" --column ascii:scalars --arrange column \
+  --title "Human genome, checked, k = 31 and one mask of W22L31"
+
+# M1-six: as M1, with SIMD vectors from ASCII and from packed input as well, in three columns.
+figure M1-six ./plot/plot_genome_sweep.py "${args[@]}" --column ascii:scalars \
+  --column ascii:vectors --column packed:vectors \
   --title "Human genome, checked, k = 31 and one mask of W22L31"
 
 # M1d: spaced k-mers from ASCII, checked, over the span, with the default algorithm of
 # for_each_spaced_kmer() on each CPU.
 files spaced_kmer_extract_ascii_checked_spans
-figure M1d ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus
+figure M1d ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus \
+  --title "Spaced k-mers from ASCII, checked"
 
 # M2: packing, in the convention of the external packers: the scalar encoder of for_each_kmer(), its
 # SIMD encoder in the arch that it runs, and the fastest variant of each external packer in
@@ -289,7 +295,7 @@ if ((${#args_duohash[@]} > 0)); then
   figure S-dh "${BARS[@]}" "${args_duohash[@]}" \
     --variants "naive,FSH,ISSH,FSH_multi,MISSH_v1,MISSH_col,MISSH_row" \
     --suite duohash_single --panel-title "One mask (the first)" \
-    --suite duohash_multi --panel-title "All 9 masks" \
+    --suite duohash_multi --panel-title "All 9 masks" --width 15.6 --group-gap 2.6 \
     --title "Spaced k-mers with DuoHash, W22L31"
 fi
 

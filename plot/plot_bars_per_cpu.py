@@ -237,6 +237,14 @@ def main(argv=None) -> None:
              "with horizontal labels).",
     )
     ap.add_argument(
+        "--width", type=float, default=None,
+        help="Width of the figure in inches (default: by the number of bars).",
+    )
+    ap.add_argument(
+        "--group-gap", type=float, default=1.75,
+        help="The space between the groups of bars of the variants, in bars (default: 1.75).",
+    )
+    ap.add_argument(
         "--compact-legend", action="store_true",
         help="A legend of the CPUs by color and of the compilers by hatch, instead of one entry "
              "per CPU and compiler.",
@@ -515,7 +523,7 @@ def main(argv=None) -> None:
     # The group of each variant has a bar for each of the series that have the variant, so that its
     # width depends on their number; the axis is in bars, with a gap between the groups.
     bar_w = 1.0
-    gap = 1.75
+    gap = args.group_gap
     for p in panels:
         present = p["pivot"].notna().values
         counts = present.sum(axis=1)
@@ -536,6 +544,8 @@ def main(argv=None) -> None:
     fig_width = 12 if args.short_labels else max(10, 0.9 * n_bars + 4)
     if args.column:
         fig_width = COLUMN_FIGURE_WIDTH
+    if args.width is not None:
+        fig_width = args.width
     if args.panel_height is not None:
         fig_height = args.panel_height
     else:
@@ -549,6 +559,8 @@ def main(argv=None) -> None:
             width_ratios=[p["extent"] for p in panels] if ncols > 1 else None,
         )
         axes = list(axes.flat)
+        # Some space between the panels, for the title of one and the labels of the other.
+        fig.get_layout_engine().set(h_pad=0.15, w_pad=0.15)
     else:
         fig, ax = plt.subplots(figsize=(fig_width, fig_height + label_height))
         axes = [ax]
@@ -615,11 +627,11 @@ def main(argv=None) -> None:
         title = f"({args.panel}) {title}"
 
     if args.compact_legend:
-        # The CPUs by color, and the compilers by hatch, in white, as the CPUs have the colors.
+        # The CPUs by color, and the compilers by hatch.
         cpus = list(dict.fromkeys(s.split(" | ", 1)[0] for s in series))
         compilers = [c for c in COMPILER_ORDER if any(s.endswith(f" | {c}") for s in series)]
         entries = [mpl.patches.Patch(facecolor=color_for_platform(c), label=names[c]) for c in cpus]
-        entries += [mpl.patches.Patch(facecolor="white", edgecolor=COMPILER_GRAY, linewidth=0.8,
+        entries += [mpl.patches.Patch(facecolor=COMPILER_GRAY, edgecolor="white", linewidth=0,
                                       hatch=hatch_for_compiler(c), label=c) for c in compilers]
         rows_ = 2
         blank = -len(entries) % rows_

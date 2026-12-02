@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Plot the genome sweep across CPUs and compilers: the throughput of for_each_kmer() and
-for_each_spaced_kmer() with one k-mer per call, on a whole genome. One panel per extraction and
-input (k-mers and spaced k-mers, from ASCII and from packed input), with the CPUs on the x-axis,
-colored by CPU, as in plot_human_genome.py, and a bar per compiler (hatched for GCC).
+for_each_spaced_kmer() on a whole genome. One row of panels per extraction (k-mers and spaced
+k-mers), and one column per input and callback form (by default from ASCII and from packed input,
+with one k-mer per call), with the CPUs on the x-axis, colored by CPU, as in plot_human_genome.py,
+and a bar per compiler (hatched for GCC).
 
 Reads the genome_sweep.csv of each CPU and compiler, in its sink folder. Compilers are told apart by
 family only (Clang, GCC), so that versions such as GCC 14 and 15 share a bar position. With --csv,
-also writes the plotted rows as one table.
+also writes the rows of the panels as one table.
 
 Usage example:
   python plot/plot_genome_sweep.py \\
@@ -57,39 +58,45 @@ from plot_common import (
 
 mpl.rcParams["hatch.linewidth"] = 0.7
 
-# The panels, as (kind, input) of the case, with their titles.
-PANELS = {
-    ("kmers", "ascii")         : "k-mers from ASCII",
-    ("kmers", "packed")        : "k-mers from packed input",
-    ("spaced_kmers", "ascii")  : "Spaced k-mers from ASCII",
-    ("spaced_kmers", "packed") : "Spaced k-mers from packed input",
-}
+# The kinds of extraction, which are the rows of the grid, and the inputs, with their titles.
+KINDS = {"kmers": "k-mers", "spaced_kmers": "Spaced k-mers"}
+INPUTS = {"ascii": "from ASCII", "packed": "from packed input"}
+COLUMN_INPUTS = {"ascii": "ASCII", "packed": "Packed"}
 
-# The rows of for_each_kmer() and for_each_spaced_kmer() with one k-mer per call, of each kind.
-FOR_EACH = {
-    "kmers"        : "for_each_kmer_scalars",
-    "spaced_kmers" : "for_each_spaced_kmer_scalars",
-}
+# The callback forms, by their suffix in the names of the rows of for_each_kmer() and
+# for_each_spaced_kmer(), with their titles.
+FORMS = {"scalars": "one k-mer per call", "vectors": "SIMD vectors"}
+
+# The columns of the grid by default, as (input, form).
+COLUMNS = [("ascii", "scalars"), ("packed", "scalars")]
+
+
+def for_each_name(kind, form):
+    """The row of for_each_kmer() or for_each_spaced_kmer() of a kind and callback form."""
+    return f"for_each_{kind.removesuffix('s')}_{form}"
 
 
 def load(csv_path: str) -> pd.DataFrame:
-    """The row of FOR_EACH for each panel of one CSV, with the algorithm that it runs (the estimate
-    of the case), and the CPU and compiler."""
+    """The row of for_each_kmer() and for_each_spaced_kmer() for each kind, input and callback
+    form of one CSV, with the algorithm that it runs (the estimate of the case), and the CPU and
+    compiler."""
     df = parse_case_fields(read_results_csv(csv_path))
     cpu, _, compiler = platform_from_csv_path(csv_path).rpartition(", ")
     rows = []
-    for (kind, inp) in PANELS:
-        part = df[(df["kind"] == kind) & (df["input"] == inp)
-                  & (df["benchmark"] == FOR_EACH[kind])]
-        if len(part) != 1:
-            raise SystemExit(
-                f"{csv_path}: expected one {FOR_EACH[kind]} row of {kind} from {inp}, "
-                f"got {len(part)}"
-            )
-        row = part.iloc[0]
-        rows.append({"cpu": cpu, "compiler": compiler, "sink": row["sink"], "input": inp,
-                     "kind": kind, "benchmark": row["benchmark"], "estimate": row["estimate"],
-                     "ns_per_op": row["ns_per_op"]})
+    for kind in KINDS:
+        for inp in INPUTS:
+            for form in FORMS:
+                name = for_each_name(kind, form)
+                part = df[(df["kind"] == kind) & (df["input"] == inp) & (df["benchmark"] == name)]
+                if len(part) != 1:
+                    raise SystemExit(
+                        f"{csv_path}: expected one {name} row of {kind} from {inp}, "
+                        f"got {len(part)}"
+                    )
+                row = part.iloc[0]
+                rows.append({"cpu": cpu, "compiler": compiler, "sink": row["sink"], "input": inp,
+                             "kind": kind, "form": form, "benchmark": row["benchmark"],
+                             "estimate": row["estimate"], "ns_per_op": row["ns_per_op"]})
     return pd.DataFrame(rows)
 
 
@@ -104,13 +111,14 @@ def main():
         "--glob", action="append", default=[], help="Glob pattern of CSVs (repeatable)"
     )
     parser.add_argument(
-        "--input", choices=["ascii", "packed"], default=None,
-        help="Only the panels of this input (default: both)",
+        "--column", action="append", default=[], metavar="INPUT:FORM",
+        help="A column of the grid, such as ascii:scalars, ascii:vectors, packed:vectors "
+             "(repeatable; default: ascii:scalars and packed:scalars)",
     )
     parser.add_argument(
         "--arrange", choices=["grid", "column"], default="grid",
         help="The panels in a grid of one row per extraction (default), or below each other in a "
-             "figure for one column of a page",
+             "figure for one column of a page, for one --column only",
     )
     parser.add_argument(
         "--title", default=None, help="Figure title (default: that of the suite, see suite_title())"
@@ -135,7 +143,15 @@ def main():
         return
     require_distinct_runs(files)
 
+    columns = [tuple(c.split(":")) for c in args.column] or COLUMNS
+    if any(len(c) != 2 or c[0] not in INPUTS or c[1] not in FORMS for c in columns):
+        parser.error(f"--column: INPUT:FORM of {list(INPUTS)} and {list(FORMS)}")
+    if args.arrange == "column" and len(columns) != 1:
+        parser.error("--arrange column is for one --column")
+
     df = pd.concat([load(f) for f in files], ignore_index=True)
+    # The rows of the panels.
+    df = df[[(i, f) in columns for i, f in zip(df["input"], df["form"])]].reset_index(drop=True)
     if args.csv:
         df.to_csv(args.csv, index=False)
         print(f"Wrote {args.csv}")
@@ -151,11 +167,21 @@ def main():
         else len(PLATFORM_ORDER), c))
     families = order(df["family"].unique(), COMPILER_ORDER)
 
-    panels = {key: title for key, title in PANELS.items()
-              if args.input in (None, key[1])}
-    nrows, ncols = (len(panels), 1) if args.arrange == "column" else (2, len(panels) // 2)
+    # The forms are named where the figure has more than one.
+    several = len({form for _, form in columns}) > 1
+    # With several forms, the columns are titled once, by their input and form, and the rows by
+    # their extraction, on the left.
+    panels = {
+        (kind, inp, form): (
+            (f"{COLUMN_INPUTS[inp]}, {FORMS[form]}" if kind == next(iter(KINDS)) else None)
+            if several else f"{KINDS[kind]} {INPUTS[inp]}"
+        )
+        for kind in KINDS for inp, form in columns
+    }
+    nrows, ncols = (len(panels), 1) if args.arrange == "column" else (len(KINDS), len(columns))
     panel_width = (
-        COLUMN_FIGURE_WIDTH if args.arrange == "column" else max(6.5, 1.6 * len(cpus))
+        COLUMN_FIGURE_WIDTH if args.arrange == "column"
+        else max(5 if ncols > 2 else 6.5, 1.25 * len(cpus))
     )
     fig, axes = plt.subplots(
         nrows, ncols, figsize=(panel_width * ncols, 4 * nrows if ncols == 1 else 4.5 * nrows),
@@ -164,8 +190,11 @@ def main():
     names = platform_names(infer_platform(c) for c in cpus)
     width = 0.8 / len(families)
     values = convert_for_display(df["ns_per_op"], args.unit)
-    for ax, ((kind, inp), title) in zip(axes.flat, panels.items()):
-        part = df[(df["kind"] == kind) & (df["input"] == inp)]
+    if args.arrange == "column":
+        # Some space between the title of a panel and the labels of the one above.
+        fig.get_layout_engine().set(h_pad=0.15)
+    for ax, ((kind, inp, form), title) in zip(axes.flat, panels.items()):
+        part = df[(df["kind"] == kind) & (df["input"] == inp) & (df["form"] == form)]
         for i, cpu in enumerate(cpus):
             # The bars of the compilers that the CPU has, centered on its tick.
             present = [f for f in families if f in set(part.loc[part["cpu"] == cpu, "family"])]
@@ -182,7 +211,14 @@ def main():
             names[infer_platform(c)] if infer_platform(c) != "Other" else c for c in cpus
         ])
         ax.set_xlim(-0.6, len(cpus) - 0.4)
-        ax.set_title(title)
+        if title:
+            ax.set_title(title)
+        if several and ax in axes[:, 0]:
+            ax.annotate(
+                KINDS[kind], (0, 0.5), xycoords="axes fraction", xytext=(-68, 0),
+                textcoords="offset points", rotation=90, ha="right", va="center",
+                fontweight="bold", fontsize=mpl.rcParams["axes.labelsize"],
+            )
         ax.grid(True, axis="y", which="major", linestyle="--", alpha=0.5, zorder=0)
         apply_yscale(ax, args.scale)
         # The rows, of the k-mers and of the spaced k-mers, have one range each.
