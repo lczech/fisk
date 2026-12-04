@@ -17,30 +17,6 @@
 //     Chunked Extraction from ASCII
 // =================================================================================================
 
-/**
- * @brief The word encoder of the benchmarks of the chunked extraction from ASCII, and of the
- * packing that they are compared against, for the arch of the build.
- *
- * WordEncoderDirect with two vectors per step, the fastest word encoder in the sequence_pack
- * suites, with AVX2 or Neon, else SSE2 (whose store of two vectors needs SSSE3, as in the
- * sequence_pack suites), else WordEncoderButterfly. AVX512 is left out, as it is not measured for
- * packing yet.
- * The encoder is independent of the arch of the k-mer loops, see kmer_extract/ascii_chunked.hpp.
- */
-#if defined(FISK_HAS_AVX2)
-template <fisk::Encoding E, fisk::Layout L>
-using ChunkedWordEncoder = fisk::WordEncoderDirect<E, L, fisk::SimdAVX2, 2>;
-#elif defined(FISK_HAS_NEON)
-template <fisk::Encoding E, fisk::Layout L>
-using ChunkedWordEncoder = fisk::WordEncoderDirect<E, L, fisk::SimdNEON, 2>;
-#elif defined(FISK_HAS_SSSE3)
-template <fisk::Encoding E, fisk::Layout L>
-using ChunkedWordEncoder = fisk::WordEncoderDirect<E, L, fisk::SimdSSE2, 2>;
-#else
-template <fisk::Encoding E, fisk::Layout L>
-using ChunkedWordEncoder = fisk::WordEncoderButterfly<E, L>;
-#endif
-
 // The scratch of the chunked loops, without and with validity, and the masks and kernels of the
 // spaced ones, of the default maximum span unless given.
 template <fisk::Layout L>

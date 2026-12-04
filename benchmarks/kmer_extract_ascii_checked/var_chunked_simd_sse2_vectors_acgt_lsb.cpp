@@ -19,7 +19,7 @@ std::uint64_t run_var_chunked_simd_sse2_vectors_acgt_lsb(
 ) {
     auto sink = make_sink(sink_buffer);
     for_each_kmer_ascii_checked_chunked_simd<SimdSSE2>(
-        seq, k, ChunkedWordEncoder<Encoding::kACGT, Layout::kLSB>{}, scratch,
+        seq, k, DefaultWordEncoder<Encoding::kACGT, Layout::kLSB>{}, scratch,
         [&](
             std::size_t /*pos*/, auto kmers, auto valid_lanes
         ) FISK_ALWAYS_INLINE_LAMBDA {

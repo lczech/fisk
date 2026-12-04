@@ -18,7 +18,7 @@ std::uint64_t run_var_chunked_scalar_butterfly(
     constexpr Layout L = Layout::kMSB;
     auto sink = make_sink(sink_buffer);
     for_each_spaced_kmer_ascii_checked_chunked_scalar(
-        seq, mask, ChunkedWordEncoder<Encoding::kACGT, L>{}, bit_extract_butterfly, scratch,
+        seq, mask, DefaultWordEncoder<Encoding::kACGT, L>{}, bit_extract_butterfly, scratch,
         [&](std::size_t, std::size_t, auto const& spaced_kmer) FISK_ALWAYS_INLINE_LAMBDA {
             sink.consume(kmer_value(spaced_kmer));
         }

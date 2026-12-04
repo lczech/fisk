@@ -18,7 +18,7 @@ std::uint64_t run_var_chunked_simd_butterfly_scalar_vectors(
     constexpr Layout L = Layout::kMSB;
     auto sink = make_sink(sink_buffer);
     for_each_spaced_kmer_ascii_checked_chunked_simd(
-        seq, kernel, ChunkedWordEncoder<Encoding::kACGT, L>{}, scratch,
+        seq, kernel, DefaultWordEncoder<Encoding::kACGT, L>{}, scratch,
         [&](
             std::size_t /*pos*/, auto spaced_kmers, auto valid_lanes
         ) FISK_ALWAYS_INLINE_LAMBDA {

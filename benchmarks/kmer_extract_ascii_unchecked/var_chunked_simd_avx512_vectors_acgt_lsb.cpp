@@ -19,7 +19,7 @@ std::uint64_t run_var_chunked_simd_avx512_vectors_acgt_lsb(
 ) {
     auto sink = make_sink(sink_buffer);
     for_each_kmer_ascii_unchecked_chunked_simd<SimdAVX512>(
-        seq, k, ChunkedWordEncoder<Encoding::kACGT, Layout::kLSB>{}, scratch,
+        seq, k, DefaultWordEncoder<Encoding::kACGT, Layout::kLSB>{}, scratch,
         [&](
             std::size_t /*pos*/, auto kmers, std::size_t valid_count
         ) FISK_ALWAYS_INLINE_LAMBDA {

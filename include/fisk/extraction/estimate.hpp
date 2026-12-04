@@ -55,6 +55,7 @@ struct TypeList
  * candidate next to it makes GCC keep the state of the callback in memory in the loop with PEXT.
  * Callbacks that take vectors, and spaced k-mers in builds without BMI2, can be faster with the
  * AVX512 functions, called directly, such as for_each_kmer_ascii_checked_chunked_simd<SimdAVX512>().
+ * The chunked candidates pack with DefaultWordEncoder, which is that of AVX512 in these builds.
  */
 #if defined(FISK_HAS_AVX2)
 using CandidateSimdArchs = TypeList<SimdAVX2>;

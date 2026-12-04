@@ -16,7 +16,7 @@ std::uint64_t run_var_chunked_scalar_actg_msb(
 ) {
     auto sink = make_sink(sink_buffer);
     for_each_kmer_ascii_unchecked_chunked_scalar(
-        seq, k, ChunkedWordEncoder<Encoding::kACTG, Layout::kMSB>{}, scratch,
+        seq, k, DefaultWordEncoder<Encoding::kACTG, Layout::kMSB>{}, scratch,
         [&](auto kmer) FISK_ALWAYS_INLINE_LAMBDA { sink.consume(kmer_value(kmer)); }
     );
     return sink.finalize();

@@ -18,7 +18,7 @@ std::uint64_t run_var_pack_then_bytewise_scalar_butterfly(
 ) {
     constexpr Layout L = Layout::kMSB;
     auto sink = make_sink(sink_buffer);
-    pack_sequence_unchecked(seq, ChunkedWordEncoder<Encoding::kACGT, L>{}, scratch);
+    pack_sequence_unchecked(seq, DefaultWordEncoder<Encoding::kACGT, L>{}, scratch);
     for_each_spaced_kmer_packed_unchecked_bytewise_scalar(
         scratch, mask, bit_extract_butterfly,
         [&](std::size_t, std::size_t, auto const& spaced_kmer) FISK_ALWAYS_INLINE_LAMBDA {

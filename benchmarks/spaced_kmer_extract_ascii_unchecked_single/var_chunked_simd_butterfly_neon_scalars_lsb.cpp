@@ -20,7 +20,7 @@ std::uint64_t run_var_chunked_simd_butterfly_neon_scalars(
     constexpr Layout L = Layout::kLSB;
     auto sink = make_sink(sink_buffer);
     for_each_spaced_kmer_ascii_unchecked_chunked_simd(
-        seq, mask, ChunkedWordEncoder<Encoding::kACGT, L>{}, scratch,
+        seq, mask, DefaultWordEncoder<Encoding::kACGT, L>{}, scratch,
         [&](std::size_t pos, std::size_t, auto kmers, auto valid) FISK_ALWAYS_INLINE_LAMBDA {
             for_each_valid_lane(pos, kmers, valid, [&](auto const& kmer) FISK_ALWAYS_INLINE_LAMBDA {
                 sink.consume(kmer_value(kmer));

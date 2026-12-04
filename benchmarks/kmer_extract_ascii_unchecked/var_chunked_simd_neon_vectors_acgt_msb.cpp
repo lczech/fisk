@@ -19,7 +19,7 @@ std::uint64_t run_var_chunked_simd_neon_vectors_acgt_msb(
 ) {
     auto sink = make_sink(sink_buffer);
     for_each_kmer_ascii_unchecked_chunked_simd<SimdNEON>(
-        seq, k, ChunkedWordEncoder<Encoding::kACGT, Layout::kMSB>{}, scratch,
+        seq, k, DefaultWordEncoder<Encoding::kACGT, Layout::kMSB>{}, scratch,
         [&](
             std::size_t /*pos*/, auto kmers, std::size_t valid_count
         ) FISK_ALWAYS_INLINE_LAMBDA {

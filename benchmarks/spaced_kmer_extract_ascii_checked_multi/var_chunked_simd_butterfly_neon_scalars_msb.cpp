@@ -22,7 +22,7 @@ std::uint64_t run_var_chunked_simd_butterfly_neon_scalars(
     return dispatch_static_span<kBenchmarkMaxMasks>(masks, [&](auto mask_span) {
         auto sink = make_sink(sink_buffer);
         for_each_spaced_kmer_ascii_checked_chunked_simd(
-            seq, mask_span, ChunkedWordEncoder<Encoding::kACGT, L>{}, scratch,
+            seq, mask_span, DefaultWordEncoder<Encoding::kACGT, L>{}, scratch,
             [&](std::size_t pos, std::size_t, auto kmers, auto valid) FISK_ALWAYS_INLINE_LAMBDA {
                 for_each_valid_lane(
                     pos, kmers, valid, [&](auto const& kmer) FISK_ALWAYS_INLINE_LAMBDA {

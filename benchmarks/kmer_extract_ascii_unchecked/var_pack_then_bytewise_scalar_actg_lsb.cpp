@@ -15,7 +15,7 @@ std::uint64_t run_var_pack_then_bytewise_scalar_actg_lsb(
     PackedActgLsb& scratch,
     SinkBuffer& sink_buffer
 ) {
-    pack_sequence_unchecked(seq, ChunkedWordEncoder<Encoding::kACTG, Layout::kLSB>{}, scratch);
+    pack_sequence_unchecked(seq, DefaultWordEncoder<Encoding::kACTG, Layout::kLSB>{}, scratch);
     auto sink = make_sink(sink_buffer);
     for_each_kmer_packed_unchecked_bytewise_scalar(
         scratch, k, [&](auto kmer) FISK_ALWAYS_INLINE_LAMBDA { sink.consume(kmer_value(kmer)); }

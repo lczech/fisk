@@ -20,7 +20,7 @@ std::uint64_t run_var_chunked_simd_butterfly_scalar_vectors(
     return dispatch_static_span<kBenchmarkMaxMasks>(masks, [&](auto mask_span) {
         auto sink = make_sink(sink_buffer);
         for_each_spaced_kmer_ascii_unchecked_chunked_simd(
-            seq, mask_span, ChunkedWordEncoder<Encoding::kACGT, L>{}, scratch,
+            seq, mask_span, DefaultWordEncoder<Encoding::kACGT, L>{}, scratch,
             [&](
                 std::size_t /*pos*/, std::size_t /*mask_idx*/, auto spaced_kmers,
                 std::size_t valid_count

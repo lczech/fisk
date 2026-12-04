@@ -20,7 +20,7 @@ std::uint64_t run_var_chunked_scalar_pext(
     constexpr Layout L = Layout::kLSB;
     auto sink = make_sink(sink_buffer);
     for_each_spaced_kmer_ascii_unchecked_chunked_scalar(
-        seq, mask, ChunkedWordEncoder<Encoding::kACGT, L>{}, bit_extract_pext, scratch,
+        seq, mask, DefaultWordEncoder<Encoding::kACGT, L>{}, bit_extract_pext, scratch,
         [&](std::size_t, std::size_t, auto const& spaced_kmer) FISK_ALWAYS_INLINE_LAMBDA {
             sink.consume(kmer_value(spaced_kmer));
         }

@@ -485,6 +485,35 @@ TEST(SequencePackPackSequence, StepsNeon)
 //     Pack Sequence with the Default Word Encoder
 // =================================================================================================
 
+// DefaultWordEncoder is WordEncoderDirect with four vectors per step of the widest arch of the
+// build, or the butterfly without one whose stores of several vectors exist.
+#if defined(FISK_HAS_AVX512)
+static_assert(std::is_same_v<
+    DefaultWordEncoder<Encoding::kACTG, Layout::kLSB>,
+    WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdAVX512, 4>
+>);
+#elif defined(FISK_HAS_AVX2)
+static_assert(std::is_same_v<
+    DefaultWordEncoder<Encoding::kACTG, Layout::kLSB>,
+    WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdAVX2, 4>
+>);
+#elif defined(FISK_HAS_NEON)
+static_assert(std::is_same_v<
+    DefaultWordEncoder<Encoding::kACTG, Layout::kLSB>,
+    WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdNEON, 4>
+>);
+#elif defined(FISK_HAS_SSSE3)
+static_assert(std::is_same_v<
+    DefaultWordEncoder<Encoding::kACTG, Layout::kLSB>,
+    WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdSSE2, 4>
+>);
+#else
+static_assert(std::is_same_v<
+    DefaultWordEncoder<Encoding::kACTG, Layout::kLSB>,
+    WordEncoderButterfly<Encoding::kACTG, Layout::kLSB>
+>);
+#endif
+
 // Checks that the overloads without an encoder argument pack as DefaultWordEncoder does.
 template <Encoding E, Layout L>
 static void check_pack_sequence_default()
