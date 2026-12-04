@@ -50,6 +50,7 @@ import pandas as pd
 sys.path.insert(0, '.')
 from plot_common import (
     BENCHMARK_ORDER,
+    DEFAULT_PACKER,
     DUOHASH_FOLDER,
     DUOHASH_MASK_SETS,
     FIXED_POINT,
@@ -73,6 +74,7 @@ from plot_common import (
     require_distinct_runs,
     significant,
     unit_noun_for_suite,
+    variant_label,
 )
 
 # The SIMD archs of the production variants, in order of their width, and Neon.
@@ -965,7 +967,7 @@ def numbers(directories, all_directories):
     for d in directories:
         pick = pick_variant(d, BLOCKS["kmers"], "scalars")
         arch = pick.split("_")[-2]
-        variant = f"direct_double_{arch}"
+        variant = f"{DEFAULT_PACKER}_{arch}"
         df = table(d, "sequence_pack_unchecked")
         df = df[df["case"] == "encoding=actg;layout=lsb"].set_index("benchmark")["ns_per_op"]
         if variant not in df.index or not df.index.is_unique:
@@ -979,7 +981,8 @@ def numbers(directories, all_directories):
     with_encoder = "with the word encoder of for_each_kmer(), in the SIMD arch that it runs"
     out.append(Number(
         "pack", packing, with_encoder, "throughput", "nucleotides", times, ["M2", "S-pk"],
-        ["sequence_pack_unchecked.csv: DirectDouble of the arch of for_each_kmer(), ACTG, LSB"],
+        [f"sequence_pack_unchecked.csv: {variant_label(DEFAULT_PACKER)} of the arch of "
+         "for_each_kmer(), ACTG, LSB"],
     ))
     for name, values in speedups.items():
         out.append(Number(
@@ -987,7 +990,7 @@ def numbers(directories, all_directories):
             f"{with_encoder}, over the fastest variant of {name}", "ratio", "", values,
             ["M2", "S-pk"],
             [f"sequence_pack_unchecked.csv: fastest of {', '.join(packers[name][1])} / "
-             "DirectDouble of the arch of for_each_kmer(), ACTG, LSB"],
+             f"{variant_label(DEFAULT_PACKER)} of the arch of for_each_kmer(), ACTG, LSB"],
         ))
     return out
 

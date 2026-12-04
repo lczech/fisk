@@ -92,16 +92,16 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_sse2",
+                "direct_x1_sse2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_sse2_acgt_lsb(seq, out);
+                    return run_var_checked_direct_x1_sse2_acgt_lsb(seq, out);
                 }
             ),
             #if defined(FISK_HAS_SSSE3)
             bench(
-                "direct_double_sse2",
+                "direct_x2_sse2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_sse2_acgt_lsb(seq, out);
+                    return run_var_checked_direct_x2_sse2_acgt_lsb(seq, out);
                 }
             ),
             #endif
@@ -120,15 +120,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_avx2",
+                "direct_x1_avx2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_avx2_acgt_lsb(seq, out);
+                    return run_var_checked_direct_x1_avx2_acgt_lsb(seq, out);
                 }
             ),
             bench(
-                "direct_double_avx2",
+                "direct_x2_avx2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_avx2_acgt_lsb(seq, out);
+                    return run_var_checked_direct_x2_avx2_acgt_lsb(seq, out);
                 }
             ),
             #endif
@@ -146,15 +146,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_avx512",
+                "direct_x1_avx512",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_avx512_acgt_lsb(seq, out);
+                    return run_var_checked_direct_x1_avx512_acgt_lsb(seq, out);
                 }
             ),
             bench(
-                "direct_double_avx512",
+                "direct_x2_avx512",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_avx512_acgt_lsb(seq, out);
+                    return run_var_checked_direct_x2_avx512_acgt_lsb(seq, out);
                 }
             ),
             #endif
@@ -172,15 +172,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_neon",
+                "direct_x1_neon",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_neon_acgt_lsb(seq, out);
+                    return run_var_checked_direct_x1_neon_acgt_lsb(seq, out);
                 }
             ),
             bench(
-                "direct_double_neon",
+                "direct_x2_neon",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_neon_acgt_lsb(seq, out);
+                    return run_var_checked_direct_x2_neon_acgt_lsb(seq, out);
                 }
             ),
             #endif
@@ -263,16 +263,16 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_sse2",
+                "direct_x1_sse2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_sse2_acgt_msb(seq, out);
+                    return run_var_checked_direct_x1_sse2_acgt_msb(seq, out);
                 }
             ),
             #if defined(FISK_HAS_SSSE3)
             bench(
-                "direct_double_sse2",
+                "direct_x2_sse2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_sse2_acgt_msb(seq, out);
+                    return run_var_checked_direct_x2_sse2_acgt_msb(seq, out);
                 }
             ),
             #endif
@@ -291,15 +291,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_avx2",
+                "direct_x1_avx2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_avx2_acgt_msb(seq, out);
+                    return run_var_checked_direct_x1_avx2_acgt_msb(seq, out);
                 }
             ),
             bench(
-                "direct_double_avx2",
+                "direct_x2_avx2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_avx2_acgt_msb(seq, out);
+                    return run_var_checked_direct_x2_avx2_acgt_msb(seq, out);
                 }
             ),
             #endif
@@ -317,15 +317,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_avx512",
+                "direct_x1_avx512",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_avx512_acgt_msb(seq, out);
+                    return run_var_checked_direct_x1_avx512_acgt_msb(seq, out);
                 }
             ),
             bench(
-                "direct_double_avx512",
+                "direct_x2_avx512",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_avx512_acgt_msb(seq, out);
+                    return run_var_checked_direct_x2_avx512_acgt_msb(seq, out);
                 }
             ),
             #endif
@@ -343,15 +343,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_neon",
+                "direct_x1_neon",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_neon_acgt_msb(seq, out);
+                    return run_var_checked_direct_x1_neon_acgt_msb(seq, out);
                 }
             ),
             bench(
-                "direct_double_neon",
+                "direct_x2_neon",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_neon_acgt_msb(seq, out);
+                    return run_var_checked_direct_x2_neon_acgt_msb(seq, out);
                 }
             ),
             #endif
@@ -434,16 +434,16 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_sse2",
+                "direct_x1_sse2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_sse2_actg_lsb(seq, out);
+                    return run_var_checked_direct_x1_sse2_actg_lsb(seq, out);
                 }
             ),
             #if defined(FISK_HAS_SSSE3)
             bench(
-                "direct_double_sse2",
+                "direct_x2_sse2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_sse2_actg_lsb(seq, out);
+                    return run_var_checked_direct_x2_sse2_actg_lsb(seq, out);
                 }
             ),
             #endif
@@ -462,15 +462,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_avx2",
+                "direct_x1_avx2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_avx2_actg_lsb(seq, out);
+                    return run_var_checked_direct_x1_avx2_actg_lsb(seq, out);
                 }
             ),
             bench(
-                "direct_double_avx2",
+                "direct_x2_avx2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_avx2_actg_lsb(seq, out);
+                    return run_var_checked_direct_x2_avx2_actg_lsb(seq, out);
                 }
             ),
             #endif
@@ -488,15 +488,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_avx512",
+                "direct_x1_avx512",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_avx512_actg_lsb(seq, out);
+                    return run_var_checked_direct_x1_avx512_actg_lsb(seq, out);
                 }
             ),
             bench(
-                "direct_double_avx512",
+                "direct_x2_avx512",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_avx512_actg_lsb(seq, out);
+                    return run_var_checked_direct_x2_avx512_actg_lsb(seq, out);
                 }
             ),
             #endif
@@ -514,15 +514,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_neon",
+                "direct_x1_neon",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_neon_actg_lsb(seq, out);
+                    return run_var_checked_direct_x1_neon_actg_lsb(seq, out);
                 }
             ),
             bench(
-                "direct_double_neon",
+                "direct_x2_neon",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_neon_actg_lsb(seq, out);
+                    return run_var_checked_direct_x2_neon_actg_lsb(seq, out);
                 }
             ),
             #endif
@@ -605,16 +605,16 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_sse2",
+                "direct_x1_sse2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_sse2_actg_msb(seq, out);
+                    return run_var_checked_direct_x1_sse2_actg_msb(seq, out);
                 }
             ),
             #if defined(FISK_HAS_SSSE3)
             bench(
-                "direct_double_sse2",
+                "direct_x2_sse2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_sse2_actg_msb(seq, out);
+                    return run_var_checked_direct_x2_sse2_actg_msb(seq, out);
                 }
             ),
             #endif
@@ -633,15 +633,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_avx2",
+                "direct_x1_avx2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_avx2_actg_msb(seq, out);
+                    return run_var_checked_direct_x1_avx2_actg_msb(seq, out);
                 }
             ),
             bench(
-                "direct_double_avx2",
+                "direct_x2_avx2",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_avx2_actg_msb(seq, out);
+                    return run_var_checked_direct_x2_avx2_actg_msb(seq, out);
                 }
             ),
             #endif
@@ -659,15 +659,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_avx512",
+                "direct_x1_avx512",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_avx512_actg_msb(seq, out);
+                    return run_var_checked_direct_x1_avx512_actg_msb(seq, out);
                 }
             ),
             bench(
-                "direct_double_avx512",
+                "direct_x2_avx512",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_avx512_actg_msb(seq, out);
+                    return run_var_checked_direct_x2_avx512_actg_msb(seq, out);
                 }
             ),
             #endif
@@ -685,15 +685,15 @@ void bench_sequence_pack_checked(std::vector<InputSequence> const& sequences, st
                 }
             ),
             bench(
-                "direct_neon",
+                "direct_x1_neon",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_neon_actg_msb(seq, out);
+                    return run_var_checked_direct_x1_neon_actg_msb(seq, out);
                 }
             ),
             bench(
-                "direct_double_neon",
+                "direct_x2_neon",
                 [&](InputSequence const& seq) {
-                    return run_var_checked_direct_double_neon_actg_msb(seq, out);
+                    return run_var_checked_direct_x2_neon_actg_msb(seq, out);
                 }
             ),
             #endif

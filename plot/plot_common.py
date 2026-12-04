@@ -899,8 +899,9 @@ VARIANT_PARTS = {
         "table"           : "lookup table",
         # Word encoders
         "butterfly"     : "butterfly",
-        "direct"        : "Direct",
-        "direct_double" : "DirectDouble",
+        "direct"    : "Direct",
+        "direct_x1" : "Direct ×1",
+        "direct_x2" : "Direct ×2",
         "fold"          : "fold",
         # Bit extraction
         "pext"                  : "PEXT",
@@ -1488,6 +1489,10 @@ def legend_entries(names) -> list:
 # Benchmark name prefixes of the external reference implementations, see benchmarks/external.
 EXTERNAL_PREFIXES = ("fastdna_", "cute_")
 
+# The variants of DefaultWordEncoder, with which the packing functions and the for_each loops pack,
+# as <DEFAULT_PACKER>_<arch>. plot_manuscript.sh names it as well.
+DEFAULT_PACKER = "direct_x2"
+
 SEQUENCE_PACK_ORDER = [
     "fastdna_lut",
     "fastdna_pext_ordered",
@@ -1499,9 +1504,9 @@ SEQUENCE_PACK_ORDER = [
     "pext_scalar", "pext_sse2", "pext_avx2", "pext_avx512",
     "butterfly_scalar", "butterfly_sse2", "butterfly_avx2", "butterfly_avx512", "butterfly_neon",
     "fold_scalar", "fold_sse2", "fold_avx2", "fold_avx512", "fold_neon",
-    "direct_scalar", "direct_sse2", "direct_double_sse2",
-    "direct_avx2", "direct_double_avx2", "direct_avx512", "direct_double_avx512",
-    "direct_neon", "direct_double_neon",
+    "direct_scalar", "direct_x1_sse2", "direct_x2_sse2",
+    "direct_x1_avx2", "direct_x2_avx2", "direct_x1_avx512", "direct_x2_avx512",
+    "direct_x1_neon", "direct_x2_neon",
 ]
 
 # Explicit focused selection, easy to trim after collecting measurements.
@@ -1515,10 +1520,10 @@ SEQUENCE_PACK_FOCUSED = [
     "cute_movemask",
     "direct_scalar",
     "pext_scalar",
-    "direct_sse2", "direct_double_sse2",
-    "direct_avx2", "direct_double_avx2",
-    "direct_avx512", "direct_double_avx512",
-    "direct_neon", "direct_double_neon",
+    "direct_x1_sse2", "direct_x2_sse2",
+    "direct_x1_avx2", "direct_x2_avx2",
+    "direct_x1_avx512", "direct_x2_avx512",
+    "direct_x1_neon", "direct_x2_neon",
 ]
 
 BENCHMARK_RENAMES.update({
@@ -1548,12 +1553,14 @@ SEQUENCE_PACK_COLORS = {
 
 
 def _register_sequence_pack_colors():
-    """One color per word encoder, for all of its archs."""
-    for family, color in [("butterfly", "#BB2F98"), ("fold", "#74C476"), ("direct", "#3182BD")]:
+    """One color per word encoder, for all of its archs, and per number of vectors of Direct."""
+    for family, color in [("butterfly", "#BB2F98"), ("fold", "#74C476")]:
         for arch in ["scalar", "sse2", "avx2", "avx512", "neon"]:
             SEQUENCE_PACK_COLORS[f"{family}_{arch}"] = color
+    SEQUENCE_PACK_COLORS["direct_scalar"] = "#3182BD"
     for arch in ["sse2", "avx2", "avx512", "neon"]:
-        SEQUENCE_PACK_COLORS[f"direct_double_{arch}"] = "#08519C"
+        SEQUENCE_PACK_COLORS[f"direct_x1_{arch}"] = "#3182BD"
+        SEQUENCE_PACK_COLORS[f"direct_x2_{arch}"] = "#08519C"
 
 
 _register_sequence_pack_colors()

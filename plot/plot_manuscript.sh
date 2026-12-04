@@ -82,6 +82,9 @@ files() {
   build_file_args "$1.csv"
 }
 
+# The variants of DefaultWordEncoder, as <DEFAULT_PACKER>_<arch>, as in plot_common.py.
+DEFAULT_PACKER="direct_x2"
+
 # The variants <prefix><arch><suffix> of each SIMD arch, after a comma, for the end of a list.
 archs() {
   local arch
@@ -146,9 +149,9 @@ PACK_ARGS=(
 FASTDNA="fastdna_pext_unordered,fastdna_pext_unordered_unroll2"
 CUTE="cute_mul,cute_movemask"
 figure M2 "${BARS[@]}" "${PACK_ARGS[@]}" --column --compact-legend \
-  --rename "butterfly_scalar=Scalar" --merge "AVX2 /\nNeon=direct_double_avx2+direct_double_neon" \
+  --rename "butterfly_scalar=Scalar" --merge "AVX2 /\nNeon=${DEFAULT_PACKER}_avx2+${DEFAULT_PACKER}_neon" \
   --fastest "FastDNA=${FASTDNA//,/+}" --fastest "cute-\nnucleotides=${CUTE//,/+}" \
-  --variants "butterfly_scalar,direct_double_avx2,direct_double_neon,${FASTDNA},${CUTE}"
+  --variants "butterfly_scalar,${DEFAULT_PACKER}_avx2,${DEFAULT_PACKER}_neon,${FASTDNA},${CUTE}"
 
 # ------------------------------------------------------------
 # Supplement: summaries of the extraction
@@ -168,7 +171,7 @@ figure M1b "${BARS[@]}" "${args[@]}" --short-labels --variants "$SPACED_MAIN"
 files spaced_kmer_extract_ascii_checked_multi
 figure M1c "${BARS[@]}" "${args[@]}" --short-labels --variants "$SPACED_MAIN"
 # S-pk: packing, with all variants of the external packers and all SIMD archs.
-PACKERS="butterfly_scalar,direct_scalar$(archs direct_double_ "")"
+PACKERS="butterfly_scalar,direct_scalar$(archs "${DEFAULT_PACKER}_" "")"
 figure S-pk "${BARS[@]}" "${PACK_ARGS[@]}" --variants "${PACKERS},${FASTDNA},${CUTE}"
 
 # ------------------------------------------------------------
@@ -247,7 +250,7 @@ figure S-la ./plot/plot_conventions_per_cpu.py "${args[@]}" --vary layout --per 
 # S-ce: the encodings, ACGT and ACTG, of the packing.
 files sequence_pack_unchecked
 figure S-ce ./plot/plot_conventions_per_cpu.py "${args[@]}" --vary encoding --per technique \
-  --variants "butterfly_scalar$(archs direct_double_ "")" --short-labels
+  --variants "butterfly_scalar$(archs "${DEFAULT_PACKER}_" "")" --short-labels
 
 # S-bw, S-bb, S-bo: the bit extraction over the weight and over the blocks of the mask, and the
 # means of both, on a log scale, as the variants differ by orders of magnitude.

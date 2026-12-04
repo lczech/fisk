@@ -179,36 +179,36 @@ std::uint64_t run_var_checked_fold_sse2_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_sse2_acgt_lsb(
+std::uint64_t run_var_checked_direct_x1_sse2_acgt_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_sse2_acgt_msb(
+std::uint64_t run_var_checked_direct_x1_sse2_acgt_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_sse2_actg_lsb(
+std::uint64_t run_var_checked_direct_x1_sse2_actg_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_sse2_actg_msb(
+std::uint64_t run_var_checked_direct_x1_sse2_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
 #if defined(FISK_HAS_SSSE3)
-std::uint64_t run_var_checked_direct_double_sse2_acgt_lsb(
+std::uint64_t run_var_checked_direct_x2_sse2_acgt_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_double_sse2_acgt_msb(
+std::uint64_t run_var_checked_direct_x2_sse2_acgt_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_double_sse2_actg_lsb(
+std::uint64_t run_var_checked_direct_x2_sse2_actg_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_double_sse2_actg_msb(
+std::uint64_t run_var_checked_direct_x2_sse2_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
@@ -248,35 +248,35 @@ std::uint64_t run_var_checked_fold_avx2_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_avx2_acgt_lsb(
+std::uint64_t run_var_checked_direct_x1_avx2_acgt_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_avx2_acgt_msb(
+std::uint64_t run_var_checked_direct_x1_avx2_acgt_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_avx2_actg_lsb(
+std::uint64_t run_var_checked_direct_x1_avx2_actg_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_avx2_actg_msb(
+std::uint64_t run_var_checked_direct_x1_avx2_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_double_avx2_acgt_lsb(
+std::uint64_t run_var_checked_direct_x2_avx2_acgt_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_double_avx2_acgt_msb(
+std::uint64_t run_var_checked_direct_x2_avx2_acgt_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_double_avx2_actg_lsb(
+std::uint64_t run_var_checked_direct_x2_avx2_actg_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_double_avx2_actg_msb(
+std::uint64_t run_var_checked_direct_x2_avx2_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
@@ -315,35 +315,35 @@ std::uint64_t run_var_checked_fold_avx512_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_avx512_acgt_lsb(
+std::uint64_t run_var_checked_direct_x1_avx512_acgt_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_avx512_acgt_msb(
+std::uint64_t run_var_checked_direct_x1_avx512_acgt_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_avx512_actg_lsb(
+std::uint64_t run_var_checked_direct_x1_avx512_actg_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_avx512_actg_msb(
+std::uint64_t run_var_checked_direct_x1_avx512_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_double_avx512_acgt_lsb(
+std::uint64_t run_var_checked_direct_x2_avx512_acgt_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_double_avx512_acgt_msb(
+std::uint64_t run_var_checked_direct_x2_avx512_acgt_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_double_avx512_actg_lsb(
+std::uint64_t run_var_checked_direct_x2_avx512_actg_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_double_avx512_actg_msb(
+std::uint64_t run_var_checked_direct_x2_avx512_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
@@ -382,35 +382,35 @@ std::uint64_t run_var_checked_fold_neon_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_neon_acgt_lsb(
+std::uint64_t run_var_checked_direct_x1_neon_acgt_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_neon_acgt_msb(
+std::uint64_t run_var_checked_direct_x1_neon_acgt_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_neon_actg_lsb(
+std::uint64_t run_var_checked_direct_x1_neon_actg_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_neon_actg_msb(
+std::uint64_t run_var_checked_direct_x1_neon_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_double_neon_acgt_lsb(
+std::uint64_t run_var_checked_direct_x2_neon_acgt_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_double_neon_acgt_msb(
+std::uint64_t run_var_checked_direct_x2_neon_acgt_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
 );
-std::uint64_t run_var_checked_direct_double_neon_actg_lsb(
+std::uint64_t run_var_checked_direct_x2_neon_actg_lsb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
 );
-std::uint64_t run_var_checked_direct_double_neon_actg_msb(
+std::uint64_t run_var_checked_direct_x2_neon_actg_msb(
     InputSequence const& seq,
     fisk::PackedSequenceWithValidity<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );

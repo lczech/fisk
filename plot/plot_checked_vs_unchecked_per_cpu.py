@@ -83,7 +83,7 @@ TECHNIQUES = (
         for name in [f"bytewise_simd_{arch}_vectors", f"bytewise_simd_{arch}_scalars"]
     ]
     + ["direct_scalar"]
-    + [name for arch in SIMD_ARCHS for name in [f"direct_{arch}", f"direct_double_{arch}"]]
+    + [name for arch in SIMD_ARCHS for name in [f"direct_x1_{arch}", f"direct_x2_{arch}"]]
 )
 
 
