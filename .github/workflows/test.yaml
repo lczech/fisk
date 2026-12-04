@@ -123,6 +123,15 @@ jobs:
           # CPU, the compiler may use instructions that the emulated Intel CPU does not have.
           - { os: ubuntu-26.04, compiler: llvm-20, sde: true }
 
+          # -------------------------------
+          #     x86-64-v2
+          # -------------------------------
+
+          # The code paths of CPUs with SSSE3 but without AVX2, where DefaultWordEncoder uses SSE2.
+          # This entry compiles for x86-64-v2 instead of -march=native, which has AVX2 on the
+          # runners, and the run fails if the test binary has AVX2 compiled in.
+          - { os: ubuntu-26.04, compiler: gcc-15, x86_64_v2: true }
+
     runs-on: ${{ matrix.os }}
 
     env:
@@ -173,6 +182,9 @@ jobs:
             cmake -G Ninja -B build -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" -DFISK_BUILD_BENCHMARKS=OFF \
               -DFISK_ENABLE_AVX512=ON -DFISK_COMPILER_SUPPORTS_MARCH_NATIVE=OFF \
               -DCMAKE_CXX_FLAGS="-march=sapphirerapids"
+          elif [[ "${{ matrix.x86_64_v2 }}" == "true" ]]; then
+            cmake -G Ninja -B build -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" -DFISK_BUILD_BENCHMARKS=OFF \
+              -DFISK_COMPILER_SUPPORTS_MARCH_NATIVE=OFF -DCMAKE_CXX_FLAGS="-march=x86-64-v2"
           else
             cmake -G Ninja -B build -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" -DFISK_BUILD_BENCHMARKS=OFF
           fi
@@ -202,13 +214,19 @@ jobs:
 
       # Under the emulator, the test binary runs directly, emulating a Sapphire Rapids CPU. The
       # AVX512 tests only exist if the AVX512 code paths were compiled in, so the run fails if they
-      # did not run. Otherwise, ctest runs verbose, so that the log shows the CPU and the
-      # instruction sets that the test binary prints first, as these depend on the runner.
+      # did not run. For x86-64-v2, the test binary states the instruction sets that it has
+      # compiled in, which have to be SSSE3 without AVX2. Otherwise, ctest runs verbose, so that the
+      # log shows the CPU and the instruction sets that the test binary prints first, as these
+      # depend on the runner.
       - name: Run tests
         run: |
           if [[ "${{ matrix.sde }}" == "true" ]]; then
             "${SDE_PATH}/sde64" -spr -- bin/fisk_tests 2>&1 | tee tests.log
             grep -q 'OK \] SimdSimd.AVX512$' tests.log
+          elif [[ "${{ matrix.x86_64_v2 }}" == "true" ]]; then
+            bin/fisk_tests 2>&1 | tee tests.log
+            grep -qE '^  SSSE3 +: compiled=yes' tests.log
+            grep -qE '^  AVX2 +: compiled=no' tests.log
           else
             ctest --test-dir build --output-on-failure -V
           fi
