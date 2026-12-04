@@ -150,16 +150,16 @@ inline constexpr std::array<std::uint8_t, 16> valid_nucleotide_table = [] {
 }();
 
 // Form of valid_nucleotide_bits() for archs with a byte shuffle: compare each character, set to
-// lower case, to its entry in valid_nucleotide_table.
-template <SimdArchWithByteShuffle Simd>
+// lower case, to its entry in valid_nucleotide_table. Several vectors, where the arch compares
+// them at once, see SimdArchWithByteCompare, give the bits of their bytes one after the other.
+template <SimdArchWithByteShuffle Simd, std::same_as<typename Simd::simd_vector>... V>
 FISK_ALWAYS_INLINE
-inline std::uint64_t valid_nucleotide_bits_lookup(typename Simd::simd_vector v) noexcept
+inline std::uint64_t valid_nucleotide_bits_lookup(V... v) noexcept
 {
-    typename Simd::simd_vector const lower = Simd::bitwise_or(
-        v, Simd::broadcast(0x2020202020202020ULL)
-    );
+    typename Simd::simd_vector const lower_bit = Simd::broadcast(0x2020202020202020ULL);
     return Simd::compare_eq_bytes_to_bits(
-        lower, Simd::lookup_low_nibbles(lower, valid_nucleotide_table)
+        Simd::bitwise_or(v, lower_bit)...,
+        Simd::lookup_low_nibbles(Simd::bitwise_or(v, lower_bit), valid_nucleotide_table)...
     );
 }
 
@@ -650,10 +650,19 @@ struct WordEncoderDirect
         }(std::make_index_sequence<Vectors>{});
     }
 
+    // Where the arch compares the bytes of all vectors at once, see SimdArchWithByteCompare, their
+    // validity bits are gathered together, and otherwise per vector.
     static void store_valid_bits(simd_vector const& x, std::uint8_t* out) noexcept
     {
-        for (std::size_t i = 0; i < Vectors; ++i) {
-            detail::store_valid_nucleotide_bits<Simd>(x.v[i], out + Simd::lanes * i);
+        if constexpr (Vectors > 1 && SimdArchWithByteCompare<Simd, Vectors>) {
+            std::uint64_t const bits = [&]<std::size_t... I>(std::index_sequence<I...>) {
+                return detail::valid_nucleotide_bits_lookup<Simd>(x.v[I]...);
+            }(std::make_index_sequence<Vectors>{});
+            std::memcpy(out, &bits, lanes);
+        } else {
+            for (std::size_t i = 0; i < Vectors; ++i) {
+                detail::store_valid_nucleotide_bits<Simd>(x.v[i], out + Simd::lanes * i);
+            }
         }
     }
 

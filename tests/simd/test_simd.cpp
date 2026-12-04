@@ -112,6 +112,45 @@ static_assert(!SimdArchWithTwoBitStore<SimdNEON, 8>);
 
 #endif
 
+// Every arch compares the bytes of a single pair of vectors; only Neon compares those of several
+// pairs at once.
+static_assert( SimdArchWithByteCompare<SimdScalar, 1>);
+static_assert(!SimdArchWithByteCompare<SimdScalar, 2>);
+
+#if defined(FISK_HAS_SSE2)
+
+static_assert( SimdArchWithByteCompare<SimdSSE2, 1>);
+static_assert(!SimdArchWithByteCompare<SimdSSE2, 2>);
+static_assert(!SimdArchWithByteCompare<SimdSSE2, 4>);
+
+#endif
+
+#if defined(FISK_HAS_AVX2)
+
+static_assert( SimdArchWithByteCompare<SimdAVX2, 1>);
+static_assert(!SimdArchWithByteCompare<SimdAVX2, 2>);
+static_assert(!SimdArchWithByteCompare<SimdAVX2, 4>);
+
+#endif
+
+#if defined(FISK_HAS_AVX512)
+
+static_assert( SimdArchWithByteCompare<SimdAVX512, 1>);
+static_assert(!SimdArchWithByteCompare<SimdAVX512, 2>);
+static_assert(!SimdArchWithByteCompare<SimdAVX512, 4>);
+
+#endif
+
+#if defined(FISK_HAS_NEON)
+
+static_assert( SimdArchWithByteCompare<SimdNEON, 1>);
+static_assert( SimdArchWithByteCompare<SimdNEON, 2>);
+static_assert(!SimdArchWithByteCompare<SimdNEON, 3>);
+static_assert( SimdArchWithByteCompare<SimdNEON, 4>);
+static_assert(!SimdArchWithByteCompare<SimdNEON, 8>);
+
+#endif
+
 // =================================================================================================
 //     Helpers
 // =================================================================================================
@@ -415,6 +454,46 @@ static void check_simd_compare_eq_bytes(Lanes<Simd> const& a)
     }
 }
 
+// The compare of `Vectors` pairs of vectors at once, if the arch has it, see
+// SimdArchWithByteCompare, against the compares of each pair alone, for the inputs from `r` on,
+// with each byte changed at rates from none to all, by one bit or by any value.
+template <SimdArch Simd, std::size_t Vectors>
+static void check_simd_compare_eq_bytes_from(
+    std::vector<Lanes<Simd>> const& lanes, std::size_t r
+)
+{
+    if constexpr (Vectors > 1 && SimdArchWithByteCompare<Simd, Vectors>) {
+        Splitmix64 rng(r);
+        for (std::uint64_t rate = 0; rate <= 8; ++rate) {
+            std::array<Lanes<Simd>, Vectors> a;
+            std::array<Lanes<Simd>, Vectors> b;
+            std::uint64_t expected = 0;
+            for (std::size_t j = 0; j < Vectors; ++j) {
+                a[j] = lanes[(r + j) % lanes.size()];
+                b[j] = a[j];
+                for (std::size_t i = 0; i < 8 * Simd::lanes; ++i) {
+                    if (rng.get_uint64() % 8 < rate) {
+                        std::uint64_t const x = rng.get_uint64();
+                        std::uint64_t const d = rate % 2 ? std::uint64_t{1} << (x % 8)
+                                                         : 1 + x % 255;
+                        b[j][i / 8] ^= d << (8 * (i % 8));
+                    }
+                }
+                std::uint64_t const pair_bits = Simd::compare_eq_bytes_to_bits(
+                    from_lanes<Simd>(a[j]), from_lanes<Simd>(b[j])
+                );
+                expected |= pair_bits << (8 * Simd::lanes * j);
+            }
+            auto const bits = [&]<std::size_t... J>(std::index_sequence<J...>) {
+                return Simd::compare_eq_bytes_to_bits(
+                    from_lanes<Simd>(a[J])..., from_lanes<Simd>(b[J])...
+                );
+            }(std::make_index_sequence<Vectors>{});
+            EXPECT_EQ(bits, expected);
+        }
+    }
+}
+
 template <SimdArch Simd>
 static void check_simd_arch()
 {
@@ -458,6 +537,8 @@ static void check_simd_arch()
         check_simd_store_two_bit_codes_from<Simd, 1>(lanes, r);
         check_simd_store_two_bit_codes_from<Simd, 2>(lanes, r);
         check_simd_store_two_bit_codes_from<Simd, 4>(lanes, r);
+        check_simd_compare_eq_bytes_from<Simd, 2>(lanes, r);
+        check_simd_compare_eq_bytes_from<Simd, 4>(lanes, r);
 
         if constexpr (SimdArchWithByteShuffle<Simd>) {
             check_simd_lookup_low_nibbles<Simd>(in);

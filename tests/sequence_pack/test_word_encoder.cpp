@@ -126,6 +126,8 @@ static void check_valid_nucleotide_bits(ValidBits valid_bits)
 }
 
 // Checks valid_nucleotide_bits(), and its lookup and compare forms where they exist, for an arch.
+// The lookup form is also checked for two and four vectors, where the arch compares the bytes of
+// that many vectors at once, see SimdArchWithByteCompare.
 template <typename Simd>
 static void check_valid_nucleotide_bits_arch()
 {
@@ -143,6 +145,18 @@ static void check_valid_nucleotide_bits_arch()
         check_valid_nucleotide_bits<bytes>([&](char const* p) {
             return detail::valid_nucleotide_bits_lookup<Simd>(load(p));
         });
+        if constexpr (SimdArchWithByteCompare<Simd, 2>) {
+            check_valid_nucleotide_bits<2 * bytes>([&](char const* p) {
+                return detail::valid_nucleotide_bits_lookup<Simd>(load(p), load(p + bytes));
+            });
+        }
+        if constexpr (SimdArchWithByteCompare<Simd, 4>) {
+            check_valid_nucleotide_bits<4 * bytes>([&](char const* p) {
+                return detail::valid_nucleotide_bits_lookup<Simd>(
+                    load(p), load(p + bytes), load(p + 2 * bytes), load(p + 3 * bytes)
+                );
+            });
+        }
     }
 }
 

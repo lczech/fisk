@@ -29,7 +29,9 @@ namespace fisk {
 // concept. Each of them has its own concept that refines SimdArch, to select an implementation
 // by. The archs with a byte shuffle offer lookup_low_nibbles(), which SimdScalar and plain SSE2
 // lack. The overloads of store_two_bit_codes() that take several vectors store them together, in
-// fewer instructions per vector than one after the other, see SimdArchWithTwoBitStore.
+// fewer instructions per vector than one after the other, see SimdArchWithTwoBitStore. Likewise,
+// the overloads of compare_eq_bytes_to_bits() that take several pairs of vectors compare them
+// together, see SimdArchWithByteCompare.
 // All archs but SSE2 can shift each lane by its own count, with shift_right_lanes() and
 // shift_left_lanes(). SimdSSE2 has interleave_low() and interleave_high() instead, to pick lanes
 // from vectors that were shifted as a whole.
@@ -116,6 +118,37 @@ constexpr bool has_two_bit_store(std::index_sequence<I...>) noexcept
 template <typename Simd, std::size_t Vectors>
 concept SimdArchWithTwoBitStore = SimdArch<Simd> && std::has_single_bit(Vectors) &&
     detail::has_two_bit_store<Simd>(std::make_index_sequence<Vectors>{});
+
+namespace detail {
+
+// The overload of compare_eq_bytes_to_bits() for as many pairs of vectors as there are indices `I`.
+template <typename Simd, std::size_t... I>
+concept SimdArchWithByteCompareOf = requires(typename Simd::simd_vector const v) {
+    {
+        Simd::compare_eq_bytes_to_bits((static_cast<void>(I), v)..., (static_cast<void>(I), v)...)
+    } -> std::same_as<std::uint64_t>;
+};
+
+template <typename Simd, std::size_t... I>
+constexpr bool has_byte_compare(std::index_sequence<I...>) noexcept
+{
+    return SimdArchWithByteCompareOf<Simd, I...>;
+}
+
+} // namespace detail
+
+/**
+ * @brief Concept for a SIMD arch that can compare the bytes of `Vectors` pairs of vectors at once,
+ * see the overloads of compare_eq_bytes_to_bits() for several vectors.
+ *
+ * These take the `Vectors` vectors `a` first, and then as many vectors `b`. Bit `j` of the result
+ * is set if byte `j` of the vectors `a` equals the one of the vectors `b`, with the bytes numbered
+ * through the vectors in order, so that all of them have to fit into the 64 bits of the result.
+ * `Vectors` has to be a power of two. Every arch compares a single pair of vectors.
+ */
+template <typename Simd, std::size_t Vectors>
+concept SimdArchWithByteCompare = SimdArch<Simd> && std::has_single_bit(Vectors) &&
+    detail::has_byte_compare<Simd>(std::make_index_sequence<Vectors>{});
 
 /**
  * @brief Concept for a SIMD arch that can shift each lane by its own count, see

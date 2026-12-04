@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -132,18 +133,39 @@ struct SimdNEON
         return vceqq_u64(vandq_u64(vdupq_n_u64(bits), select), select);
     }
 
-    // Keep bit j % 8 of each equal byte j, and add up each half of eight bytes, with three
-    // pairwise additions that leave the sums of the halves in the two lowest bytes.
-    static std::uint64_t compare_eq_bytes_to_bits(simd_vector a, simd_vector b) noexcept
+    // Bit j is set if byte j of `a` equals byte j of `b`. The forms for two and four vectors take
+    // as many vectors `a`, followed by as many vectors `b`, and compare them at once, with the
+    // bytes numbered through the vectors in order, as if they were one vector of 32 or 64 bytes,
+    // see SimdArchWithByteCompare. Each equal byte j keeps bit j % 8, and pairwise additions sum
+    // up each eight bytes, see store_two_bit_codes(): first of the vectors with each other, until
+    // one is left, and then of that one with itself, until the sums are in its lowest bytes.
+    template <std::same_as<simd_vector>... V>
+    requires (sizeof...(V) == 2 || sizeof...(V) == 4 || sizeof...(V) == 8)
+    static std::uint64_t compare_eq_bytes_to_bits(V... a_then_b) noexcept
     {
-        uint8x16_t const equal = vceqq_u8(vreinterpretq_u8_u64(a), vreinterpretq_u8_u64(b));
-        uint8x16_t bits = vandq_u8(
-            equal, vreinterpretq_u8_u64(vdupq_n_u64(0x8040201008040201ULL))
-        );
-        bits = vpaddq_u8(bits, bits);
-        bits = vpaddq_u8(bits, bits);
-        bits = vpaddq_u8(bits, bits);
-        return vgetq_lane_u16(vreinterpretq_u16_u8(bits), 0);
+        constexpr std::size_t n = sizeof...(V) / 2;
+        simd_vector const vectors[] = {a_then_b...};
+        uint8x16_t const weights = vreinterpretq_u8_u64(vdupq_n_u64(0x8040201008040201ULL));
+        uint8x16_t sums[n];
+        for (std::size_t i = 0; i < n; ++i) {
+            uint8x16_t const equal = vceqq_u8(
+                vreinterpretq_u8_u64(vectors[i]), vreinterpretq_u8_u64(vectors[n + i])
+            );
+            sums[i] = vandq_u8(equal, weights);
+        }
+        for (std::size_t m = n; m > 1; m /= 2) {
+            for (std::size_t i = 0; i < m / 2; ++i) {
+                sums[i] = vpaddq_u8(sums[2 * i], sums[2 * i + 1]);
+            }
+        }
+        for (std::size_t m = n; m < 8; m *= 2) {
+            sums[0] = vpaddq_u8(sums[0], sums[0]);
+        }
+
+        // Two bytes of bits per vector.
+        std::uint64_t bits = 0;
+        std::memcpy(&bits, &sums[0], 2 * n);
+        return bits;
     }
 
     // -------------------------------------------
@@ -240,6 +262,8 @@ static_assert(SimdArchWithLaneShifts<SimdNEON>);
 static_assert(SimdArchWithByteShuffle<SimdNEON>);
 static_assert(SimdArchWithTwoBitStore<SimdNEON, 2>);
 static_assert(SimdArchWithTwoBitStore<SimdNEON, 4>);
+static_assert(SimdArchWithByteCompare<SimdNEON, 2>);
+static_assert(SimdArchWithByteCompare<SimdNEON, 4>);
 
 #endif // FISK_HAS_NEON
 
