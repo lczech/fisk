@@ -65,6 +65,97 @@ inline void write_two_bit_chunk(char* dest, std::uint64_t value) noexcept
 namespace detail {
 
 /**
+ * @brief Encoders that name an encoder of half the step, see NarrowerWordEncoder.
+ */
+template <typename Encoder>
+concept WordEncoderWithNarrower = requires {
+    typename NarrowerWordEncoder<Encoder>::type;
+};
+
+/**
+ * @brief Encoders whose narrower encoder is the same one with half as many vectors of the same
+ * arch, see NarrowerWordEncoder.
+ */
+template <typename Encoder>
+concept WordEncoderWithFewerVectors = WordEncoderWithNarrower<Encoder> && requires {
+    requires Encoder::vectors > 1;
+};
+
+/**
+ * @brief Pack the `Encoder::lanes` full 8-nucleotide chunks of `seq` from byte offset `off` on,
+ * in one step of `encoder`.
+ */
+template <bool WithValidity, typename Encoder>
+FISK_ALWAYS_INLINE
+inline void pack_step(
+    std::string_view seq, Encoder const& encoder, std::size_t off, char* out_bytes,
+    std::uint8_t* valid
+) {
+    auto const x = Encoder::load_unaligned(seq.data() + off);
+    Encoder::store_packed(encoder(x), out_bytes + off / 4);
+    if constexpr (WithValidity) {
+        Encoder::store_valid_bits(x, valid + off / 8);
+    }
+}
+
+/**
+ * @brief Pack the `rest` bytes of `seq` before `words_end` in one step that ends there, of the
+ * encoder of the fewest vectors whose step covers them, see NarrowerWordEncoder.
+ *
+ * The step overlaps the previous one, whose chunks it packs again into the same bytes.
+ */
+template <bool WithValidity, typename Encoder>
+FISK_ALWAYS_INLINE
+inline void pack_covering_step(
+    std::string_view seq, Encoder const& encoder, std::size_t rest, std::size_t words_end,
+    char* out_bytes, std::uint8_t* valid
+) {
+    if constexpr (WordEncoderWithFewerVectors<Encoder>) {
+        using Narrower = typename NarrowerWordEncoder<Encoder>::type;
+        if (rest <= Narrower::lanes * 8) {
+            pack_covering_step<WithValidity>(seq, Narrower{}, rest, words_end, out_bytes, valid);
+            return;
+        }
+    }
+    pack_step<WithValidity>(seq, encoder, words_end - Encoder::lanes * 8, out_bytes, valid);
+}
+
+/**
+ * @brief Pack the full 8-nucleotide chunks of `seq` in steps of `encoder`, and return the byte
+ * offset up to which they are packed.
+ *
+ * A sequence shorter than one step is packed by the narrower encoder, if any, see
+ * NarrowerWordEncoder. Otherwise, the full steps are followed by one step that ends at the last
+ * full chunk, see pack_covering_step(). What remains are the chunks of sequences shorter than one
+ * step of the narrowest encoder.
+ */
+template <bool WithValidity, typename Encoder>
+FISK_ALWAYS_INLINE
+inline std::size_t pack_steps(
+    std::string_view seq, Encoder const& encoder, char* out_bytes, std::uint8_t* valid
+) {
+    constexpr std::size_t step_bytes = Encoder::lanes * 8;
+    std::size_t const seq_len = seq.size();
+    if constexpr (WordEncoderWithNarrower<Encoder>) {
+        if (seq_len < step_bytes) {
+            using Narrower = typename NarrowerWordEncoder<Encoder>::type;
+            return pack_steps<WithValidity>(seq, Narrower{}, out_bytes, valid);
+        }
+    }
+
+    std::size_t i = 0;
+    for (; i + step_bytes <= seq_len; i += step_bytes) {
+        pack_step<WithValidity>(seq, encoder, i, out_bytes, valid);
+    }
+    std::size_t const words_end = seq_len - (seq_len % 8);
+    if (i < words_end && words_end >= step_bytes) {
+        pack_covering_step<WithValidity>(seq, encoder, words_end - i, words_end, out_bytes, valid);
+        i = words_end;
+    }
+    return i;
+}
+
+/**
  * @brief Pack `seq` into the codes at `codes`, and with `WithValidity`, also its validity bits
  * into `valid`.
  *
@@ -101,34 +192,16 @@ inline void pack_sequence_loop(
     std::size_t const words_end = seq_len - (seq_len % 8);
 
     // The main work for encoders with more than one lane: all full 8-nucleotide chunks of sequences
-    // of at least one vector, `lanes` of them at a time. What they leave is at most the last
-    // nucleotides that do not fill a chunk.
+    // of at least one step, `lanes` of them at a time, and of shorter ones with the narrower
+    // encoders, see pack_steps(). What they leave is at most the last nucleotides that do not fill
+    // a chunk.
     if constexpr (Encoder::lanes > 1) {
-        constexpr std::size_t vec_bytes = Encoder::lanes * 8;
-        auto pack_vector = [&](std::size_t off) {
-            auto const x = Encoder::load_unaligned(data + off);
-            Encoder::store_packed(encoder(x), out_bytes + off / 4);
-            if constexpr (WithValidity) {
-                Encoder::store_valid_bits(x, valid + off / 8);
-            }
-        };
-
-        // Full vectors of `lanes` chunks.
-        for (; i + vec_bytes <= seq_len; i += vec_bytes) {
-            pack_vector(i);
-        }
-
-        // The remaining full chunks as one more vector that ends at the last of them. It overlaps
-        // the previous one, whose chunks it packs again into the same bytes.
-        if (i < words_end && words_end >= vec_bytes) {
-            pack_vector(words_end - vec_bytes);
-            i = words_end;
-        }
+        i = pack_steps<WithValidity>(seq, encoder, out_bytes, valid);
     }
 
     // Full 8-nucleotide chunks one at a time: all of them for encoders on SimdScalar, and those of
-    // sequences shorter than one vector for the others. As the remainder below, this is scalar
-    // code for the codes as well as the validity.
+    // sequences shorter than one step of the narrowest encoder for the others. As the remainder
+    // below, this is scalar code for the codes as well as the validity.
     for (; i < words_end; i += 8) {
         std::uint64_t const word = read_chunk(i);
         write_two_bit_chunk<layout>(out_bytes + i / 4, encoder(word));
@@ -174,7 +247,8 @@ inline void pack_sequence_loop(
  * each chunk's 16-bit result to its 2 sequential output bytes at `out.codes()[i/4 .. i/4+1]`, where
  * `i` is the chunk's starting byte offset into `seq` (see write_two_bit_chunk() for the per-byte
  * ordering). Encoders with more than one lane process `lanes` chunks at once, including the last
- * full chunks, in a vector that overlaps the previous one.
+ * full chunks, in a step that overlaps the previous one. Encoders with a narrower encoder pack
+ * short sequences and that last step with it, see NarrowerWordEncoder.
  *
  * `Encoder::encoding` and `Encoder::layout` (see Encoding and Layout in core/types.hpp) select
  * the out type. Passing an encoder whose encoding or layout differs from `out`'s is a compile

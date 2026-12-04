@@ -13,6 +13,7 @@
 #include "fisk/simd/scalar.hpp"
 #include "fisk/simd/sse2.hpp"
 #include "fisk/simd/avx2.hpp"
+#include "fisk/simd/avx512.hpp"
 #include "fisk/simd/neon.hpp"
 #include "fisk/core/types.hpp"
 #include "fisk/bit_extract/bit_extract.hpp"
@@ -606,7 +607,8 @@ private:
  * Each step processes `Vectors` vectors of the arch, and `lanes` is accordingly that many times
  * the lanes of the arch. Storing the packed bytes of several vectors together takes fewer
  * instructions per vector than storing them one after the other, see SimdArchWithTwoBitStore,
- * for the archs that can. Sequences shorter than one step are packed one word at a time.
+ * for the archs that can. The packing uses the encoders of shorter steps for the end of a
+ * sequence and for short sequences, see NarrowerWordEncoder.
  *
  * As for WordEncoderButterfly, the call operator on a whole `simd_vector` processes `lanes` words
  * at once, and the one on a single word the rest.
@@ -674,6 +676,66 @@ struct WordEncoderDirect
             detail::nucleotide_code_bytes<E, SimdScalar>(detail::pack_orient_chunk<L>(word))
         );
     }
+};
+
+// =================================================================================================
+//     Narrower Word Encoder
+// =================================================================================================
+
+namespace detail {
+
+// The arch of the build whose vectors are half as wide as those of `Simd`, as `type`, if any.
+template <typename Simd>
+struct NarrowerSimdArch
+{};
+
+#if defined(FISK_HAS_AVX512) && defined(FISK_HAS_AVX2)
+template <>
+struct NarrowerSimdArch<SimdAVX512>
+{
+    using type = SimdAVX2;
+};
+#endif
+
+#if defined(FISK_HAS_AVX2) && defined(FISK_HAS_SSE2)
+template <>
+struct NarrowerSimdArch<SimdAVX2>
+{
+    using type = SimdSSE2;
+};
+#endif
+
+} // namespace detail
+
+/**
+ * @brief The word encoder whose steps are half as long as those of `Encoder`, as `type`, if any.
+ *
+ * For WordEncoderDirect, that is the same encoder with half as many vectors per step, and after a
+ * single vector, the one of a single vector of the arch whose vectors are half as wide, such as
+ * AVX2 after AVX512, and SSE2 after AVX2.
+ *
+ * pack_sequence_unchecked() and pack_sequence_checked() pack a sequence that is shorter than one
+ * step with the narrower encoder, and so on, so that only sequences shorter than one vector of the
+ * narrowest encoder are packed one word at a time. After the full steps, they pack the rest of a
+ * sequence with one step of the encoder of the fewest vectors of the same arch whose step covers
+ * it.
+ */
+template <typename Encoder>
+struct NarrowerWordEncoder
+{};
+
+template <Encoding E, Layout L, SimdArch Simd, std::size_t Vectors>
+requires (Vectors > 1)
+struct NarrowerWordEncoder<WordEncoderDirect<E, L, Simd, Vectors>>
+{
+    using type = WordEncoderDirect<E, L, Simd, Vectors / 2>;
+};
+
+template <Encoding E, Layout L, SimdArch Simd>
+requires requires { typename detail::NarrowerSimdArch<Simd>::type; }
+struct NarrowerWordEncoder<WordEncoderDirect<E, L, Simd, 1>>
+{
+    using type = WordEncoderDirect<E, L, typename detail::NarrowerSimdArch<Simd>::type, 1>;
 };
 
 // =================================================================================================

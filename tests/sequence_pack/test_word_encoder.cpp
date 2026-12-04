@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "fisk/core/char_encoder.hpp"
@@ -328,6 +329,72 @@ static_assert(WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdNEON>::lanes 
 static_assert(WordEncoderFold<Encoding::kACGT, Layout::kMSB, SimdNEON>::lanes == 2);
 static_assert(WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdNEON, 2>::lanes == 4);
 static_assert(WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdNEON, 4>::lanes == 8);
+
+#endif
+
+// The narrower encoders, with which the packing ends a sequence and packs short ones: half the
+// vectors of the same arch, and after a single vector, a single vector of the arch of half the
+// width, if the build has one.
+namespace {
+
+template <typename Encoder>
+concept HasNarrower = requires { typename NarrowerWordEncoder<Encoder>::type; };
+
+template <typename Encoder, typename Expected>
+constexpr bool narrower_is = std::is_same_v<typename NarrowerWordEncoder<Encoder>::type, Expected>;
+
+template <typename Simd, std::size_t Vectors>
+using DirectActgLsb = WordEncoderDirect<Encoding::kACTG, Layout::kLSB, Simd, Vectors>;
+
+} // namespace
+
+static_assert(!HasNarrower<WordEncoderDirect<Encoding::kACTG, Layout::kLSB>>);
+static_assert(!HasNarrower<WordEncoderButterfly<Encoding::kACTG, Layout::kLSB>>);
+static_assert(!HasNarrower<WordEncoderFold<Encoding::kACTG, Layout::kLSB>>);
+
+#if defined(FISK_HAS_SSE2)
+
+static_assert(!HasNarrower<DirectActgLsb<SimdSSE2, 1>>);
+static_assert(!HasNarrower<WordEncoderButterfly<Encoding::kACTG, Layout::kLSB, SimdSSE2>>);
+
+#if defined(FISK_HAS_SSSE3)
+
+static_assert(narrower_is<DirectActgLsb<SimdSSE2, 4>, DirectActgLsb<SimdSSE2, 2>>);
+static_assert(narrower_is<DirectActgLsb<SimdSSE2, 2>, DirectActgLsb<SimdSSE2, 1>>);
+
+#endif
+
+#endif
+
+#if defined(FISK_HAS_AVX2)
+
+static_assert(narrower_is<DirectActgLsb<SimdAVX2, 4>, DirectActgLsb<SimdAVX2, 2>>);
+static_assert(narrower_is<DirectActgLsb<SimdAVX2, 2>, DirectActgLsb<SimdAVX2, 1>>);
+static_assert(narrower_is<DirectActgLsb<SimdAVX2, 1>, DirectActgLsb<SimdSSE2, 1>>);
+static_assert(!HasNarrower<WordEncoderButterfly<Encoding::kACTG, Layout::kLSB, SimdAVX2>>);
+static_assert(!HasNarrower<WordEncoderFold<Encoding::kACTG, Layout::kLSB, SimdAVX2>>);
+
+#endif
+
+#if defined(FISK_HAS_AVX512)
+
+static_assert(narrower_is<DirectActgLsb<SimdAVX512, 4>, DirectActgLsb<SimdAVX512, 2>>);
+static_assert(narrower_is<DirectActgLsb<SimdAVX512, 2>, DirectActgLsb<SimdAVX512, 1>>);
+static_assert(narrower_is<DirectActgLsb<SimdAVX512, 1>, DirectActgLsb<SimdAVX2, 1>>);
+
+#endif
+
+#if defined(FISK_HAS_NEON)
+
+static_assert(narrower_is<DirectActgLsb<SimdNEON, 4>, DirectActgLsb<SimdNEON, 2>>);
+static_assert(narrower_is<DirectActgLsb<SimdNEON, 2>, DirectActgLsb<SimdNEON, 1>>);
+static_assert(!HasNarrower<DirectActgLsb<SimdNEON, 1>>);
+
+#endif
+
+#if defined(FISK_HAS_BMI2)
+
+static_assert(!HasNarrower<WordEncoderPext<Encoding::kACTG, Layout::kLSB>>);
 
 #endif
 

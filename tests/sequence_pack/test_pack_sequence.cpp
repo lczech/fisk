@@ -263,6 +263,225 @@ TEST(SequencePackPackSequence, CheckedNeon)
 #endif
 
 // =================================================================================================
+//     Steps and Tails
+// =================================================================================================
+
+// The lengths around one and two steps of every width of WordEncoderDirect (8 to 256 bytes), where
+// the full steps, the step that covers the rest, the narrower encoders, the chunks of one word,
+// and the last nucleotides meet.
+static std::vector<std::size_t> const& step_boundary_lengths()
+{
+    static std::vector<std::size_t> const lengths = [] {
+        std::vector<std::size_t> out;
+        for (std::size_t step = 8; step <= 256; step *= 2) {
+            for (std::size_t end = step; end <= 2 * step; end += step) {
+                for (std::size_t len = end - 8; len <= end + 9; ++len) {
+                    out.push_back(len);
+                }
+            }
+        }
+        std::sort(out.begin(), out.end());
+        out.erase(std::unique(out.begin(), out.end()), out.end());
+        return out;
+    }();
+    return lengths;
+}
+
+// Checks pack_sequence_checked() with one invalid character at each position in turn, for the
+// step_boundary_lengths(): the codes of the valid nucleotides and all validity bits, also where
+// the step that covers the rest packs chunks a second time.
+template <typename Encoder>
+static void check_pack_sequence_invalid_positions()
+{
+    Encoder encoder{};
+    PackedSequenceWithValidity<Encoder::encoding, Encoder::layout> out;
+    Splitmix64 rng(3007);
+    for (std::size_t const len : step_boundary_lengths()) {
+        std::string const valid_seq = random_sequence(rng, len);
+        for (std::size_t pos = 0; pos < len; ++pos) {
+            std::string seq = valid_seq;
+            seq[pos] = kHandPickedInvalid[pos % kHandPickedInvalid.size()];
+            pack_sequence_checked(seq, encoder, out);
+            check_packed(seq, out);
+            check_validity(seq, out);
+        }
+    }
+}
+
+// Checks pack_sequence_checked() of the step_boundary_lengths() at each offset from 0 to 63 into
+// a buffer, as the steps load without alignment.
+template <typename Encoder>
+static void check_pack_sequence_offsets()
+{
+    Encoder encoder{};
+    PackedSequenceWithValidity<Encoder::encoding, Encoder::layout> out;
+    Splitmix64 rng(3008);
+    std::string buffer = random_sequence(rng, 64 + step_boundary_lengths().back());
+    inject_invalid(buffer, rng, 0.05, kHandPickedInvalid);
+    for (std::size_t offset = 0; offset < 64; ++offset) {
+        for (std::size_t const len : step_boundary_lengths()) {
+            std::string_view const view = std::string_view(buffer).substr(offset, len);
+            pack_sequence_checked(view, encoder, out);
+            check_packed(std::string(view), out);
+            check_validity(std::string(view), out);
+        }
+    }
+}
+
+// Checks that the packing loop writes the bytes of the codes, and with `WithValidity` of the
+// validity, that a sequence needs, and none before or after them, for every length up to two steps
+// of four AVX512 vectors. Without `WithValidity`, it writes no byte of the validity.
+template <bool WithValidity, typename Encoder>
+static void check_pack_sequence_loop_bounds()
+{
+    constexpr std::size_t guard_bytes = 64;
+    constexpr std::uint8_t guard = 0xAB;
+    Encoder encoder{};
+    Splitmix64 rng(3009);
+    for (std::size_t len = 0; len <= 520; ++len) {
+        std::string seq = random_sequence(rng, len);
+        inject_invalid(seq, rng, 0.05, kHandPickedInvalid);
+        std::size_t const code_bytes = (len + 3) / 4;
+        std::size_t const valid_bytes = (len + 7) / 8;
+        std::vector<std::uint8_t> codes(guard_bytes + code_bytes + guard_bytes, guard);
+        std::vector<std::uint8_t> valid(guard_bytes + valid_bytes + guard_bytes, guard);
+        detail::pack_sequence_loop<WithValidity>(
+            seq, encoder, codes.data() + guard_bytes, valid.data() + guard_bytes
+        );
+
+        auto const expected = pack_sequence_checked(seq, encoder);
+        EXPECT_TRUE(std::equal(
+            codes.begin() + guard_bytes, codes.end() - guard_bytes,
+            expected.codes().begin(), expected.codes().end()
+        ));
+        if constexpr (WithValidity) {
+            EXPECT_TRUE(std::equal(
+                valid.begin() + guard_bytes, valid.end() - guard_bytes,
+                expected.validity().begin(), expected.validity().end()
+            ));
+        } else {
+            EXPECT_TRUE(valid == std::vector<std::uint8_t>(valid.size(), guard));
+        }
+        for (std::size_t i = 0; i < guard_bytes; ++i) {
+            EXPECT_EQ(codes[i], guard);
+            EXPECT_EQ(codes[guard_bytes + code_bytes + i], guard);
+            EXPECT_EQ(valid[i], guard);
+            EXPECT_EQ(valid[guard_bytes + valid_bytes + i], guard);
+        }
+    }
+}
+
+// Checks which encoders pack_steps() and pack_covering_step() use, see NarrowerWordEncoder, as the
+// output is the same with any of them. For every length up to two steps, pack_steps() packs the
+// full chunks of a sequence of at least one vector of the narrowest encoder (16 bytes, of SSE2 or
+// Neon), and leaves those of shorter ones to the chunks of one word. The step that covers the rest
+// of a sequence before the end of its full chunks writes the bytes of the fewest vectors of the
+// arch that cover the rest, and none before them.
+template <typename Encoder>
+static void check_pack_sequence_narrower()
+{
+    constexpr std::size_t step = Encoder::lanes * 8;
+    constexpr std::size_t vector_bytes = step / Encoder::vectors;
+    Encoder encoder{};
+    for (std::size_t len = 0; len <= 2 * step; ++len) {
+        std::string const seq(len, 'A');
+        std::vector<std::uint8_t> codes((len + 3) / 4);
+        std::vector<std::uint8_t> valid((len + 7) / 8);
+        std::size_t const packed_end = detail::pack_steps<true>(
+            seq, encoder, reinterpret_cast<char*>(codes.data()), valid.data()
+        );
+        EXPECT_EQ(packed_end, len < 16 ? 0 : len - len % 8);
+    }
+
+    // The rest of a sequence of one step of 'A', whose codes are zero and whose validity bits are
+    // set, unlike the guard.
+    constexpr std::uint8_t guard = 0xAB;
+    std::string const seq(step, 'A');
+    for (std::size_t rest = 8; rest < step; rest += 8) {
+        std::size_t covering = vector_bytes;
+        while (covering < rest) {
+            covering *= 2;
+        }
+        std::vector<std::uint8_t> codes(step / 4, guard);
+        std::vector<std::uint8_t> valid(step / 8, guard);
+        detail::pack_covering_step<true>(
+            seq, encoder, rest, step, reinterpret_cast<char*>(codes.data()), valid.data()
+        );
+        for (std::size_t i = 0; i < step / 4; ++i) {
+            EXPECT_EQ(codes[i], i < (step - covering) / 4 ? guard : 0x00);
+        }
+        for (std::size_t i = 0; i < step / 8; ++i) {
+            EXPECT_EQ(valid[i], i < (step - covering) / 8 ? guard : 0xFF);
+        }
+    }
+}
+
+// Runs the checks of the steps and tails for WordEncoderDirect with `Vectors` vectors per step of
+// the arch, if it has them, with two of the combinations of Encoding and Layout, and the check of
+// the narrower encoders, which do not depend on these, with one.
+template <typename Simd, std::size_t Vectors>
+static void check_pack_sequence_steps()
+{
+    if constexpr (SimdArchWithTwoBitStore<Simd, Vectors>) {
+        using DirectAcgtLsb = WordEncoderDirect<Encoding::kACGT, Layout::kLSB, Simd, Vectors>;
+        using DirectActgMsb = WordEncoderDirect<Encoding::kACTG, Layout::kMSB, Simd, Vectors>;
+        check_pack_sequence_invalid_positions<DirectAcgtLsb>();
+        check_pack_sequence_invalid_positions<DirectActgMsb>();
+        check_pack_sequence_offsets<DirectAcgtLsb>();
+        check_pack_sequence_offsets<DirectActgMsb>();
+        check_pack_sequence_loop_bounds<true, DirectAcgtLsb>();
+        check_pack_sequence_loop_bounds<true, DirectActgMsb>();
+        check_pack_sequence_loop_bounds<false, DirectAcgtLsb>();
+        check_pack_sequence_loop_bounds<false, DirectActgMsb>();
+        check_pack_sequence_narrower<DirectAcgtLsb>();
+    }
+}
+
+#if defined(FISK_HAS_SSE2)
+
+TEST(SequencePackPackSequence, StepsSse2)
+{
+    check_pack_sequence_steps<SimdSSE2, 1>();
+    check_pack_sequence_steps<SimdSSE2, 2>();
+    check_pack_sequence_steps<SimdSSE2, 4>();
+}
+
+#endif
+
+#if defined(FISK_HAS_AVX2)
+
+TEST(SequencePackPackSequence, StepsAvx2)
+{
+    check_pack_sequence_steps<SimdAVX2, 1>();
+    check_pack_sequence_steps<SimdAVX2, 2>();
+    check_pack_sequence_steps<SimdAVX2, 4>();
+}
+
+#endif
+
+#if defined(FISK_HAS_AVX512)
+
+TEST(SequencePackPackSequence, StepsAvx512)
+{
+    check_pack_sequence_steps<SimdAVX512, 1>();
+    check_pack_sequence_steps<SimdAVX512, 2>();
+    check_pack_sequence_steps<SimdAVX512, 4>();
+}
+
+#endif
+
+#if defined(FISK_HAS_NEON)
+
+TEST(SequencePackPackSequence, StepsNeon)
+{
+    check_pack_sequence_steps<SimdNEON, 1>();
+    check_pack_sequence_steps<SimdNEON, 2>();
+    check_pack_sequence_steps<SimdNEON, 4>();
+}
+
+#endif
+
+// =================================================================================================
 //     Pack Sequence with the Default Word Encoder
 // =================================================================================================
 
