@@ -1,9 +1,11 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 namespace fisk {
 
@@ -26,8 +28,8 @@ namespace fisk {
 // Some operations only exist for some of the archs, and hence are not part of the SimdArch
 // concept. Each of them has its own concept that refines SimdArch, to select an implementation
 // by. The archs with a byte shuffle offer lookup_low_nibbles(), which SimdScalar and plain SSE2
-// lack. The overload of store_two_bit_codes() that takes two vectors exists for the archs where
-// storing two vectors together takes fewer instructions than one after the other.
+// lack. The overloads of store_two_bit_codes() that take several vectors store them together, in
+// fewer instructions per vector than one after the other, see SimdArchWithTwoBitStore.
 // All archs but SSE2 can shift each lane by its own count, with shift_right_lanes() and
 // shift_left_lanes(). SimdSSE2 has interleave_low() and interleave_high() instead, to pick lanes
 // from vectors that were shifted as a whole.
@@ -88,18 +90,32 @@ concept SimdArchWithByteShuffle = SimdArch<Simd> && requires(
     Simd::lookup_low_nibbles(v, table);
 };
 
-/**
- * @brief Concept for a SIMD arch that can store the 2-bit codes of two vectors at once, see the
- * overload of store_two_bit_codes() for two vectors.
- */
-template <typename Simd>
-concept SimdArchWithDoubleStore = SimdArch<Simd> && requires(
-    typename Simd::simd_vector const v,
-    char* bytes
-) {
-    Simd::template store_two_bit_codes<false>(v, v, bytes);
-    Simd::template store_two_bit_codes<true>(v, v, bytes);
+namespace detail {
+
+// The overload of store_two_bit_codes() for as many vectors as there are indices `I`.
+template <typename Simd, std::size_t... I>
+concept SimdArchWithTwoBitStoreOf = requires(typename Simd::simd_vector const v, char* bytes) {
+    Simd::template store_two_bit_codes<false>((static_cast<void>(I), v)..., bytes);
+    Simd::template store_two_bit_codes<true>((static_cast<void>(I), v)..., bytes);
 };
+
+template <typename Simd, std::size_t... I>
+constexpr bool has_two_bit_store(std::index_sequence<I...>) noexcept
+{
+    return SimdArchWithTwoBitStoreOf<Simd, I...>;
+}
+
+} // namespace detail
+
+/**
+ * @brief Concept for a SIMD arch that can store the 2-bit codes of `Vectors` vectors at once, see
+ * the overloads of store_two_bit_codes() for several vectors.
+ *
+ * `Vectors` has to be a power of two. Every arch stores a single vector.
+ */
+template <typename Simd, std::size_t Vectors>
+concept SimdArchWithTwoBitStore = SimdArch<Simd> && std::has_single_bit(Vectors) &&
+    detail::has_two_bit_store<Simd>(std::make_index_sequence<Vectors>{});
 
 /**
  * @brief Concept for a SIMD arch that can shift each lane by its own count, see

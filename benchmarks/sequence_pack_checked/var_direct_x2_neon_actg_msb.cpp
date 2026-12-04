@@ -13,7 +13,7 @@ std::uint64_t run_var_checked_direct_x2_neon_actg_msb(
     PackedSequenceWithValidity<Encoding::kACTG, Layout::kMSB>& out
 ) {
     pack_sequence_checked(
-        seq, WordEncoderDirectDouble<Encoding::kACTG, Layout::kMSB, SimdNEON>{}, out
+        seq, WordEncoderDirect<Encoding::kACTG, Layout::kMSB, SimdNEON, 2>{}, out
     );
     return 0;
 }

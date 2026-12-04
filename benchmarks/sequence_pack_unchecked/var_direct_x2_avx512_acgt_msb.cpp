@@ -13,7 +13,7 @@ std::uint64_t run_var_unchecked_direct_x2_avx512_acgt_msb(
     PackedSequence<Encoding::kACGT, Layout::kMSB>& out
 ) {
     pack_sequence_unchecked(
-        seq, WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdAVX512>{}, out
+        seq, WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdAVX512, 2>{}, out
     );
     return 0;
 }

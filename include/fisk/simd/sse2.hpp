@@ -301,7 +301,7 @@ struct SimdSSE2
 static_assert(SimdArch<SimdSSE2>);
 #if defined(FISK_HAS_SSSE3)
 static_assert(SimdArchWithByteShuffle<SimdSSE2>);
-static_assert(SimdArchWithDoubleStore<SimdSSE2>);
+static_assert(SimdArchWithTwoBitStore<SimdSSE2, 2>);
 #endif
 
 #endif // FISK_HAS_SSE2

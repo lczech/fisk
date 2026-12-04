@@ -60,6 +60,48 @@ static_assert(BitExtractKernel<BitExtractKernelPext>);
 
 #endif
 
+// Every arch stores the 2-bit codes of a single vector; stores of several vectors at once exist
+// for powers of two only, and where the arch has them.
+static_assert( SimdArchWithTwoBitStore<SimdScalar, 1>);
+static_assert(!SimdArchWithTwoBitStore<SimdScalar, 2>);
+static_assert(!SimdArchWithTwoBitStore<SimdScalar, 0>);
+
+#if defined(FISK_HAS_SSE2)
+
+static_assert( SimdArchWithTwoBitStore<SimdSSE2, 1>);
+#if defined(FISK_HAS_SSSE3)
+static_assert( SimdArchWithTwoBitStore<SimdSSE2, 2>);
+#else
+static_assert(!SimdArchWithTwoBitStore<SimdSSE2, 2>);
+#endif
+static_assert(!SimdArchWithTwoBitStore<SimdSSE2, 3>);
+
+#endif
+
+#if defined(FISK_HAS_AVX2)
+
+static_assert( SimdArchWithTwoBitStore<SimdAVX2, 1>);
+static_assert( SimdArchWithTwoBitStore<SimdAVX2, 2>);
+static_assert(!SimdArchWithTwoBitStore<SimdAVX2, 3>);
+
+#endif
+
+#if defined(FISK_HAS_AVX512)
+
+static_assert( SimdArchWithTwoBitStore<SimdAVX512, 1>);
+static_assert( SimdArchWithTwoBitStore<SimdAVX512, 2>);
+static_assert(!SimdArchWithTwoBitStore<SimdAVX512, 3>);
+
+#endif
+
+#if defined(FISK_HAS_NEON)
+
+static_assert( SimdArchWithTwoBitStore<SimdNEON, 1>);
+static_assert( SimdArchWithTwoBitStore<SimdNEON, 2>);
+static_assert(!SimdArchWithTwoBitStore<SimdNEON, 3>);
+
+#endif
+
 // =================================================================================================
 //     Helpers
 // =================================================================================================
@@ -212,25 +254,75 @@ static Lanes<Simd> two_bit_codes(Lanes<Simd> lanes)
     return lanes;
 }
 
-template <SimdArch Simd, bool MsbFirst>
-static void check_simd_store_two_bit_codes(Lanes<Simd> const& in)
+// Lanes with 2-bit codes whose packed bytes, see packed_two_bit_codes(), are all different, also
+// across the `vector` vectors of a store of several, so that each byte has to land at its place.
+template <SimdArch Simd>
+static Lanes<Simd> indexed_two_bit_codes(std::size_t vector)
 {
-    // Guard bytes after the output, to check that nothing is written past it.
-    constexpr std::size_t n_bytes = 2 * Simd::lanes;
-    constexpr unsigned char guard = 0xAB;
-    unsigned char out[n_bytes + 16];
-    std::memset(out, guard, sizeof(out));
-    auto const codes = two_bit_codes<Simd>(in);
-    Simd::template store_two_bit_codes<MsbFirst>(
-        from_lanes<Simd>(codes), reinterpret_cast<char*>(out)
-    );
-
-    auto const expected = packed_two_bit_codes<Simd>(codes, MsbFirst);
-    for (std::size_t i = 0; i < n_bytes; ++i) {
-        EXPECT_EQ(out[i], expected[i]);
+    Lanes<Simd> lanes{};
+    for (std::size_t i = 0; i < 8 * Simd::lanes; ++i) {
+        // An odd factor maps the up to 256 positions of the packed bytes to distinct values.
+        auto const byte = (37 * (vector * 2 * Simd::lanes + i / 4)) % 256;
+        std::uint64_t const code = (byte >> (2 * (i % 4))) & 0x3;
+        lanes[i / 8] |= code << (8 * (i % 8));
     }
-    for (std::size_t i = n_bytes; i < sizeof(out); ++i) {
-        EXPECT_EQ(out[i], guard);
+    return lanes;
+}
+
+// The store of `Vectors` vectors at once, see SimdArchWithTwoBitStore: the packed bytes of each
+// vector, one vector after the other. Guard bytes before and after the output check that nothing
+// is written outside of it.
+template <SimdArch Simd, std::size_t Vectors, bool MsbFirst>
+requires SimdArchWithTwoBitStore<Simd, Vectors>
+static void check_simd_store_two_bit_codes(std::array<Lanes<Simd>, Vectors> const& in)
+{
+    constexpr std::size_t vector_bytes = 2 * Simd::lanes;
+    constexpr std::size_t guard_bytes = 64;
+    constexpr unsigned char guard = 0xAB;
+    unsigned char buffer[guard_bytes + Vectors * vector_bytes + guard_bytes];
+    std::memset(buffer, guard, sizeof(buffer));
+    unsigned char* const out = buffer + guard_bytes;
+
+    std::array<Lanes<Simd>, Vectors> codes;
+    for (std::size_t j = 0; j < Vectors; ++j) {
+        codes[j] = two_bit_codes<Simd>(in[j]);
+    }
+    [&]<std::size_t... J>(std::index_sequence<J...>) {
+        Simd::template store_two_bit_codes<MsbFirst>(
+            from_lanes<Simd>(codes[J])..., reinterpret_cast<char*>(out)
+        );
+    }(std::make_index_sequence<Vectors>{});
+
+    for (std::size_t j = 0; j < Vectors; ++j) {
+        auto const expected = packed_two_bit_codes<Simd>(codes[j], MsbFirst);
+        for (std::size_t i = 0; i < vector_bytes; ++i) {
+            EXPECT_EQ(out[j * vector_bytes + i], expected[i]);
+        }
+    }
+    for (std::size_t i = 0; i < guard_bytes; ++i) {
+        EXPECT_EQ(buffer[i], guard);
+        EXPECT_EQ(out[Vectors * vector_bytes + i], guard);
+    }
+}
+
+// The store of `Vectors` vectors, if the arch has it, of the inputs from `r` on, and of indexed
+// codes, see indexed_two_bit_codes(), in both orders of the codes within a byte.
+template <SimdArch Simd, std::size_t Vectors>
+static void check_simd_store_two_bit_codes_from(
+    std::vector<Lanes<Simd>> const& lanes, std::size_t r
+)
+{
+    if constexpr (SimdArchWithTwoBitStore<Simd, Vectors>) {
+        std::array<Lanes<Simd>, Vectors> in;
+        std::array<Lanes<Simd>, Vectors> indexed;
+        for (std::size_t j = 0; j < Vectors; ++j) {
+            in[j] = lanes[(r + j) % lanes.size()];
+            indexed[j] = indexed_two_bit_codes<Simd>(j);
+        }
+        check_simd_store_two_bit_codes<Simd, Vectors, false>(in);
+        check_simd_store_two_bit_codes<Simd, Vectors, true>(in);
+        check_simd_store_two_bit_codes<Simd, Vectors, false>(indexed);
+        check_simd_store_two_bit_codes<Simd, Vectors, true>(indexed);
     }
 }
 
@@ -251,31 +343,6 @@ static void check_simd_lane_shifts(Lanes<Simd> const& in)
             EXPECT_EQ(out_right[i], in[i] >> counts[i]);
             EXPECT_EQ(out_left[i],  in[i] << counts[i]);
         }
-    }
-}
-
-template <SimdArchWithDoubleStore Simd, bool MsbFirst>
-static void check_simd_store_two_bit_codes_double(Lanes<Simd> const& in0, Lanes<Simd> const& in1)
-{
-    // Guard bytes after the output, to check that nothing is written past it.
-    constexpr std::size_t n_bytes = 4 * Simd::lanes;
-    constexpr unsigned char guard = 0xAB;
-    unsigned char out[n_bytes + 16];
-    std::memset(out, guard, sizeof(out));
-    auto const codes0 = two_bit_codes<Simd>(in0);
-    auto const codes1 = two_bit_codes<Simd>(in1);
-    Simd::template store_two_bit_codes<MsbFirst>(
-        from_lanes<Simd>(codes0), from_lanes<Simd>(codes1), reinterpret_cast<char*>(out)
-    );
-
-    auto const expected0 = packed_two_bit_codes<Simd>(codes0, MsbFirst);
-    auto const expected1 = packed_two_bit_codes<Simd>(codes1, MsbFirst);
-    for (std::size_t i = 0; i < n_bytes / 2; ++i) {
-        EXPECT_EQ(out[i], expected0[i]);
-        EXPECT_EQ(out[n_bytes / 2 + i], expected1[i]);
-    }
-    for (std::size_t i = n_bytes; i < sizeof(out); ++i) {
-        EXPECT_EQ(out[i], guard);
     }
 }
 
@@ -378,16 +445,11 @@ static void check_simd_arch()
 
         check_simd_store_truncated<Simd, false>(in);
         check_simd_store_truncated<Simd, true>(in);
-        check_simd_store_two_bit_codes<Simd, false>(in);
-        check_simd_store_two_bit_codes<Simd, true>(in);
+        check_simd_store_two_bit_codes_from<Simd, 1>(lanes, r);
+        check_simd_store_two_bit_codes_from<Simd, 2>(lanes, r);
 
         if constexpr (SimdArchWithByteShuffle<Simd>) {
             check_simd_lookup_low_nibbles<Simd>(in);
-        }
-        if constexpr (SimdArchWithDoubleStore<Simd>) {
-            auto const& other = lanes[(r + 1) % lanes.size()];
-            check_simd_store_two_bit_codes_double<Simd, false>(in, other);
-            check_simd_store_two_bit_codes_double<Simd, true>(in, other);
         }
     }
 }

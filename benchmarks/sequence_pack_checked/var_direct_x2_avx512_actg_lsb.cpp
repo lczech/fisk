@@ -13,7 +13,7 @@ std::uint64_t run_var_checked_direct_x2_avx512_actg_lsb(
     PackedSequenceWithValidity<Encoding::kACTG, Layout::kLSB>& out
 ) {
     pack_sequence_checked(
-        seq, WordEncoderDirectDouble<Encoding::kACTG, Layout::kLSB, SimdAVX512>{}, out
+        seq, WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdAVX512, 2>{}, out
     );
     return 0;
 }

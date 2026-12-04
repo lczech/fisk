@@ -233,7 +233,7 @@ struct SimdAVX2
 static_assert(SimdArch<SimdAVX2>);
 static_assert(SimdArchWithLaneShifts<SimdAVX2>);
 static_assert(SimdArchWithByteShuffle<SimdAVX2>);
-static_assert(SimdArchWithDoubleStore<SimdAVX2>);
+static_assert(SimdArchWithTwoBitStore<SimdAVX2, 2>);
 
 #endif // FISK_HAS_AVX2
 

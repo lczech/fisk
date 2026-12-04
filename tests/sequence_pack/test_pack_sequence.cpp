@@ -32,7 +32,7 @@ using namespace fisk;
 // -------------------------------------------------------------------------------------------------
 
 // Every length up to 130, which covers the end of a word (8), of a vector of each arch (16, 32,
-// 64), and of a double step (64, 128) with both of their neighbors, and some longer ones. Each
+// 64), and of a step of two vectors (64, 128) with both of their neighbors, and some longer ones. Each
 // length comes valid only, with invalid bytes of the whole range, and with many hand-picked ones.
 static std::vector<std::string> const& validity_sequences()
 {
@@ -117,6 +117,15 @@ static void check_pack_sequence_checked_all()
     check_pack_sequence_checked<Encoder<Encoding::kACTG, Layout::kMSB, Simd>>();
 }
 
+// WordEncoderDirect with `Vectors` vectors per step, as a template of the Encoding, Layout, and
+// arch, for check_pack_sequence_checked_all().
+template <std::size_t Vectors>
+struct DirectWith
+{
+    template <Encoding E, Layout L, typename Simd>
+    using type = WordEncoderDirect<E, L, Simd, Vectors>;
+};
+
 // =================================================================================================
 //     Compile-Time Conventions
 // =================================================================================================
@@ -183,7 +192,7 @@ TEST(SequencePackPackSequence, CheckedScalar)
 {
     check_pack_sequence_checked_all<WordEncoderButterfly, SimdScalar>();
     check_pack_sequence_checked_all<WordEncoderFold, SimdScalar>();
-    check_pack_sequence_checked_all<WordEncoderDirect, SimdScalar>();
+    check_pack_sequence_checked_all<DirectWith<1>::type, SimdScalar>();
     #if defined(FISK_HAS_BMI2)
     check_pack_sequence_checked_all<WordEncoderPext, SimdScalar>();
     #endif
@@ -195,9 +204,9 @@ TEST(SequencePackPackSequence, CheckedSse2)
 {
     check_pack_sequence_checked_all<WordEncoderButterfly, SimdSSE2>();
     check_pack_sequence_checked_all<WordEncoderFold, SimdSSE2>();
-    check_pack_sequence_checked_all<WordEncoderDirect, SimdSSE2>();
+    check_pack_sequence_checked_all<DirectWith<1>::type, SimdSSE2>();
     #if defined(FISK_HAS_SSSE3)
-    check_pack_sequence_checked_all<WordEncoderDirectDouble, SimdSSE2>();
+    check_pack_sequence_checked_all<DirectWith<2>::type, SimdSSE2>();
     #endif
     #if defined(FISK_HAS_BMI2)
     check_pack_sequence_checked_all<WordEncoderPext, SimdSSE2>();
@@ -212,8 +221,8 @@ TEST(SequencePackPackSequence, CheckedAvx2)
 {
     check_pack_sequence_checked_all<WordEncoderButterfly, SimdAVX2>();
     check_pack_sequence_checked_all<WordEncoderFold, SimdAVX2>();
-    check_pack_sequence_checked_all<WordEncoderDirect, SimdAVX2>();
-    check_pack_sequence_checked_all<WordEncoderDirectDouble, SimdAVX2>();
+    check_pack_sequence_checked_all<DirectWith<1>::type, SimdAVX2>();
+    check_pack_sequence_checked_all<DirectWith<2>::type, SimdAVX2>();
     #if defined(FISK_HAS_BMI2)
     check_pack_sequence_checked_all<WordEncoderPext, SimdAVX2>();
     #endif
@@ -227,8 +236,8 @@ TEST(SequencePackPackSequence, CheckedAvx512)
 {
     check_pack_sequence_checked_all<WordEncoderButterfly, SimdAVX512>();
     check_pack_sequence_checked_all<WordEncoderFold, SimdAVX512>();
-    check_pack_sequence_checked_all<WordEncoderDirect, SimdAVX512>();
-    check_pack_sequence_checked_all<WordEncoderDirectDouble, SimdAVX512>();
+    check_pack_sequence_checked_all<DirectWith<1>::type, SimdAVX512>();
+    check_pack_sequence_checked_all<DirectWith<2>::type, SimdAVX512>();
     #if defined(FISK_HAS_BMI2)
     check_pack_sequence_checked_all<WordEncoderPext, SimdAVX512>();
     #endif
@@ -242,8 +251,8 @@ TEST(SequencePackPackSequence, CheckedNeon)
 {
     check_pack_sequence_checked_all<WordEncoderButterfly, SimdNEON>();
     check_pack_sequence_checked_all<WordEncoderFold, SimdNEON>();
-    check_pack_sequence_checked_all<WordEncoderDirect, SimdNEON>();
-    check_pack_sequence_checked_all<WordEncoderDirectDouble, SimdNEON>();
+    check_pack_sequence_checked_all<DirectWith<1>::type, SimdNEON>();
+    check_pack_sequence_checked_all<DirectWith<2>::type, SimdNEON>();
 }
 
 #endif

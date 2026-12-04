@@ -238,7 +238,7 @@ struct SimdNEON
 static_assert(SimdArch<SimdNEON>);
 static_assert(SimdArchWithLaneShifts<SimdNEON>);
 static_assert(SimdArchWithByteShuffle<SimdNEON>);
-static_assert(SimdArchWithDoubleStore<SimdNEON>);
+static_assert(SimdArchWithTwoBitStore<SimdNEON, 2>);
 
 #endif // FISK_HAS_NEON
 

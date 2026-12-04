@@ -291,7 +291,7 @@ static_assert(WordEncoderFold<Encoding::kACGT, Layout::kMSB, SimdSSE2>::lanes ==
 
 #if defined(FISK_HAS_SSSE3)
 
-static_assert(WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdSSE2>::lanes == 4);
+static_assert(WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdSSE2, 2>::lanes == 4);
 
 #endif
 
@@ -302,8 +302,8 @@ static_assert(WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdSSE2>::
 static_assert(WordEncoderButterfly<Encoding::kACGT, Layout::kMSB, SimdAVX2>::lanes == 4);
 static_assert(WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdAVX2>::lanes == 4);
 static_assert(WordEncoderFold<Encoding::kACGT, Layout::kMSB, SimdAVX2>::lanes == 4);
-static_assert(WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdAVX2>::lanes == 8);
-static_assert( WordEncoder<WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdAVX2>>);
+static_assert(WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdAVX2, 2>::lanes == 8);
+static_assert( WordEncoder<WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdAVX2, 2>>);
 
 #endif
 
@@ -312,7 +312,7 @@ static_assert( WordEncoder<WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB
 static_assert(WordEncoderButterfly<Encoding::kACGT, Layout::kMSB, SimdAVX512>::lanes == 8);
 static_assert(WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdAVX512>::lanes == 8);
 static_assert(WordEncoderFold<Encoding::kACGT, Layout::kMSB, SimdAVX512>::lanes == 8);
-static_assert(WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdAVX512>::lanes == 16);
+static_assert(WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdAVX512, 2>::lanes == 16);
 
 #endif
 
@@ -321,7 +321,7 @@ static_assert(WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdAVX512>
 static_assert(WordEncoderButterfly<Encoding::kACGT, Layout::kMSB, SimdNEON>::lanes == 2);
 static_assert(WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdNEON>::lanes == 2);
 static_assert(WordEncoderFold<Encoding::kACGT, Layout::kMSB, SimdNEON>::lanes == 2);
-static_assert(WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdNEON>::lanes == 4);
+static_assert(WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdNEON, 2>::lanes == 4);
 
 #endif
 
@@ -475,46 +475,46 @@ TEST(SequencePackWordEncoder, Sse2FoldAcgtMsb)
     check_word_encoder<WordEncoderFold<Encoding::kACGT, Layout::kMSB, SimdSSE2>>();
 }
 
-TEST(SequencePackWordEncoder, Sse2DirectActgLsb)
+TEST(SequencePackWordEncoder, Sse2DirectX1ActgLsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdSSE2>>();
 }
 
-TEST(SequencePackWordEncoder, Sse2DirectActgMsb)
+TEST(SequencePackWordEncoder, Sse2DirectX1ActgMsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kMSB, SimdSSE2>>();
 }
 
-TEST(SequencePackWordEncoder, Sse2DirectAcgtLsb)
+TEST(SequencePackWordEncoder, Sse2DirectX1AcgtLsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kLSB, SimdSSE2>>();
 }
 
-TEST(SequencePackWordEncoder, Sse2DirectAcgtMsb)
+TEST(SequencePackWordEncoder, Sse2DirectX1AcgtMsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdSSE2>>();
 }
 
 #if defined(FISK_HAS_SSSE3)
 
-TEST(SequencePackWordEncoder, Sse2DirectDoubleActgLsb)
+TEST(SequencePackWordEncoder, Sse2DirectX2ActgLsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACTG, Layout::kLSB, SimdSSE2>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdSSE2, 2>>();
 }
 
-TEST(SequencePackWordEncoder, Sse2DirectDoubleActgMsb)
+TEST(SequencePackWordEncoder, Sse2DirectX2ActgMsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACTG, Layout::kMSB, SimdSSE2>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kMSB, SimdSSE2, 2>>();
 }
 
-TEST(SequencePackWordEncoder, Sse2DirectDoubleAcgtLsb)
+TEST(SequencePackWordEncoder, Sse2DirectX2AcgtLsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACGT, Layout::kLSB, SimdSSE2>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kLSB, SimdSSE2, 2>>();
 }
 
-TEST(SequencePackWordEncoder, Sse2DirectDoubleAcgtMsb)
+TEST(SequencePackWordEncoder, Sse2DirectX2AcgtMsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdSSE2>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdSSE2, 2>>();
 }
 
 #endif
@@ -587,44 +587,44 @@ TEST(SequencePackWordEncoder, Avx2FoldAcgtMsb)
     check_word_encoder<WordEncoderFold<Encoding::kACGT, Layout::kMSB, SimdAVX2>>();
 }
 
-TEST(SequencePackWordEncoder, Avx2DirectActgLsb)
+TEST(SequencePackWordEncoder, Avx2DirectX1ActgLsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdAVX2>>();
 }
 
-TEST(SequencePackWordEncoder, Avx2DirectActgMsb)
+TEST(SequencePackWordEncoder, Avx2DirectX1ActgMsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kMSB, SimdAVX2>>();
 }
 
-TEST(SequencePackWordEncoder, Avx2DirectAcgtLsb)
+TEST(SequencePackWordEncoder, Avx2DirectX1AcgtLsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kLSB, SimdAVX2>>();
 }
 
-TEST(SequencePackWordEncoder, Avx2DirectAcgtMsb)
+TEST(SequencePackWordEncoder, Avx2DirectX1AcgtMsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdAVX2>>();
 }
 
-TEST(SequencePackWordEncoder, Avx2DirectDoubleActgLsb)
+TEST(SequencePackWordEncoder, Avx2DirectX2ActgLsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACTG, Layout::kLSB, SimdAVX2>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdAVX2, 2>>();
 }
 
-TEST(SequencePackWordEncoder, Avx2DirectDoubleActgMsb)
+TEST(SequencePackWordEncoder, Avx2DirectX2ActgMsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACTG, Layout::kMSB, SimdAVX2>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kMSB, SimdAVX2, 2>>();
 }
 
-TEST(SequencePackWordEncoder, Avx2DirectDoubleAcgtLsb)
+TEST(SequencePackWordEncoder, Avx2DirectX2AcgtLsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACGT, Layout::kLSB, SimdAVX2>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kLSB, SimdAVX2, 2>>();
 }
 
-TEST(SequencePackWordEncoder, Avx2DirectDoubleAcgtMsb)
+TEST(SequencePackWordEncoder, Avx2DirectX2AcgtMsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdAVX2>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdAVX2, 2>>();
 }
 
 #if defined(FISK_HAS_BMI2)
@@ -695,44 +695,44 @@ TEST(SequencePackWordEncoder, Avx512FoldAcgtMsb)
     check_word_encoder<WordEncoderFold<Encoding::kACGT, Layout::kMSB, SimdAVX512>>();
 }
 
-TEST(SequencePackWordEncoder, Avx512DirectActgLsb)
+TEST(SequencePackWordEncoder, Avx512DirectX1ActgLsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdAVX512>>();
 }
 
-TEST(SequencePackWordEncoder, Avx512DirectActgMsb)
+TEST(SequencePackWordEncoder, Avx512DirectX1ActgMsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kMSB, SimdAVX512>>();
 }
 
-TEST(SequencePackWordEncoder, Avx512DirectAcgtLsb)
+TEST(SequencePackWordEncoder, Avx512DirectX1AcgtLsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kLSB, SimdAVX512>>();
 }
 
-TEST(SequencePackWordEncoder, Avx512DirectAcgtMsb)
+TEST(SequencePackWordEncoder, Avx512DirectX1AcgtMsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdAVX512>>();
 }
 
-TEST(SequencePackWordEncoder, Avx512DirectDoubleActgLsb)
+TEST(SequencePackWordEncoder, Avx512DirectX2ActgLsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACTG, Layout::kLSB, SimdAVX512>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdAVX512, 2>>();
 }
 
-TEST(SequencePackWordEncoder, Avx512DirectDoubleActgMsb)
+TEST(SequencePackWordEncoder, Avx512DirectX2ActgMsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACTG, Layout::kMSB, SimdAVX512>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kMSB, SimdAVX512, 2>>();
 }
 
-TEST(SequencePackWordEncoder, Avx512DirectDoubleAcgtLsb)
+TEST(SequencePackWordEncoder, Avx512DirectX2AcgtLsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACGT, Layout::kLSB, SimdAVX512>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kLSB, SimdAVX512, 2>>();
 }
 
-TEST(SequencePackWordEncoder, Avx512DirectDoubleAcgtMsb)
+TEST(SequencePackWordEncoder, Avx512DirectX2AcgtMsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdAVX512>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdAVX512, 2>>();
 }
 
 #if defined(FISK_HAS_BMI2)
@@ -803,44 +803,44 @@ TEST(SequencePackWordEncoder, NeonFoldAcgtMsb)
     check_word_encoder<WordEncoderFold<Encoding::kACGT, Layout::kMSB, SimdNEON>>();
 }
 
-TEST(SequencePackWordEncoder, NeonDirectActgLsb)
+TEST(SequencePackWordEncoder, NeonDirectX1ActgLsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdNEON>>();
 }
 
-TEST(SequencePackWordEncoder, NeonDirectActgMsb)
+TEST(SequencePackWordEncoder, NeonDirectX1ActgMsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kMSB, SimdNEON>>();
 }
 
-TEST(SequencePackWordEncoder, NeonDirectAcgtLsb)
+TEST(SequencePackWordEncoder, NeonDirectX1AcgtLsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kLSB, SimdNEON>>();
 }
 
-TEST(SequencePackWordEncoder, NeonDirectAcgtMsb)
+TEST(SequencePackWordEncoder, NeonDirectX1AcgtMsb)
 {
     check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdNEON>>();
 }
 
-TEST(SequencePackWordEncoder, NeonDirectDoubleActgLsb)
+TEST(SequencePackWordEncoder, NeonDirectX2ActgLsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACTG, Layout::kLSB, SimdNEON>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdNEON, 2>>();
 }
 
-TEST(SequencePackWordEncoder, NeonDirectDoubleActgMsb)
+TEST(SequencePackWordEncoder, NeonDirectX2ActgMsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACTG, Layout::kMSB, SimdNEON>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACTG, Layout::kMSB, SimdNEON, 2>>();
 }
 
-TEST(SequencePackWordEncoder, NeonDirectDoubleAcgtLsb)
+TEST(SequencePackWordEncoder, NeonDirectX2AcgtLsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACGT, Layout::kLSB, SimdNEON>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kLSB, SimdNEON, 2>>();
 }
 
-TEST(SequencePackWordEncoder, NeonDirectDoubleAcgtMsb)
+TEST(SequencePackWordEncoder, NeonDirectX2AcgtMsb)
 {
-    check_word_encoder<WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdNEON>>();
+    check_word_encoder<WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdNEON, 2>>();
 }
 
 #endif

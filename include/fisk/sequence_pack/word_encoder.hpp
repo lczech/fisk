@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 #include "fisk/util/intrinsics.hpp"
 #include "fisk/simd/simd.hpp"
@@ -33,8 +34,7 @@ namespace fisk {
 // of each word together: the former with shifts and masks, the latter with instructions specific
 // to the SIMD arch, which makes it the fastest of them. All are templated on a SIMD arch
 // (simd/simd.hpp), with which they encode `lanes` words at once; WordEncoderPext still uses one
-// PEXT per word. WordEncoderDirectDouble is a variant of WordEncoderDirect that processes two
-// vectors of the arch per step.
+// PEXT per word. WordEncoderDirect can process several vectors of the arch per step.
 //
 // For pack_sequence_checked(), they also store which characters are valid nucleotides, one
 // bit each, see valid_nucleotide_bits(). That only depends on the loaded characters, so that their
@@ -603,48 +603,68 @@ private:
  * looked up in a table. For invalid characters of 128 and above, this can give a different code
  * than the other word encoders do.
  *
+ * Each step processes `Vectors` vectors of the arch, and `lanes` is accordingly that many times
+ * the lanes of the arch. Storing the packed bytes of several vectors together takes fewer
+ * instructions per vector than storing them one after the other, see SimdArchWithTwoBitStore,
+ * for the archs that can. Sequences shorter than one step are packed one word at a time.
+ *
  * As for WordEncoderButterfly, the call operator on a whole `simd_vector` processes `lanes` words
  * at once, and the one on a single word the rest.
  */
-template <Encoding E, Layout L, SimdArch Simd = SimdScalar>
+template <Encoding E, Layout L, SimdArch Simd = SimdScalar, std::size_t Vectors = 1>
+requires SimdArchWithTwoBitStore<Simd, Vectors>
 struct WordEncoderDirect
 {
     static constexpr Encoding encoding = E;
     static constexpr Layout layout = L;
-    static constexpr std::size_t lanes = Simd::lanes;
-    using simd_vector = typename Simd::simd_vector;
+    static constexpr std::size_t vectors = Vectors;
+    static constexpr std::size_t lanes = Vectors * Simd::lanes;
+
+    // The vectors of one step. Not a std::array, as GCC warns about vector types as template
+    // arguments.
+    struct simd_vector
+    {
+        typename Simd::simd_vector v[Vectors];
+    };
 
     static simd_vector load_unaligned(void const* a) noexcept
     {
-        return Simd::load_unaligned(a);
+        simd_vector x;
+        for (std::size_t i = 0; i < Vectors; ++i) {
+            x.v[i] = Simd::load_unaligned(static_cast<char const*>(a) + 8 * Simd::lanes * i);
+        }
+        return x;
     }
 
     // Each byte holds the code of its nucleotide, see the call operator below.
-    static void store_packed(simd_vector const& v, char* out) noexcept
+    static void store_packed(simd_vector const& x, char* out) noexcept
     {
-        if constexpr (L == Layout::kMSB) {
-            Simd::template store_two_bit_codes<true>(v, out);
-        } else if constexpr (L == Layout::kLSB) {
-            Simd::template store_two_bit_codes<false>(v, out);
-        } else {
-            static_assert(
-                detail::dependent_false_v<L>,
-                "Unhandled Layout in WordEncoderDirect::store_packed()"
-            );
-        }
+        static_assert(
+            L == Layout::kMSB || L == Layout::kLSB,
+            "Unhandled Layout in WordEncoderDirect::store_packed()"
+        );
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            Simd::template store_two_bit_codes<L == Layout::kMSB>(x.v[I]..., out);
+        }(std::make_index_sequence<Vectors>{});
     }
 
-    static void store_valid_bits(simd_vector const& v, std::uint8_t* out) noexcept
+    static void store_valid_bits(simd_vector const& x, std::uint8_t* out) noexcept
     {
-        detail::store_valid_nucleotide_bits<Simd>(v, out);
+        for (std::size_t i = 0; i < Vectors; ++i) {
+            detail::store_valid_nucleotide_bits<Simd>(x.v[i], out + Simd::lanes * i);
+        }
     }
 
     // For SimdScalar, the vector is a single word, which is encoded by the call operator below.
     FISK_ALWAYS_INLINE
-    simd_vector operator()(simd_vector x) const noexcept
+    simd_vector operator()(simd_vector const& x) const noexcept
     requires (lanes > 1)
     {
-        return detail::nucleotide_code_bytes<E, Simd>(x);
+        simd_vector codes;
+        for (std::size_t i = 0; i < Vectors; ++i) {
+            codes.v[i] = detail::nucleotide_code_bytes<E, Simd>(x.v[i]);
+        }
+        return codes;
     }
 
     FISK_ALWAYS_INLINE
@@ -656,94 +676,27 @@ struct WordEncoderDirect
     }
 };
 
-// -----------------------------------------------------------------------------
-//     Word Encoder Direct Double
-// -----------------------------------------------------------------------------
-
-/**
- * @brief Same as WordEncoderDirect, but processing two vectors of the SIMD arch per step.
- *
- * Storing the packed bytes of two vectors together takes fewer instructions than storing them one
- * after the other, see the overload of `store_two_bit_codes()` for two vectors in simd/simd.hpp.
- * This is only available for the archs that have that overload, see SimdArchWithDoubleStore, and
- * is then the fastest word encoder for long sequences.
- *
- * The `simd_vector` here holds two vectors of the arch, and `lanes` is accordingly twice that of
- * the arch. Sequences shorter than such a pair are packed one word at a time, which makes this
- * slower than WordEncoderDirect for some short sequences.
- */
-template <Encoding E, Layout L, SimdArchWithDoubleStore Simd>
-struct WordEncoderDirectDouble : WordEncoderDirect<E, L, Simd>
-{
-    static constexpr std::size_t lanes = 2 * Simd::lanes;
-
-    // Not a std::array, as GCC warns about vector types as template arguments.
-    struct simd_vector
-    {
-        typename Simd::simd_vector v[2];
-    };
-
-    static simd_vector load_unaligned(void const* a) noexcept
-    {
-        return {{
-            Simd::load_unaligned(a),
-            Simd::load_unaligned(static_cast<char const*>(a) + 8 * Simd::lanes)
-        }};
-    }
-
-    static void store_packed(simd_vector const& v, char* out) noexcept
-    {
-        if constexpr (L == Layout::kMSB) {
-            Simd::template store_two_bit_codes<true>(v.v[0], v.v[1], out);
-        } else if constexpr (L == Layout::kLSB) {
-            Simd::template store_two_bit_codes<false>(v.v[0], v.v[1], out);
-        } else {
-            static_assert(
-                detail::dependent_false_v<L>,
-                "Unhandled Layout in WordEncoderDirectDouble::store_packed()"
-            );
-        }
-    }
-
-    static void store_valid_bits(simd_vector const& v, std::uint8_t* out) noexcept
-    {
-        detail::store_valid_nucleotide_bits<Simd>(v.v[0], out);
-        detail::store_valid_nucleotide_bits<Simd>(v.v[1], out + Simd::lanes);
-    }
-
-    FISK_ALWAYS_INLINE
-    simd_vector operator()(simd_vector const& x) const noexcept
-    {
-        return {{
-            detail::nucleotide_code_bytes<E, Simd>(x.v[0]),
-            detail::nucleotide_code_bytes<E, Simd>(x.v[1])
-        }};
-    }
-
-    // The call operator on a single word.
-    using WordEncoderDirect<E, L, Simd>::operator();
-};
-
 // =================================================================================================
 //     Default Word Encoder
 // =================================================================================================
 
 /**
- * @brief The fastest word encoder of the build for long sequences: WordEncoderDirectDouble with
- * AVX2 or Neon, else with SSE2 (whose double store needs SSSE3), else WordEncoderButterfly.
+ * @brief The fastest word encoder of the build for long sequences: WordEncoderDirect with two
+ * vectors per step with AVX2 or Neon, else with SSE2 (whose store of two vectors needs SSSE3),
+ * else WordEncoderButterfly.
  *
  * The packing functions without an encoder argument and for_each_kmer() and
  * for_each_spaced_kmer() pack with it.
  */
 #if defined(FISK_HAS_AVX2)
 template <Encoding E, Layout L>
-using DefaultWordEncoder = WordEncoderDirectDouble<E, L, SimdAVX2>;
+using DefaultWordEncoder = WordEncoderDirect<E, L, SimdAVX2, 2>;
 #elif defined(FISK_HAS_NEON)
 template <Encoding E, Layout L>
-using DefaultWordEncoder = WordEncoderDirectDouble<E, L, SimdNEON>;
+using DefaultWordEncoder = WordEncoderDirect<E, L, SimdNEON, 2>;
 #elif defined(FISK_HAS_SSSE3)
 template <Encoding E, Layout L>
-using DefaultWordEncoder = WordEncoderDirectDouble<E, L, SimdSSE2>;
+using DefaultWordEncoder = WordEncoderDirect<E, L, SimdSSE2, 2>;
 #else
 template <Encoding E, Layout L>
 using DefaultWordEncoder = WordEncoderButterfly<E, L>;

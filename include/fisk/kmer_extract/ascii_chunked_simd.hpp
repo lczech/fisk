@@ -90,7 +90,7 @@ inline void for_each_kmer_ascii_chunked_simd(
  *
  * @param seq        Input sequence.
  * @param k          K-mer size, in [1, 32].
- * @param encoder    Word encoder selecting the Encoding and Layout, e.g. WordEncoderDirectDouble
+ * @param encoder    Word encoder selecting the Encoding and Layout, e.g. WordEncoderDirect
  *                   or WordEncoderPext (sequence_pack/word_encoder.hpp).
  * @param scratch    Reusable temporary packed storage for this call.
  * @param func       Callback function to be called for each vector of k-mers.

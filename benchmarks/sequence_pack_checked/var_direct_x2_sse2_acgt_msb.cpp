@@ -13,7 +13,7 @@ std::uint64_t run_var_checked_direct_x2_sse2_acgt_msb(
     PackedSequenceWithValidity<Encoding::kACGT, Layout::kMSB>& out
 ) {
     pack_sequence_checked(
-        seq, WordEncoderDirectDouble<Encoding::kACGT, Layout::kMSB, SimdSSE2>{}, out
+        seq, WordEncoderDirect<Encoding::kACGT, Layout::kMSB, SimdSSE2, 2>{}, out
     );
     return 0;
 }
