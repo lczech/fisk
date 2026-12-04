@@ -902,6 +902,7 @@ VARIANT_PARTS = {
         "direct"    : "Direct",
         "direct_x1" : "Direct ×1",
         "direct_x2" : "Direct ×2",
+        "direct_x4" : "Direct ×4",
         "fold"          : "fold",
         # Bit extraction
         "pext"                  : "PEXT",
@@ -1504,9 +1505,10 @@ SEQUENCE_PACK_ORDER = [
     "pext_scalar", "pext_sse2", "pext_avx2", "pext_avx512",
     "butterfly_scalar", "butterfly_sse2", "butterfly_avx2", "butterfly_avx512", "butterfly_neon",
     "fold_scalar", "fold_sse2", "fold_avx2", "fold_avx512", "fold_neon",
-    "direct_scalar", "direct_x1_sse2", "direct_x2_sse2",
-    "direct_x1_avx2", "direct_x2_avx2", "direct_x1_avx512", "direct_x2_avx512",
-    "direct_x1_neon", "direct_x2_neon",
+    "direct_scalar", "direct_x1_sse2", "direct_x2_sse2", "direct_x4_sse2",
+    "direct_x1_avx2", "direct_x2_avx2", "direct_x4_avx2",
+    "direct_x1_avx512", "direct_x2_avx512", "direct_x4_avx512",
+    "direct_x1_neon", "direct_x2_neon", "direct_x4_neon",
 ]
 
 # Explicit focused selection, easy to trim after collecting measurements.
@@ -1520,10 +1522,10 @@ SEQUENCE_PACK_FOCUSED = [
     "cute_movemask",
     "direct_scalar",
     "pext_scalar",
-    "direct_x1_sse2", "direct_x2_sse2",
-    "direct_x1_avx2", "direct_x2_avx2",
-    "direct_x1_avx512", "direct_x2_avx512",
-    "direct_x1_neon", "direct_x2_neon",
+    "direct_x1_sse2", "direct_x2_sse2", "direct_x4_sse2",
+    "direct_x1_avx2", "direct_x2_avx2", "direct_x4_avx2",
+    "direct_x1_avx512", "direct_x2_avx512", "direct_x4_avx512",
+    "direct_x1_neon", "direct_x2_neon", "direct_x4_neon",
 ]
 
 BENCHMARK_RENAMES.update({
@@ -1561,6 +1563,7 @@ def _register_sequence_pack_colors():
     for arch in ["sse2", "avx2", "avx512", "neon"]:
         SEQUENCE_PACK_COLORS[f"direct_x1_{arch}"] = "#3182BD"
         SEQUENCE_PACK_COLORS[f"direct_x2_{arch}"] = "#08519C"
+        SEQUENCE_PACK_COLORS[f"direct_x4_{arch}"] = "#08306B"
 
 
 _register_sequence_pack_colors()

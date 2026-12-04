@@ -207,15 +207,39 @@ struct SimdNEON
     template <bool MsbFirst>
     static void store_two_bit_codes(simd_vector v0, simd_vector v1, char* out) noexcept
     {
+        vst1_u8(
+            reinterpret_cast<std::uint8_t*>(out), vmovn_u16(two_bit_code_words_<MsbFirst>(v0, v1))
+        );
+    }
+
+    // Same as store_two_bit_codes() for two vectors, but for four at once. The last narrowing
+    // merges the packed bytes of both pairs into one vector.
+    template <bool MsbFirst>
+    static void store_two_bit_codes(
+        simd_vector v0, simd_vector v1, simd_vector v2, simd_vector v3, char* out
+    ) noexcept
+    {
+        vst1q_u8(
+            reinterpret_cast<std::uint8_t*>(out),
+            vmovn_high_u16(
+                vmovn_u16(two_bit_code_words_<MsbFirst>(v0, v1)),
+                two_bit_code_words_<MsbFirst>(v2, v3)
+            )
+        );
+    }
+
+    // The packed byte of each 32-bit element of two vectors, see store_two_bit_codes(), in the
+    // low bytes of the 16-bit elements of one: those of `v0`, then of `v1`.
+    template <bool MsbFirst>
+    static uint16x8_t two_bit_code_words_(simd_vector v0, simd_vector v1) noexcept
+    {
         uint32x4_t const quads0 = two_bit_code_quads_<MsbFirst>(v0);
         uint32x4_t const quads1 = two_bit_code_quads_<MsbFirst>(v1);
-        uint16x8_t words;
         if constexpr (MsbFirst) {
-            words = vshrn_high_n_u32(vshrn_n_u32(quads0, 16), quads1, 16);
+            return vshrn_high_n_u32(vshrn_n_u32(quads0, 16), quads1, 16);
         } else {
-            words = vmovn_high_u32(vmovn_u32(quads0), quads1);
+            return vmovn_high_u32(vmovn_u32(quads0), quads1);
         }
-        vst1_u8(reinterpret_cast<std::uint8_t*>(out), vmovn_u16(words));
     }
 
     // The packed byte of each 32-bit element, see store_two_bit_codes().
@@ -239,6 +263,7 @@ static_assert(SimdArch<SimdNEON>);
 static_assert(SimdArchWithLaneShifts<SimdNEON>);
 static_assert(SimdArchWithByteShuffle<SimdNEON>);
 static_assert(SimdArchWithTwoBitStore<SimdNEON, 2>);
+static_assert(SimdArchWithTwoBitStore<SimdNEON, 4>);
 
 #endif // FISK_HAS_NEON
 

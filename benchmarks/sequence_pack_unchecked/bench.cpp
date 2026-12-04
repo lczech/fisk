@@ -106,6 +106,12 @@ void bench_sequence_pack_unchecked(
                     return run_var_unchecked_direct_x2_sse2_acgt_lsb(seq, out);
                 }
             ),
+            bench(
+                "direct_x4_sse2",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_sse2_acgt_lsb(seq, out);
+                }
+            ),
             #endif
             #endif
             #if defined(FISK_HAS_AVX2)
@@ -131,6 +137,12 @@ void bench_sequence_pack_unchecked(
                 "direct_x2_avx2",
                 [&](InputSequence const& seq) {
                     return run_var_unchecked_direct_x2_avx2_acgt_lsb(seq, out);
+                }
+            ),
+            bench(
+                "direct_x4_avx2",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_avx2_acgt_lsb(seq, out);
                 }
             ),
             #endif
@@ -159,6 +171,12 @@ void bench_sequence_pack_unchecked(
                     return run_var_unchecked_direct_x2_avx512_acgt_lsb(seq, out);
                 }
             ),
+            bench(
+                "direct_x4_avx512",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_avx512_acgt_lsb(seq, out);
+                }
+            ),
             #endif
             #if defined(FISK_HAS_NEON)
             bench(
@@ -183,6 +201,12 @@ void bench_sequence_pack_unchecked(
                 "direct_x2_neon",
                 [&](InputSequence const& seq) {
                     return run_var_unchecked_direct_x2_neon_acgt_lsb(seq, out);
+                }
+            ),
+            bench(
+                "direct_x4_neon",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_neon_acgt_lsb(seq, out);
                 }
             ),
             #endif
@@ -277,6 +301,12 @@ void bench_sequence_pack_unchecked(
                     return run_var_unchecked_direct_x2_sse2_acgt_msb(seq, out);
                 }
             ),
+            bench(
+                "direct_x4_sse2",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_sse2_acgt_msb(seq, out);
+                }
+            ),
             #endif
             #endif
             #if defined(FISK_HAS_AVX2)
@@ -302,6 +332,12 @@ void bench_sequence_pack_unchecked(
                 "direct_x2_avx2",
                 [&](InputSequence const& seq) {
                     return run_var_unchecked_direct_x2_avx2_acgt_msb(seq, out);
+                }
+            ),
+            bench(
+                "direct_x4_avx2",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_avx2_acgt_msb(seq, out);
                 }
             ),
             #endif
@@ -330,6 +366,12 @@ void bench_sequence_pack_unchecked(
                     return run_var_unchecked_direct_x2_avx512_acgt_msb(seq, out);
                 }
             ),
+            bench(
+                "direct_x4_avx512",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_avx512_acgt_msb(seq, out);
+                }
+            ),
             #endif
             #if defined(FISK_HAS_NEON)
             bench(
@@ -354,6 +396,12 @@ void bench_sequence_pack_unchecked(
                 "direct_x2_neon",
                 [&](InputSequence const& seq) {
                     return run_var_unchecked_direct_x2_neon_acgt_msb(seq, out);
+                }
+            ),
+            bench(
+                "direct_x4_neon",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_neon_acgt_msb(seq, out);
                 }
             ),
             #endif
@@ -480,6 +528,12 @@ void bench_sequence_pack_unchecked(
                     return run_var_unchecked_direct_x2_sse2_actg_lsb(seq, out);
                 }
             ),
+            bench(
+                "direct_x4_sse2",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_sse2_actg_lsb(seq, out);
+                }
+            ),
             #endif
             #endif
             #if defined(FISK_HAS_AVX2)
@@ -505,6 +559,12 @@ void bench_sequence_pack_unchecked(
                 "direct_x2_avx2",
                 [&](InputSequence const& seq) {
                     return run_var_unchecked_direct_x2_avx2_actg_lsb(seq, out);
+                }
+            ),
+            bench(
+                "direct_x4_avx2",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_avx2_actg_lsb(seq, out);
                 }
             ),
             #endif
@@ -533,6 +593,12 @@ void bench_sequence_pack_unchecked(
                     return run_var_unchecked_direct_x2_avx512_actg_lsb(seq, out);
                 }
             ),
+            bench(
+                "direct_x4_avx512",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_avx512_actg_lsb(seq, out);
+                }
+            ),
             #endif
             #if defined(FISK_HAS_NEON)
             bench(
@@ -557,6 +623,12 @@ void bench_sequence_pack_unchecked(
                 "direct_x2_neon",
                 [&](InputSequence const& seq) {
                     return run_var_unchecked_direct_x2_neon_actg_lsb(seq, out);
+                }
+            ),
+            bench(
+                "direct_x4_neon",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_neon_actg_lsb(seq, out);
                 }
             ),
             #endif
@@ -663,6 +735,12 @@ void bench_sequence_pack_unchecked(
                     return run_var_unchecked_direct_x2_sse2_actg_msb(seq, out);
                 }
             ),
+            bench(
+                "direct_x4_sse2",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_sse2_actg_msb(seq, out);
+                }
+            ),
             #endif
             #endif
             #if defined(FISK_HAS_AVX2)
@@ -688,6 +766,12 @@ void bench_sequence_pack_unchecked(
                 "direct_x2_avx2",
                 [&](InputSequence const& seq) {
                     return run_var_unchecked_direct_x2_avx2_actg_msb(seq, out);
+                }
+            ),
+            bench(
+                "direct_x4_avx2",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_avx2_actg_msb(seq, out);
                 }
             ),
             #endif
@@ -716,6 +800,12 @@ void bench_sequence_pack_unchecked(
                     return run_var_unchecked_direct_x2_avx512_actg_msb(seq, out);
                 }
             ),
+            bench(
+                "direct_x4_avx512",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_avx512_actg_msb(seq, out);
+                }
+            ),
             #endif
             #if defined(FISK_HAS_NEON)
             bench(
@@ -740,6 +830,12 @@ void bench_sequence_pack_unchecked(
                 "direct_x2_neon",
                 [&](InputSequence const& seq) {
                     return run_var_unchecked_direct_x2_neon_actg_msb(seq, out);
+                }
+            ),
+            bench(
+                "direct_x4_neon",
+                [&](InputSequence const& seq) {
+                    return run_var_unchecked_direct_x4_neon_actg_msb(seq, out);
                 }
             ),
             #endif

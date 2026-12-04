@@ -64,6 +64,7 @@ static_assert(BitExtractKernel<BitExtractKernelPext>);
 // for powers of two only, and where the arch has them.
 static_assert( SimdArchWithTwoBitStore<SimdScalar, 1>);
 static_assert(!SimdArchWithTwoBitStore<SimdScalar, 2>);
+static_assert(!SimdArchWithTwoBitStore<SimdScalar, 4>);
 static_assert(!SimdArchWithTwoBitStore<SimdScalar, 0>);
 
 #if defined(FISK_HAS_SSE2)
@@ -71,10 +72,13 @@ static_assert(!SimdArchWithTwoBitStore<SimdScalar, 0>);
 static_assert( SimdArchWithTwoBitStore<SimdSSE2, 1>);
 #if defined(FISK_HAS_SSSE3)
 static_assert( SimdArchWithTwoBitStore<SimdSSE2, 2>);
+static_assert( SimdArchWithTwoBitStore<SimdSSE2, 4>);
 #else
 static_assert(!SimdArchWithTwoBitStore<SimdSSE2, 2>);
+static_assert(!SimdArchWithTwoBitStore<SimdSSE2, 4>);
 #endif
 static_assert(!SimdArchWithTwoBitStore<SimdSSE2, 3>);
+static_assert(!SimdArchWithTwoBitStore<SimdSSE2, 8>);
 
 #endif
 
@@ -83,6 +87,8 @@ static_assert(!SimdArchWithTwoBitStore<SimdSSE2, 3>);
 static_assert( SimdArchWithTwoBitStore<SimdAVX2, 1>);
 static_assert( SimdArchWithTwoBitStore<SimdAVX2, 2>);
 static_assert(!SimdArchWithTwoBitStore<SimdAVX2, 3>);
+static_assert( SimdArchWithTwoBitStore<SimdAVX2, 4>);
+static_assert(!SimdArchWithTwoBitStore<SimdAVX2, 8>);
 
 #endif
 
@@ -91,6 +97,8 @@ static_assert(!SimdArchWithTwoBitStore<SimdAVX2, 3>);
 static_assert( SimdArchWithTwoBitStore<SimdAVX512, 1>);
 static_assert( SimdArchWithTwoBitStore<SimdAVX512, 2>);
 static_assert(!SimdArchWithTwoBitStore<SimdAVX512, 3>);
+static_assert( SimdArchWithTwoBitStore<SimdAVX512, 4>);
+static_assert(!SimdArchWithTwoBitStore<SimdAVX512, 8>);
 
 #endif
 
@@ -99,6 +107,8 @@ static_assert(!SimdArchWithTwoBitStore<SimdAVX512, 3>);
 static_assert( SimdArchWithTwoBitStore<SimdNEON, 1>);
 static_assert( SimdArchWithTwoBitStore<SimdNEON, 2>);
 static_assert(!SimdArchWithTwoBitStore<SimdNEON, 3>);
+static_assert( SimdArchWithTwoBitStore<SimdNEON, 4>);
+static_assert(!SimdArchWithTwoBitStore<SimdNEON, 8>);
 
 #endif
 
@@ -447,6 +457,7 @@ static void check_simd_arch()
         check_simd_store_truncated<Simd, true>(in);
         check_simd_store_two_bit_codes_from<Simd, 1>(lanes, r);
         check_simd_store_two_bit_codes_from<Simd, 2>(lanes, r);
+        check_simd_store_two_bit_codes_from<Simd, 4>(lanes, r);
 
         if constexpr (SimdArchWithByteShuffle<Simd>) {
             check_simd_lookup_low_nibbles<Simd>(in);

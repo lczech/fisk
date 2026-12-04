@@ -172,6 +172,18 @@ std::uint64_t run_var_unchecked_direct_x2_sse2_actg_lsb(
 std::uint64_t run_var_unchecked_direct_x2_sse2_actg_msb(
     InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
+std::uint64_t run_var_unchecked_direct_x4_sse2_acgt_lsb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_sse2_acgt_msb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_sse2_actg_lsb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_sse2_actg_msb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
+);
 #endif
 #endif
 
@@ -222,6 +234,18 @@ std::uint64_t run_var_unchecked_direct_x2_avx2_actg_lsb(
     InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
 );
 std::uint64_t run_var_unchecked_direct_x2_avx2_actg_msb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_avx2_acgt_lsb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_avx2_acgt_msb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_avx2_actg_lsb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_avx2_actg_msb(
     InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
 #endif
@@ -275,6 +299,18 @@ std::uint64_t run_var_unchecked_direct_x2_avx512_actg_lsb(
 std::uint64_t run_var_unchecked_direct_x2_avx512_actg_msb(
     InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
+std::uint64_t run_var_unchecked_direct_x4_avx512_acgt_lsb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_avx512_acgt_msb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_avx512_actg_lsb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_avx512_actg_msb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
+);
 #endif
 
 #if defined(FISK_HAS_NEON)
@@ -324,6 +360,18 @@ std::uint64_t run_var_unchecked_direct_x2_neon_actg_lsb(
     InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
 );
 std::uint64_t run_var_unchecked_direct_x2_neon_actg_msb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_neon_acgt_lsb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACGT, fisk::Layout::kLSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_neon_acgt_msb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACGT, fisk::Layout::kMSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_neon_actg_lsb(
+    InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kLSB>& out
+);
+std::uint64_t run_var_unchecked_direct_x4_neon_actg_msb(
     InputSequence const& seq, fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::kMSB>& out
 );
 #endif

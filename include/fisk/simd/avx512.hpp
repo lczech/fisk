@@ -219,20 +219,49 @@ struct SimdAVX512
     // Same as store_two_bit_codes() for one vector, but for two at once. Narrowing the 16-bit
     // elements of both vectors together saves one of the two narrowing steps. It leaves the four
     // bytes of each 128-bit lane of each vector in separate 32-bit elements, which the final
-    // permutation brings into order.
+    // permutation brings into order, in the lower half of the vector.
     template <bool MsbFirst>
     static void store_two_bit_codes(simd_vector v0, simd_vector v1, char* out) noexcept
+    {
+        __m512i const words = two_bit_code_words_<MsbFirst>(v0, v1);
+        __m512i const bytes = _mm512_packus_epi16(words, words);
+        __m512i const order = _mm512_setr_epi32(
+            0, 4, 8, 12, 1, 5, 9, 13, 0, 0, 0, 0, 0, 0, 0, 0
+        );
+        _mm256_storeu_si256(
+            reinterpret_cast<__m256i*>(out),
+            _mm512_castsi512_si256(_mm512_permutexvar_epi32(order, bytes))
+        );
+    }
+
+    // Same as store_two_bit_codes() for two vectors, but for four at once. The last narrowing
+    // merges the packed bytes of both pairs, which fills the whole vector, instead of truncating
+    // each pair to half a vector. Each 128-bit lane then holds the four bytes of that lane of each
+    // vector, in 32-bit elements that the final permutation brings into order.
+    template <bool MsbFirst>
+    static void store_two_bit_codes(
+        simd_vector v0, simd_vector v1, simd_vector v2, simd_vector v3, char* out
+    ) noexcept
+    {
+        __m512i const bytes = _mm512_packus_epi16(
+            two_bit_code_words_<MsbFirst>(v0, v1), two_bit_code_words_<MsbFirst>(v2, v3)
+        );
+        __m512i const order = _mm512_setr_epi32(
+            0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15
+        );
+        _mm512_storeu_si512(out, _mm512_permutexvar_epi32(order, bytes));
+    }
+
+    // The packed byte of each 32-bit element of two vectors, see store_two_bit_codes(), in the
+    // 16-bit elements of one: per 128-bit lane, those of that lane of `v0`, then of `v1`.
+    template <bool MsbFirst>
+    static __m512i two_bit_code_words_(simd_vector v0, simd_vector v1) noexcept
     {
         __m512i const weights = _mm512_set1_epi32(MsbFirst ? 0x01041040 : 0x40100401);
         __m512i const halves = _mm512_packus_epi16(
             _mm512_maddubs_epi16(v0, weights), _mm512_maddubs_epi16(v1, weights)
         );
-        __m512i const words = _mm512_maddubs_epi16(halves, _mm512_set1_epi8(1));
-        __m256i const bytes = _mm512_cvtepi16_epi8(words);
-        __m256i const order = _mm256_setr_epi32(0, 2, 4, 6, 1, 3, 5, 7);
-        _mm256_storeu_si256(
-            reinterpret_cast<__m256i*>(out), _mm256_permutevar8x32_epi32(bytes, order)
-        );
+        return _mm512_maddubs_epi16(halves, _mm512_set1_epi8(1));
     }
 };
 
@@ -240,6 +269,7 @@ static_assert(SimdArch<SimdAVX512>);
 static_assert(SimdArchWithLaneShifts<SimdAVX512>);
 static_assert(SimdArchWithByteShuffle<SimdAVX512>);
 static_assert(SimdArchWithTwoBitStore<SimdAVX512, 2>);
+static_assert(SimdArchWithTwoBitStore<SimdAVX512, 4>);
 
 #endif // FISK_HAS_AVX512
 

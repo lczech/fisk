@@ -31,19 +31,20 @@ using namespace fisk;
 //     Validity
 // -------------------------------------------------------------------------------------------------
 
-// Every length up to 130, which covers the end of a word (8), of a vector of each arch (16, 32,
-// 64), and of a step of two vectors (64, 128) with both of their neighbors, and some longer ones. Each
-// length comes valid only, with invalid bytes of the whole range, and with many hand-picked ones.
+// Every length up to 520, which covers the end of a word (8), of a vector of each arch (16, 32,
+// 64), and of one and two steps of two and four vectors (up to 256 and 512) with both of their
+// neighbors, and a longer one. Each length comes valid only, with invalid bytes of the whole range,
+// and with many hand-picked ones.
 static std::vector<std::string> const& validity_sequences()
 {
     static std::vector<std::string> const seqs = [] {
         std::vector<std::string> out;
         Splitmix64 rng(3006);
         std::vector<std::size_t> lengths;
-        for (std::size_t len = 0; len <= 130; ++len) {
+        for (std::size_t len = 0; len <= 520; ++len) {
             lengths.push_back(len);
         }
-        lengths.insert(lengths.end(), {255, 256, 257, 1000});
+        lengths.push_back(1000);
         for (std::size_t const len : lengths) {
             out.push_back(random_sequence(rng, len));
             std::string seq = random_sequence(rng, len);
@@ -207,6 +208,7 @@ TEST(SequencePackPackSequence, CheckedSse2)
     check_pack_sequence_checked_all<DirectWith<1>::type, SimdSSE2>();
     #if defined(FISK_HAS_SSSE3)
     check_pack_sequence_checked_all<DirectWith<2>::type, SimdSSE2>();
+    check_pack_sequence_checked_all<DirectWith<4>::type, SimdSSE2>();
     #endif
     #if defined(FISK_HAS_BMI2)
     check_pack_sequence_checked_all<WordEncoderPext, SimdSSE2>();
@@ -223,6 +225,7 @@ TEST(SequencePackPackSequence, CheckedAvx2)
     check_pack_sequence_checked_all<WordEncoderFold, SimdAVX2>();
     check_pack_sequence_checked_all<DirectWith<1>::type, SimdAVX2>();
     check_pack_sequence_checked_all<DirectWith<2>::type, SimdAVX2>();
+    check_pack_sequence_checked_all<DirectWith<4>::type, SimdAVX2>();
     #if defined(FISK_HAS_BMI2)
     check_pack_sequence_checked_all<WordEncoderPext, SimdAVX2>();
     #endif
@@ -238,6 +241,7 @@ TEST(SequencePackPackSequence, CheckedAvx512)
     check_pack_sequence_checked_all<WordEncoderFold, SimdAVX512>();
     check_pack_sequence_checked_all<DirectWith<1>::type, SimdAVX512>();
     check_pack_sequence_checked_all<DirectWith<2>::type, SimdAVX512>();
+    check_pack_sequence_checked_all<DirectWith<4>::type, SimdAVX512>();
     #if defined(FISK_HAS_BMI2)
     check_pack_sequence_checked_all<WordEncoderPext, SimdAVX512>();
     #endif
@@ -253,6 +257,7 @@ TEST(SequencePackPackSequence, CheckedNeon)
     check_pack_sequence_checked_all<WordEncoderFold, SimdNEON>();
     check_pack_sequence_checked_all<DirectWith<1>::type, SimdNEON>();
     check_pack_sequence_checked_all<DirectWith<2>::type, SimdNEON>();
+    check_pack_sequence_checked_all<DirectWith<4>::type, SimdNEON>();
 }
 
 #endif

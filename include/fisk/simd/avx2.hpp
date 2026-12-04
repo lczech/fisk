@@ -216,11 +216,7 @@ struct SimdAVX2
     template <bool MsbFirst>
     static void store_two_bit_codes(simd_vector v0, simd_vector v1, char* out) noexcept
     {
-        __m256i const weights = _mm256_set1_epi32(MsbFirst ? 0x01041040 : 0x40100401);
-        __m256i const halves = _mm256_packus_epi16(
-            _mm256_maddubs_epi16(v0, weights), _mm256_maddubs_epi16(v1, weights)
-        );
-        __m256i const words = _mm256_maddubs_epi16(halves, _mm256_set1_epi8(1));
+        __m256i const words = two_bit_code_words_<MsbFirst>(v0, v1);
         __m256i const bytes = _mm256_packus_epi16(words, words);
         __m256i const order = _mm256_setr_epi32(0, 4, 1, 5, 0, 0, 0, 0);
         _mm_storeu_si128(
@@ -228,12 +224,42 @@ struct SimdAVX2
             _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(bytes, order))
         );
     }
+
+    // Same as store_two_bit_codes() for two vectors, but for four at once. The last narrowing
+    // merges the packed bytes of both pairs, instead of narrowing each pair with itself, so that
+    // the result fills the whole vector.
+    template <bool MsbFirst>
+    static void store_two_bit_codes(
+        simd_vector v0, simd_vector v1, simd_vector v2, simd_vector v3, char* out
+    ) noexcept
+    {
+        __m256i const bytes = _mm256_packus_epi16(
+            two_bit_code_words_<MsbFirst>(v0, v1), two_bit_code_words_<MsbFirst>(v2, v3)
+        );
+        __m256i const order = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
+        _mm256_storeu_si256(
+            reinterpret_cast<__m256i*>(out), _mm256_permutevar8x32_epi32(bytes, order)
+        );
+    }
+
+    // The packed byte of each 32-bit element of two vectors, see store_two_bit_codes(), in the
+    // 16-bit elements of one: per 128-bit half, those of that half of `v0`, then of `v1`.
+    template <bool MsbFirst>
+    static __m256i two_bit_code_words_(simd_vector v0, simd_vector v1) noexcept
+    {
+        __m256i const weights = _mm256_set1_epi32(MsbFirst ? 0x01041040 : 0x40100401);
+        __m256i const halves = _mm256_packus_epi16(
+            _mm256_maddubs_epi16(v0, weights), _mm256_maddubs_epi16(v1, weights)
+        );
+        return _mm256_maddubs_epi16(halves, _mm256_set1_epi8(1));
+    }
 };
 
 static_assert(SimdArch<SimdAVX2>);
 static_assert(SimdArchWithLaneShifts<SimdAVX2>);
 static_assert(SimdArchWithByteShuffle<SimdAVX2>);
 static_assert(SimdArchWithTwoBitStore<SimdAVX2, 2>);
+static_assert(SimdArchWithTwoBitStore<SimdAVX2, 4>);
 
 #endif // FISK_HAS_AVX2
 

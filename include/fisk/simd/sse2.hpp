@@ -287,12 +287,36 @@ struct SimdSSE2
     template <bool MsbFirst>
     static void store_two_bit_codes(simd_vector v0, simd_vector v1, char* out) noexcept
     {
+        __m128i const words = two_bit_code_words_<MsbFirst>(v0, v1);
+        _mm_storel_epi64(reinterpret_cast<__m128i*>(out), _mm_packus_epi16(words, words));
+    }
+
+    // Same as store_two_bit_codes() for two vectors, but for four at once. The last narrowing
+    // merges the packed bytes of both pairs, instead of narrowing each pair with itself, so that
+    // the result fills the whole vector.
+    template <bool MsbFirst>
+    static void store_two_bit_codes(
+        simd_vector v0, simd_vector v1, simd_vector v2, simd_vector v3, char* out
+    ) noexcept
+    {
+        _mm_storeu_si128(
+            reinterpret_cast<__m128i*>(out),
+            _mm_packus_epi16(
+                two_bit_code_words_<MsbFirst>(v0, v1), two_bit_code_words_<MsbFirst>(v2, v3)
+            )
+        );
+    }
+
+    // The packed byte of each 32-bit element of two vectors, see store_two_bit_codes(), in the
+    // 16-bit elements of one: those of `v0`, then of `v1`.
+    template <bool MsbFirst>
+    static __m128i two_bit_code_words_(simd_vector v0, simd_vector v1) noexcept
+    {
         __m128i const weights = _mm_set1_epi32(MsbFirst ? 0x01041040 : 0x40100401);
         __m128i const halves = _mm_packus_epi16(
             _mm_maddubs_epi16(v0, weights), _mm_maddubs_epi16(v1, weights)
         );
-        __m128i const words = _mm_maddubs_epi16(halves, _mm_set1_epi8(1));
-        _mm_storel_epi64(reinterpret_cast<__m128i*>(out), _mm_packus_epi16(words, words));
+        return _mm_maddubs_epi16(halves, _mm_set1_epi8(1));
     }
 
     #endif // FISK_HAS_SSSE3
@@ -302,6 +326,7 @@ static_assert(SimdArch<SimdSSE2>);
 #if defined(FISK_HAS_SSSE3)
 static_assert(SimdArchWithByteShuffle<SimdSSE2>);
 static_assert(SimdArchWithTwoBitStore<SimdSSE2, 2>);
+static_assert(SimdArchWithTwoBitStore<SimdSSE2, 4>);
 #endif
 
 #endif // FISK_HAS_SSE2
