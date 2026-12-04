@@ -66,7 +66,7 @@ for title, entries in GROUPS:
         for f, caption in files:
             if not os.path.exists(f"{OUT}/img/{f}.png"):
                 raise SystemExit(f"missing image {f}")
-            cm = ' class="col"' if f in ("M1", "M1d", "M2", "M2-avx512") else ""
+            cm = ' class="col"' if f in ("M1d", "M2") else ""
             figs.append((f'<p class="meta"><b>{e(f)}</b></p>' if len(files) > 1 else "") + f"<div{cm}>" + img(f) + "</div>")
             figs.append(f"<p><b>Caption (draft{', ' + e(f) if len(files) > 1 else ''}).</b> {e(caption)}</p>")
         figs.append("<figcaption>")
@@ -77,12 +77,12 @@ for title, entries in GROUPS:
             figs.append('<div class="decide"><b>To decide:</b><ul>' + "".join(
                 f"<li>{e(d)}</li>" for d in decide) + "</ul></div>")
         figs.append(selector(code) + "</figcaption></figure>")
-        if code == "S-fg":
+        if code == "M1":
             f = sorted(glob.glob(f"{FIG}/Summaries/human_genome_per_cpu*.png"))[0]
             shutil.copy(f, f"{OUT}/img/human_genome.png")
-            figs.append("<h3>Beside S-fg: the example on the human genome (human_genome)</h3>" + img("human_genome")
+            figs.append("<h3>Beside M1: the example on the human genome (human_genome)</h3>" + img("human_genome")
                         + "<p>The example times one pass of for_each_kmer() and for_each_spaced_kmer() (checked, ACGT, LSB; without reading the file) with a callback that adds up the "
-                          "k-mers (checksum); S-fg is the genome sweep of the benchmark program, in barrier mode, best of 3 passes. The text quotes S-fg.</p>" + selector("human_genome"))
+                          "k-mers (checksum); M1-eight is the genome sweep of the benchmark program, in barrier mode, best of 3 passes. The text quotes the genome sweep.</p>" + selector("human_genome"))
 
 # Tables
 names = sorted(os.path.basename(f)[:-5] for f in glob.glob(f"{DATA}/*.html"))
@@ -274,7 +274,7 @@ hw = ("<table><tr>" + "".join(f"<th>{h}</th>" for h in ("Folder", "CPU", "L1 dat
       + "<p>Compilers:</p><ul>" + "".join(f"<li>{e(cpus[c][0])}: {e('; '.join(v))}</li>" for c, v in compilers.items()) + "</ul>")
 
 page = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>fisk figures v6</title><style>
+<title>fisk figures v7</title><style>
 :root {{ --bg:#fff; --fg:#111; --meta:#666; --line:#ddd; --hi:#fff6d6; --hl:#e8eefc; }}
 @media (prefers-color-scheme: dark) {{ :root {{ --bg:#1b1b1b; --fg:#eee; --meta:#aaa; --line:#444; --hi:#3a3412; --hl:#243046; }} }}
 body {{ background:var(--bg); color:var(--fg); font:15px/1.45 system-ui,sans-serif; max-width:1500px; margin:0 auto; padding:0 16px 80px; }}
@@ -293,14 +293,14 @@ td:first-child,td:nth-child(2) {{ text-align:left; }}
 .sw {{ display:inline-block; margin:6px 14px 6px 0; font-size:13px; vertical-align:top; }} .sw i {{ display:block; width:64px; height:36px; border-radius:4px; }}
 #export {{ width:100%; height:200px; }} code {{ font-size:12px; }}
 .box {{ background:var(--hl); padding:10px 16px; border-radius:8px; }}
-</style></head><body><h1>fisk manuscript figures, v6</h1>
+</style></head><body><h1>fisk manuscript figures, v7</h1>
 <div class="box"><p>Built from commit {COMMIT} (branch plot-rework) with the cleaned results, including the Apple M5 and (in the tables) the M1 Pro. Sizes in cm. All figures and tables are in the barrier mode
 at the fixed point (k = 31, ACGT, LSB, mask set W22L31) where a figure does not say otherwise. Choices and notes are kept in this browser;
 "Export" lists them as text to paste back.</p></div>
 <div class="box"><b>Read first</b><ul>
 <li><b>Ratios with their origin</b> are in the table <a href="#numbers">Numbers</a> (from plot/manuscript_numbers.py), for all runs and for x86 only, and repeated below each figure that shows them.</li>
 <li><b>M5 and the default k-mer algorithm:</b> in barrier mode the scalar loop is faster than the default for most k also on x86; only the sum mode is special to the M5. Visible in S-ka (M5 panel, k up to 29: 10.5 against 5.7 G/s), S-pf (k = 31), and S-pm (all modes).</li>
-<li><b>For the text:</b> contiguous k-mers have no comparison with other tools; a sentence could say that the default is 1.9-3.9x faster than the rolling loop with a lookup table (Numbers). Packing: 1.01-2.0x faster than the fastest variant of cute-nucleotides, 1.9-130x than FastDNA (the upper end is the Ryzen, whose PEXT is microcoded). Cost per position of 9 masks, weight dependence, seconds per genome are in Numbers.</li>
+<li><b>For the text:</b> contiguous k-mers have no comparison with other tools; a sentence could say that the default is 1.9-3.9x faster than the rolling loop with a lookup table (Numbers). Packing: 1.01-2.0x faster than the fastest variant of cute-nucleotides, 2.3-132x than FastDNA (the upper end is the Ryzen, whose PEXT is microcoded). Cost per position of 9 masks, weight dependence, seconds per genome are in Numbers.</li>
 </ul></div>
 <nav><a href="#main">Main</a> <a href="#k-mers">k-mers</a> <a href="#spaced">Spaced</a> <a href="#checked,">Checked etc.</a>
 <a href="#bit">Bit extraction</a> <a href="#existing">Existing</a> <a href="#default">Default</a> <a href="#tables">Tables</a> <a href="#numbers">Numbers</a> <a href="#labels">Labels</a>
@@ -317,7 +317,7 @@ at the fixed point (k = 31, ACGT, LSB, mask set W22L31) where a figure does not 
 {"".join(cards)}
 <h2>Export</h2><textarea id="export"></textarea>
 <script>
-const KEY="fisk-v6-choices"; let saved={{}}; try{{saved=JSON.parse(localStorage.getItem(KEY)||"{{}}")}}catch(x){{}}
+const KEY="fisk-v7-choices"; let saved={{}}; try{{saved=JSON.parse(localStorage.getItem(KEY)||"{{}}")}}catch(x){{}}
 function save(){{try{{localStorage.setItem(KEY,JSON.stringify(saved))}}catch(x){{}}}}
 document.querySelectorAll(".choice").forEach(d=>{{const n=d.dataset.name,s=saved[n]||{{}};
  d.querySelectorAll("input[type=radio]").forEach(r=>{{if(r.value===s.choice)r.checked=true;r.addEventListener("change",()=>{{saved[n]={{...saved[n],choice:r.value}};save()}})}});
