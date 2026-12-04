@@ -179,41 +179,36 @@ struct SimdNEON
         std::memcpy(out, &packed, sizeof(packed));
     }
 
-    // Each byte holds a 2-bit code. Store them packed, four codes per byte, see SimdScalar. Two
-    // shifts with accumulation or insertion combine first the two codes of each 16-bit element,
-    // and then the two halves of each 32-bit element, into one packed byte per element. That
-    // byte is its lowest one, or its third one for MsbFirst, and the narrowing to 16 bits keeps
-    // it in the low byte.
+    // Each byte holds a 2-bit code. Store them packed, four codes per byte, see SimdScalar. Each
+    // code is first shifted to its place in its packed byte, see shift_two_bit_codes_(). The bits
+    // of each four bytes then do not overlap, so that their sum is the packed byte. Pairwise
+    // additions sum them up: vpaddq_u8() gives the sums of the adjacent bytes of its first
+    // vector, followed by those of its second one. Adding the vector to itself twice leaves the
+    // four packed bytes in its lowest bytes.
     template <bool MsbFirst>
     static void store_two_bit_codes(simd_vector v, char* out) noexcept
     {
-        uint32x4_t const quads = two_bit_code_quads_<MsbFirst>(v);
-        uint16x4_t words;
-        if constexpr (MsbFirst) {
-            words = vshrn_n_u32(quads, 16);
-        } else {
-            words = vmovn_u32(quads);
-        }
-
-        // The packed bytes are the low bytes of the four 16-bit elements.
-        uint8x8_t const bytes = vreinterpret_u8_u16(words);
-        std::uint32_t const packed = vget_lane_u32(vreinterpret_u32_u8(vuzp1_u8(bytes, bytes)), 0);
+        uint8x16_t const codes = shift_two_bit_codes_<MsbFirst>(v);
+        uint8x16_t const pairs = vpaddq_u8(codes, codes);
+        uint8x16_t const quads = vpaddq_u8(pairs, pairs);
+        std::uint32_t const packed = vgetq_lane_u32(vreinterpretq_u32_u8(quads), 0);
         std::memcpy(out, &packed, sizeof(packed));
     }
 
-    // Same as store_two_bit_codes() for one vector, but for two at once. Narrowing both vectors
-    // into one, and then to their low bytes, stores all eight packed bytes directly, instead of
-    // moving the four of each vector through a general-purpose register.
+    // Same as store_two_bit_codes() for one vector, but for two at once. The first pairwise
+    // addition merges both vectors into one, and adding that to itself leaves the eight packed
+    // bytes in its low half.
     template <bool MsbFirst>
     static void store_two_bit_codes(simd_vector v0, simd_vector v1, char* out) noexcept
     {
-        vst1_u8(
-            reinterpret_cast<std::uint8_t*>(out), vmovn_u16(two_bit_code_words_<MsbFirst>(v0, v1))
+        uint8x16_t const pairs = vpaddq_u8(
+            shift_two_bit_codes_<MsbFirst>(v0), shift_two_bit_codes_<MsbFirst>(v1)
         );
+        vst1_u8(reinterpret_cast<std::uint8_t*>(out), vget_low_u8(vpaddq_u8(pairs, pairs)));
     }
 
-    // Same as store_two_bit_codes() for two vectors, but for four at once. The last narrowing
-    // merges the packed bytes of both pairs into one vector.
+    // Same as store_two_bit_codes() for one vector, but for four at once. The pairwise additions
+    // merge the vectors in two pairs, and then both pairs into the sixteen packed bytes.
     template <bool MsbFirst>
     static void store_two_bit_codes(
         simd_vector v0, simd_vector v1, simd_vector v2, simd_vector v3, char* out
@@ -221,41 +216,22 @@ struct SimdNEON
     {
         vst1q_u8(
             reinterpret_cast<std::uint8_t*>(out),
-            vmovn_high_u16(
-                vmovn_u16(two_bit_code_words_<MsbFirst>(v0, v1)),
-                two_bit_code_words_<MsbFirst>(v2, v3)
+            vpaddq_u8(
+                vpaddq_u8(shift_two_bit_codes_<MsbFirst>(v0), shift_two_bit_codes_<MsbFirst>(v1)),
+                vpaddq_u8(shift_two_bit_codes_<MsbFirst>(v2), shift_two_bit_codes_<MsbFirst>(v3))
             )
         );
     }
 
-    // The packed byte of each 32-bit element of two vectors, see store_two_bit_codes(), in the
-    // low bytes of the 16-bit elements of one: those of `v0`, then of `v1`.
+    // Shift the 2-bit code of each byte to its place in the packed byte of its four bytes, see
+    // store_two_bit_codes(): by 0, 2, 4, and 6 bits, or by 6, 4, 2, and 0 bits for MsbFirst.
+    // vshlq_u8() shifts each byte by the count in the same byte of its second argument, here the
+    // bytes of a 32-bit element, in little-endian order.
     template <bool MsbFirst>
-    static uint16x8_t two_bit_code_words_(simd_vector v0, simd_vector v1) noexcept
+    static uint8x16_t shift_two_bit_codes_(simd_vector v) noexcept
     {
-        uint32x4_t const quads0 = two_bit_code_quads_<MsbFirst>(v0);
-        uint32x4_t const quads1 = two_bit_code_quads_<MsbFirst>(v1);
-        if constexpr (MsbFirst) {
-            return vshrn_high_n_u32(vshrn_n_u32(quads0, 16), quads1, 16);
-        } else {
-            return vmovn_high_u32(vmovn_u32(quads0), quads1);
-        }
-    }
-
-    // The packed byte of each 32-bit element, see store_two_bit_codes().
-    template <bool MsbFirst>
-    static uint32x4_t two_bit_code_quads_(simd_vector v) noexcept
-    {
-        uint16x8_t const codes = vreinterpretq_u16_u64(v);
-        if constexpr (MsbFirst) {
-            uint32x4_t const halves = vreinterpretq_u32_u16(
-                vsraq_n_u16(vshlq_n_u16(codes, 2), codes, 8)
-            );
-            return vsliq_n_u32(halves, halves, 20);
-        } else {
-            uint32x4_t const halves = vreinterpretq_u32_u16(vsraq_n_u16(codes, codes, 6));
-            return vsraq_n_u32(halves, halves, 12);
-        }
+        std::uint32_t const counts = MsbFirst ? 0x00020406 : 0x06040200;
+        return vshlq_u8(vreinterpretq_u8_u64(v), vreinterpretq_s8_u32(vdupq_n_u32(counts)));
     }
 };
 
