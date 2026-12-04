@@ -118,6 +118,17 @@
     #define FISK_NOINLINE_LAMBDA
 #endif
 
+// For functions that a hot loop calls rarely, and that are large themselves, such as the packing
+// of each chunk of the chunked k-mer loops: out of line, their code is compiled once, not into each
+// caller, and the compiler optimizes the loop around the call independently of it.
+#if defined(_MSC_VER)
+    #define FISK_NOINLINE [[msvc::noinline]]
+#elif defined(__GNUC__) || defined(__clang__)
+    #define FISK_NOINLINE [[gnu::noinline]]
+#else
+    #define FISK_NOINLINE
+#endif
+
 // For rare/cold-path helpers, such as precondition checks that throw, that should stay out of a
 // hot path's inlined body and icache footprint. MSVC has no "cold" hint to pair with noinline,
 // so it only gets the noinline half.

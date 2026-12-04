@@ -74,6 +74,22 @@ inline auto ascii_chunk_callback(Func& func, std::size_t offset)
     };
 }
 
+// Pack one chunk into `scratch`: with validity, if it has that, else without. Out of line, as it
+// runs once per chunk: its code is then compiled once per encoder and scratch, not into each
+// chunked loop and callback, and the compiler optimizes the packed loops independently of it,
+// whose SIMD arch can differ from that of the encoder.
+template <WordEncoder Encoder, PackedSequenceType PackedSequenceChunk>
+FISK_NOINLINE
+inline void pack_ascii_chunk(
+    std::string_view view, Encoder const& encoder, PackedSequenceChunk& scratch
+) {
+    if constexpr (PackedSequenceWithValidityType<PackedSequenceChunk>) {
+        pack_sequence_checked(view, encoder, scratch);
+    } else {
+        pack_sequence_unchecked(view, encoder, scratch);
+    }
+}
+
 } // namespace detail
 
 // -------------------------------------------------------------------------------------------------
@@ -114,11 +130,7 @@ inline void for_each_ascii_chunk(
         std::size_t const view_end  = std::min(chunk_end + span - 1, seq_len);
         std::string_view const view = seq.substr(chunk_start, view_end - chunk_start);
 
-        if constexpr (PackedSequenceWithValidityType<PackedSequenceChunk>) {
-            pack_sequence_checked(view, encoder, scratch);
-        } else {
-            pack_sequence_unchecked(view, encoder, scratch);
-        }
+        pack_ascii_chunk(view, encoder, scratch);
         run(scratch, ascii_chunk_callback(func, chunk_start));
 
         if (chunk_end == seq_len) {
