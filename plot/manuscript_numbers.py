@@ -960,38 +960,70 @@ def numbers(directories, all_directories):
              "genome_sweep_sys_info.txt"],
         ))
 
-    # The packing of for_each_kmer(), and its speedup over the fastest variant of each external
-    # packer, of those in their repositories, for the runs that have it.
-    times, packers = {}, EXTERNAL_PACKERS
+    # The default packer of pack_sequence() and for_each_kmer(), and its speedup over the fastest
+    # variant of each external packer, of those in their repositories, for the runs that have them;
+    # likewise with AVX2, and checked over the fastest external packer, which are all unchecked.
+    # DefaultWordEncoder has the widest SIMD arch of the build, and the benchmarks have the archs of
+    # the build, so that its variant is that of the widest arch in a table.
+    packers, avx2 = EXTERNAL_PACKERS, f"{DEFAULT_PACKER}_avx2"
+    widest = [f"{DEFAULT_PACKER}_{arch}" for arch in ("avx512", "avx2", "sse2", "neon")]
+    times, checked = {}, {}
     speedups = {name: {} for name in packers}
+    speedups_avx2 = {name: {} for name in packers}
     for d in directories:
-        pick = pick_variant(d, BLOCKS["kmers"], "scalars")
-        arch = pick.split("_")[-2]
-        variant = f"{DEFAULT_PACKER}_{arch}"
-        df = table(d, "sequence_pack_unchecked")
-        df = df[df["case"] == "encoding=actg;layout=lsb"].set_index("benchmark")["ns_per_op"]
-        if variant not in df.index or not df.index.is_unique:
-            raise SystemExit(f"{d}: not one row of {variant} in sequence_pack_unchecked")
-        times[label(d)] = df[variant]
+        rows, default = {}, {}
+        for suite in ("sequence_pack_unchecked", "sequence_pack_checked"):
+            df = table(d, suite)
+            df = df[df["case"] == "encoding=actg;layout=lsb"].set_index("benchmark")["ns_per_op"]
+            if not df.index.is_unique:
+                raise SystemExit(f"{d}: several rows of one variant in {suite}")
+            variant = next((v for v in widest if v in df.index), None)
+            if variant is None:
+                raise SystemExit(f"{d}: no variant of {DEFAULT_PACKER} in {suite}")
+            rows[suite], default[suite] = df, df[variant]
+        df = rows["sequence_pack_unchecked"]
+        times[label(d)] = default["sequence_pack_unchecked"]
+        fastest = []
         for name, (_, variants) in packers.items():
             external = df[df.index.isin(variants)]
             if len(external):
-                speedups[name][label(d)] = external.min() / df[variant]
+                fastest.append(external.min())
+                speedups[name][label(d)] = external.min() / times[label(d)]
+                if avx2 in df.index:
+                    speedups_avx2[name][label(d)] = external.min() / df[avx2]
+        if fastest:
+            checked[label(d)] = min(fastest) / default["sequence_pack_checked"]
     packing = "Packing ASCII into two-bit codes, unchecked, ACTG, LSB layout"
-    with_encoder = "with the word encoder of for_each_kmer(), in the SIMD arch that it runs"
+    with_packer = ("with the default packer of pack_sequence() and for_each_kmer(), in the widest "
+                   "SIMD arch of the build")
+    source = f"{variant_label(DEFAULT_PACKER)} of the widest arch, ACTG, LSB"
     out.append(Number(
-        "pack", packing, with_encoder, "throughput", "nucleotides", times, ["M2", "S-pk"],
-        [f"sequence_pack_unchecked.csv: {variant_label(DEFAULT_PACKER)} of the arch of "
-         "for_each_kmer(), ACTG, LSB"],
+        "pack", packing, with_packer, "throughput", "nucleotides", times, ["M2", "S-pk"],
+        [f"sequence_pack_unchecked.csv: {source}"],
     ))
     for name, values in speedups.items():
         out.append(Number(
             f"pack_{packers[name][0]}", packing,
-            f"{with_encoder}, over the fastest variant of {name}", "ratio", "", values,
+            f"{with_packer}, over the fastest variant of {name}", "ratio", "", values,
+            ["M2", "S-pk"],
+            [f"sequence_pack_unchecked.csv: fastest of {', '.join(packers[name][1])} / {source}"],
+        ))
+    for name, values in speedups_avx2.items():
+        out.append(Number(
+            f"pack_avx2_{packers[name][0]}", packing,
+            f"with {variant_label(avx2)}, over the fastest variant of {name}", "ratio", "", values,
             ["M2", "S-pk"],
             [f"sequence_pack_unchecked.csv: fastest of {', '.join(packers[name][1])} / "
-             f"{variant_label(DEFAULT_PACKER)} of the arch of for_each_kmer(), ACTG, LSB"],
+             f"{variant_label(avx2)}, ACTG, LSB"],
         ))
+    externals = ", ".join(v for _, variants in packers.values() for v in variants)
+    out.append(Number(
+        "pack_checked", "Packing ASCII into two-bit codes, checked over unchecked, ACTG, LSB layout",
+        f"{with_packer}, checked, over the fastest variant of the external packers, unchecked",
+        "ratio", "", checked, ["M2", "S-pk"],
+        [f"sequence_pack_unchecked.csv: fastest of {externals}, ACTG, LSB",
+         f"sequence_pack_checked.csv: {source}"],
+    ))
     return out
 
 

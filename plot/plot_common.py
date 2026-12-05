@@ -1490,9 +1490,10 @@ def legend_entries(names) -> list:
 # Benchmark name prefixes of the external reference implementations, see benchmarks/external.
 EXTERNAL_PREFIXES = ("fastdna_", "cute_")
 
-# The variants of DefaultWordEncoder, with which the packing functions and the for_each loops pack,
-# as <DEFAULT_PACKER>_<arch>. plot_manuscript.sh names it as well.
-DEFAULT_PACKER = "direct_x2"
+# The variants of DefaultWordEncoder, the packer of pack_sequence() and of the for_each loops, as
+# <DEFAULT_PACKER>_<arch>: four vectors per step, of the widest SIMD arch of the build.
+# plot_manuscript.sh names it as well.
+DEFAULT_PACKER = "direct_x4"
 
 SEQUENCE_PACK_ORDER = [
     "fastdna_lut",

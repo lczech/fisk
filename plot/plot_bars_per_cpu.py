@@ -304,8 +304,8 @@ def main(argv=None) -> None:
     )
     ap.add_argument(
         "--merge", action="append", default=[], type=parse_merge, metavar="LABEL=A+B",
-        help="Show the --variants A and B, which no run has both of, as one, with the label "
-             "(repeatable).",
+        help="Show, of the --variants A, B, and so on, the first that each run has, as one, with "
+             "the label; the others are left out of that run (repeatable).",
     )
     ap.add_argument(
         "--fastest", action="append", default=[], type=parse_merge, metavar="LABEL=A+B",
@@ -420,13 +420,15 @@ def main(argv=None) -> None:
         )
         rows = rows.copy()
 
-        # The variants of --merge under the name of the first of them.
-        for text, (first, *others_of) in args.merge:
-            both = rows[rows["benchmark"].isin([first, *others_of])]
-            if both.groupby("raw_label")["benchmark"].nunique().gt(1).any():
-                raise SystemExit(f"--merge {text}: several of the variants in one run")
-            rows["benchmark"] = rows["benchmark"].replace(dict.fromkeys(others_of, first))
-            labels[first] = text
+        # The first of the variants of --merge that each run has, in their order, under the name of
+        # the first of them; the others are left out of that run.
+        for text, members in args.merge:
+            group = rows[rows["benchmark"].isin(members)]
+            rank = group["benchmark"].map(members.index)
+            first = rank.groupby(group["raw_label"]).transform("min")
+            rows = rows.drop(group.index[rank != first])
+            rows["benchmark"] = rows["benchmark"].replace(dict.fromkeys(members[1:], members[0]))
+            labels[members[0]] = text
 
         # The fastest of the variants of --fastest, by their mean in each run, likewise.
         for text, members in args.fastest:

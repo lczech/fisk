@@ -82,8 +82,10 @@ files() {
   build_file_args "$1.csv"
 }
 
-# The variants of DefaultWordEncoder, as <DEFAULT_PACKER>_<arch>, as in plot_common.py.
-DEFAULT_PACKER="direct_x2"
+# The variants of DefaultWordEncoder, the packer of pack_sequence() and of the for_each loops, as
+# <DEFAULT_PACKER>_<arch>: four vectors per step, of the widest SIMD arch of the build. As in
+# plot_common.py.
+DEFAULT_PACKER="direct_x4"
 
 # The variants <prefix><arch><suffix> of each SIMD arch, after a comma, for the end of a list.
 archs() {
@@ -136,9 +138,8 @@ files spaced_kmer_extract_ascii_checked_spans
 figure M1d ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus \
   --title "Spaced k-mers from ASCII, checked"
 
-# M2: packing, in the convention of the external packers: the scalar encoder of for_each_kmer(), its
-# SIMD encoder in the arch that it runs, and the fastest variant of each external packer in
-# each run.
+# M2: packing, in the convention of the external packers: the default packer of pack_sequence() and
+# for_each_kmer() of each run, against the fastest variant of each external packer in each run.
 files sequence_pack_unchecked
 PACK_ARGS=(
   "${args[@]}" --case-filter encoding=actg --case-filter layout=lsb
@@ -148,10 +149,14 @@ PACK_ARGS=(
 # in the tables only), as manuscript_numbers.py has them.
 FASTDNA="fastdna_pext_unordered,fastdna_pext_unordered_unroll2"
 CUTE="cute_mul,cute_movemask"
+# The default packer has the widest SIMD arch of the build, and the benchmarks have the archs of
+# the build: it is the first of these that a run has, see --merge.
+DEFAULT_PACKERS="${DEFAULT_PACKER}_avx512,${DEFAULT_PACKER}_avx2,${DEFAULT_PACKER}_sse2"
+DEFAULT_PACKERS+=",${DEFAULT_PACKER}_neon"
 figure M2 "${BARS[@]}" "${PACK_ARGS[@]}" --column --compact-legend \
-  --rename "butterfly_scalar=Scalar" --merge "AVX2 /\nNeon=${DEFAULT_PACKER}_avx2+${DEFAULT_PACKER}_neon" \
+  --merge "fisk=${DEFAULT_PACKERS//,/+}" \
   --fastest "FastDNA=${FASTDNA//,/+}" --fastest "cute-\nnucleotides=${CUTE//,/+}" \
-  --variants "butterfly_scalar,${DEFAULT_PACKER}_avx2,${DEFAULT_PACKER}_neon,${FASTDNA},${CUTE}"
+  --variants "${DEFAULT_PACKERS},${FASTDNA},${CUTE}"
 
 # ------------------------------------------------------------
 # Supplement: summaries of the extraction
