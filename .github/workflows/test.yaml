@@ -217,9 +217,14 @@ jobs:
       # did not run. For x86-64-v2, the test binary states the instruction sets that it has
       # compiled in, which have to be SSSE3 without AVX2. Otherwise, ctest runs verbose, so that the
       # log shows the CPU and the instruction sets that the test binary prints first, as these
-      # depend on the runner.
+      # depend on the runner. With GCC, the sanitizer run turns off the use-after-return check of
+      # AddressSanitizer: GCC places 64-byte aligned stack variables 32 bytes off on the fake stack
+      # of that check (GCC PR 110027), so that the AVX512 loads of them fault.
       - name: Run tests
         run: |
+          if [[ "${{ matrix.sanitize }}" == "true" && "${{ matrix.compiler }}" == gcc* ]]; then
+            export ASAN_OPTIONS=detect_stack_use_after_return=0
+          fi
           if [[ "${{ matrix.sde }}" == "true" ]]; then
             "${SDE_PATH}/sde64" -spr -- bin/fisk_tests 2>&1 | tee tests.log
             grep -q 'OK \] SimdSimd.AVX512$' tests.log
