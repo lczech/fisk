@@ -22,8 +22,8 @@ using CheckedAcgtLsb = fisk::PackedSequenceWithValidity<fisk::Encoding::kACGT, f
  * rolling between positions. All of them check the characters, and skip the k-mers with an invalid
  * one. The rolling_simd loops encode and check a block of characters at a time with their arch, and
  * hand out one k-mer at a time (`_scalars`). For ACGT, the chunked loops pack the sequence in chunks
- * with their validity, with the word encoder of chunked.hpp, and extract the valid k-mers from
- * those. Their `_scalars` SIMD variants take the valid k-mers out of the vectors with
+ * with their validity, with DefaultWordEncoder, as for_each_kmer() does, and extract the valid
+ * k-mers from those. Their `_scalars` SIMD variants take the valid k-mers out of the vectors with
  * for_each_valid_lane(); the `_vectors` variants consume only the valid lanes of the vectors, see
  * consume_valid_lanes() (sink.hpp), so that all sums match.
  */

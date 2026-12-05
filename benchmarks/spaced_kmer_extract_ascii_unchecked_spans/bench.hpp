@@ -18,7 +18,7 @@
  * own case.
  *
  * The chunked loops, see spaced_kmer_extract/ascii_chunked_scalar.hpp and ascii_chunked_simd.hpp,
- * with the word encoder of chunked.hpp, which encodes invalid characters (see --n-prob in
+ * which pack with DefaultWordEncoder, which encodes invalid characters (see --n-prob in
  * main.cpp) alike for all variants, so that their sums match. The `_vectors` SIMD variants sum
  * their valid lanes with consume_valid_lanes() (sink.hpp). Each variant has a scratch of its own.
  */

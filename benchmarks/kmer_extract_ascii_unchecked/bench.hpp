@@ -21,7 +21,7 @@ using PackedActgLsb = fisk::PackedSequence<fisk::Encoding::kACTG, fisk::Layout::
  * For input known to be valid: for_each_kmer_ascii_unchecked_chunked_scalar(), which
  * packs the sequence in chunks and extracts from those, against packing the whole sequence first
  * and then extracting via for_each_kmer_packed_unchecked_bytewise_scalar(). Both run for both
- * Encodings and both Layouts, and pack with the word encoder of chunked.hpp. The Encoding
+ * Encodings and both Layouts, and pack with DefaultWordEncoder. The Encoding
  * only affects the packing step, not the extraction from the packed sequence. For ACGT, also
  * for_each_kmer_ascii_unchecked_chunked_simd() with the SIMD archs of the build: the `_scalars`
  * variants take the k-mers out of the vectors with for_each_valid_lane(), the `_vectors` variants

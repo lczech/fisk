@@ -23,7 +23,7 @@
  * own case.
  *
  * The chunked loops, see spaced_kmer_extract/ascii_chunked_scalar.hpp and ascii_chunked_simd.hpp,
- * with the word encoder of chunked.hpp. Each variant has a scratch of its own.
+ * which pack with DefaultWordEncoder. Each variant has a scratch of its own.
  */
 void bench_spaced_kmer_extract_ascii_checked_spans(
     std::vector<InputSequence> const& sequences,

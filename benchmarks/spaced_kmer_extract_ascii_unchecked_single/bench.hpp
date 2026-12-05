@@ -17,7 +17,7 @@
  *
  * The chunked loops, see spaced_kmer_extract/ascii_chunked_scalar.hpp and
  * ascii_chunked_simd.hpp, against packing the whole sequence first and then extracting from it.
- * All of them pack with the word encoder of chunked.hpp, and hence encode invalid characters
+ * All of them pack with DefaultWordEncoder, and hence encode invalid characters
  * (see --n-prob in main.cpp) alike, so that their sums match. The `_scalars` SIMD variants take
  * the spaced k-mers out of the vectors with for_each_valid_lane(), the `_vectors` ones sum their
  * valid lanes with consume_valid_lanes() (sink.hpp). Each variant has a scratch of its own.
