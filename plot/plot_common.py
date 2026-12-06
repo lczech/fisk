@@ -1860,10 +1860,11 @@ def significant(value, digits=3):
 
 
 # The width of the printed figures in inches, and the font sizes there, in points: of the values of
-# the bars, where they are as wide as that, and of the legends.
+# the bars, where they are as wide as that, of the legends, and of the titles of the figures.
 PRINT_WIDTH = 6.7
 PRINT_LABEL_SIZE = 6
 PRINT_LEGEND_SIZE = 6.5
+PRINT_TITLE_SIZE = 8
 
 # The width of the figures for one column of a page, in inches, and that of the column in print, so
 # that all of them have the same font sizes there.
@@ -1951,11 +1952,13 @@ def fit_ylabels(fig) -> None:
     fig.align_ylabels(axes)
 
 
-def wrap_title(title: str, width: float) -> str:
-    """The title of a figure in two lines if it is wider than `width` inches, broken at the comma or
-    colon nearest to its middle."""
-    size = mpl.font_manager.FontProperties(size=mpl.rcParams["figure.titlesize"])
-    path = mpl.textpath.TextPath((0, 0), title, size=size.get_size_in_points())
+def wrap_title(title: str, width: float, size=None) -> str:
+    """The title of a figure in two lines if it is wider than `width` inches at `size` points (by
+    default that of figure.titlesize), broken at the comma or colon nearest to its middle."""
+    if size is None:
+        size = mpl.font_manager.FontProperties(size=mpl.rcParams["figure.titlesize"])
+        size = size.get_size_in_points()
+    path = mpl.textpath.TextPath((0, 0), title, size=size)
     breaks = [m.end() for m in re.finditer(r"[,:] ", title)]
     if path.get_extents().width / 72 <= width or not breaks:
         return title
@@ -1963,12 +1966,21 @@ def wrap_title(title: str, width: float) -> str:
     return f"{title[:at].rstrip()}\n{title[at:]}"
 
 
+def figure_title(fig, title: str, **kwargs):
+    """Set the title of a figure, wrapped to its width, see wrap_title(), at the size of
+    PRINT_TITLE_SIZE, but at least that of figure.titlesize, as with the legends, see
+    title_and_legend()."""
+    base = mpl.font_manager.FontProperties(size=mpl.rcParams["figure.titlesize"])
+    size = max(base.get_size_in_points(), print_size(fig, PRINT_TITLE_SIZE))
+    return fig.suptitle(wrap_title(title, fig.get_figwidth() - 0.4, size), fontsize=size, **kwargs)
+
+
 def title_and_legend(fig, title: str, handles, labels, ncol: int, **kwargs) -> None:
     """Add the title and, below it, the legend to a figure with constrained layout, above its
     panels, which keep their size, as the figure grows by the height of both. (The legend places
     "outside" of constrained layout overlap with the title.) The legend has the size of
     PRINT_LEGEND_SIZE, but at least that of the other plots, or smaller where it does not fit."""
-    text = fig.suptitle(wrap_title(title, fig.get_figwidth() - 0.4), va="top")
+    text = figure_title(fig, title, va="top")
     renderer = fig.canvas.get_renderer()
     size = max(mpl.rcParams["legend.fontsize"], print_size(fig, PRINT_LEGEND_SIZE))
     while True:

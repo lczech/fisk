@@ -50,6 +50,7 @@ from plot_common import (
     check_variants,
     compute_axis_limits,
     convert_for_display,
+    figure_title,
     infer_compiler,
     legend_entries,
     legend_with_compilers,
@@ -247,7 +248,7 @@ def main():
     title = args.title or suite_title(suite, present, (xfield,), form)
     if split and empty:
         # In the place of a panel without results.
-        fig.suptitle(title)
+        figure_title(fig, title)
         rows = max(LEGEND_ROWS, math.ceil(len(labels) / 2))
         blank = -len(labels) % rows
         handles += [Line2D([], [], visible=False)] * blank

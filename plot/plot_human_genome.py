@@ -41,6 +41,7 @@ from plot_common import (
     color_for_platform,
     compute_axis_limits,
     convert_for_display,
+    figure_title,
     hatch_for_compiler,
     infer_compiler,
     infer_platform,
@@ -203,7 +204,7 @@ def main():
                      args.y_max if args.y_max is not None else y_max)
     for ax, noun in zip(axes, ("k-mers", "spaced k-mers")):
         ax.set_ylabel(ylabel_for_unit(args.unit, noun=noun))
-    fig.suptitle("Example: k-mers of the human genome")
+    figure_title(fig, "Example: k-mers of the human genome")
     fig.tight_layout()
 
     # The labels that are longer than their bar go above it, in black.

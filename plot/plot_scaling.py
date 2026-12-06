@@ -51,6 +51,7 @@ from plot_common import (
     color_for_platform,
     compute_axis_limits,
     convert_for_display,
+    figure_title,
     infer_compiler,
     infer_platform,
     legend_by_cpu,
@@ -361,7 +362,7 @@ def main():
     axes[0].set_ylabel(ylabel_for_unit(
         args.unit, noun=nouns.pop() if len(nouns) == 1 else "k-mers and spaced k-mers"
     ))
-    fig.suptitle(SERIES[args.series][0] if across else platforms[0])
+    figure_title(fig, SERIES[args.series][0] if across else platforms[0])
     if shortest < args.min_length:
         fig.text(
             0.5, 0.01, f"From {length_label(args.min_length)} nucleotides on; for shorter inputs, "

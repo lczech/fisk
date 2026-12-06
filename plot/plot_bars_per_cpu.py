@@ -687,7 +687,7 @@ def main(argv=None) -> None:
             title_and_legend(fig, title, legend["handles"], legend["labels"], legend["ncol"],
                              **spacing)
         else:
-            fig.suptitle(title)
+            figure_title(fig, title)
         fit_bar_labels(fig, [axes], args.y_max)
         fit_ylabels(fig)
     else:
