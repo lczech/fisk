@@ -139,7 +139,8 @@ figure M1d ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus \
   --title "Spaced k-mers from ASCII, checked"
 
 # M2: packing, in the convention of the external packers: the default packer of pack_sequence() and
-# for_each_kmer() of each run, against the fastest variant of each external packer in each run.
+# for_each_kmer() of each run, checked and unchecked, against the fastest variant of each external
+# packer in each run, which are all unchecked. PACK_ARGS are those of the unchecked packing of S-pk.
 files sequence_pack_unchecked
 PACK_ARGS=(
   "${args[@]}" --case-filter encoding=actg --case-filter layout=lsb
@@ -150,13 +151,19 @@ PACK_ARGS=(
 FASTDNA="fastdna_pext_unordered,fastdna_pext_unordered_unroll2"
 CUTE="cute_mul,cute_movemask"
 # The default packer has the widest SIMD arch of the build, and the benchmarks have the archs of
-# the build: it is the first of these that a run has, see --merge.
+# the build: it is the first of these that a run has, see --merge. Its checked variants have the
+# same names, here with the suffix _checked, see --suite-suffix.
 DEFAULT_PACKERS="${DEFAULT_PACKER}_avx512,${DEFAULT_PACKER}_avx2,${DEFAULT_PACKER}_sse2"
 DEFAULT_PACKERS+=",${DEFAULT_PACKER}_neon"
-figure M2 "${BARS[@]}" "${PACK_ARGS[@]}" --column --compact-legend \
-  --merge "fisk=${DEFAULT_PACKERS//,/+}" \
+CHECKED_PACKERS="${DEFAULT_PACKERS//,/_checked,}_checked"
+build_file_args sequence_pack_checked.csv sequence_pack_unchecked.csv
+figure M2 "${BARS[@]}" "${args[@]}" --case-filter encoding=actg --case-filter layout=lsb \
+  --suite-suffix sequence_pack_checked=_checked --column --compact-legend \
+  --title "Packing ASCII into two-bit codes, ACTG, LSB layout" \
+  --merge "fisk,\nchecked=${CHECKED_PACKERS//,/+}" \
+  --merge "fisk,\nunchecked=${DEFAULT_PACKERS//,/+}" \
   --fastest "FastDNA=${FASTDNA//,/+}" --fastest "cute-\nnucleotides=${CUTE//,/+}" \
-  --variants "${DEFAULT_PACKERS},${FASTDNA},${CUTE}"
+  --variants "${CHECKED_PACKERS},${DEFAULT_PACKERS},${FASTDNA},${CUTE}"
 
 # ------------------------------------------------------------
 # Supplement: summaries of the extraction

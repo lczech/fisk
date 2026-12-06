@@ -75,6 +75,7 @@ def load_one(
     csv_path: str,
     raw_label: str | None = None,
     plot_benchmarks: set[str] | None = None,
+    suffixes: dict[str, str] | None = None,
 ) -> pd.DataFrame:
     # All cases: the fixed point and --mark-other pick the rows below.
     if Path(csv_path).parent.name == DUOHASH_FOLDER:
@@ -91,6 +92,10 @@ def load_one(
     df["raw_label"] = raw_label
     df["platform"] = platform
     df["compiler"] = compiler
+
+    # The variants of the suites of --suite-suffix, under their names with the suffix.
+    if suffixes:
+        df["benchmark"] = df["benchmark"] + df["suite"].map(suffixes).fillna("")
 
     if plot_benchmarks is not None:
         df = df[df["benchmark"].isin(plot_benchmarks)]
@@ -131,6 +136,14 @@ def parse_merge(text: str) -> tuple[str, list[str]]:
     if not label or len(names.split("+")) < 2:
         raise argparse.ArgumentTypeError(f"not LABEL=A+B: {text!r}")
     return label, names.split("+")
+
+
+def parse_suite_suffix(text: str) -> tuple[str, str]:
+    """A --suite-suffix argument, SUITE=SUFFIX."""
+    suite, _, suffix = text.partition("=")
+    if not suite or not suffix:
+        raise argparse.ArgumentTypeError(f"not SUITE=SUFFIX: {text!r}")
+    return suite, suffix
 
 
 def nice_tick_step(ymax: float, target_ticks: int = 10) -> float:
@@ -221,6 +234,13 @@ def main(argv=None) -> None:
         "--suite", action="append", default=[],
         help="Suite name to filter (recommended). If omitted, all suites are combined. Several "
              "make a panel each, see --arrange.",
+    )
+    ap.add_argument(
+        "--suite-suffix", action="append", default=[], type=parse_suite_suffix,
+        metavar="SUITE=SUFFIX",
+        help="Append SUFFIX to the variant names of SUITE, as in --variants, so that suites with "
+             "the same variants, such as the checked and the unchecked suite of a pair, can share "
+             "a panel (repeatable).",
     )
     ap.add_argument(
         "--panel-title", action="append", default=[],
@@ -366,7 +386,8 @@ def main(argv=None) -> None:
     for group in by_name.values():
         require_distinct_runs(group)
 
-    dfs = [load_one(f, plot_benchmarks=plot_benchmarks) for f in files]
+    suffixes = dict(args.suite_suffix)
+    dfs = [load_one(f, plot_benchmarks=plot_benchmarks, suffixes=suffixes) for f in files]
     df = pd.concat(dfs, ignore_index=True)
 
     required_cols = {"suite", "case", "benchmark", "ns_per_op", "platform", "compiler"}
@@ -379,7 +400,7 @@ def main(argv=None) -> None:
     if args.panel_title and len(args.panel_title) != len(suites):
         ap.error("Give one --panel-title per --suite")
     available = set(df["suite"].astype(str))
-    for s in suites:
+    for s in [*suites, *suffixes]:
         if s is not None and s not in available:
             raise SystemExit(f"No rows for suite='{s}'. Available suites: {sorted(available)}")
     if args.suite:
