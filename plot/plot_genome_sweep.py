@@ -34,17 +34,15 @@ from plot_common import (
     add_unit_scale_args,
     apply_unit_scale_suffix,
     apply_yscale,
-    color_for_platform,
     compute_axis_limits,
     convert_for_display,
+    draw_cpu_bars,
     fit_bar_labels,
     fit_ylabels,
     hatch_for_compiler,
     infer_compiler,
     infer_platform,
-    label_bar,
     parse_case_fields,
-    platform_names,
     platform_from_csv_path,
     read_results_csv,
     require_distinct_runs,
@@ -173,27 +171,15 @@ def main():
         nrows, ncols, figsize=(panel_width * ncols, 4.5 * nrows), squeeze=False,
         layout="constrained",
     )
-    names = platform_names(infer_platform(c) for c in cpus)
-    width = 0.8 / len(families)
     values = convert_for_display(df["ns_per_op"], args.unit)
     for ax, ((kind, inp, form), title) in zip(axes.flat, panels.items()):
         part = df[(df["kind"] == kind) & (df["input"] == inp) & (df["form"] == form)]
-        for i, cpu in enumerate(cpus):
-            # The bars of the compilers that the CPU has, centered on its tick.
-            present = [f for f in families if f in set(part.loc[part["cpu"] == cpu, "family"])]
-            for j, family in enumerate(present):
-                rows = part[(part["cpu"] == cpu) & (part["family"] == family)]
-                x = i + width * (j - (len(present) - 1) / 2)
-                ax.bar(
-                    x, values[rows.index[0]], width=width,
-                    color=color_for_platform(infer_platform(cpu)),
-                    hatch=hatch_for_compiler(family), edgecolor="white", linewidth=0, zorder=3,
-                )
-                label_bar(ax, x, values[rows.index[0]], width)
-        ax.set_xticks(range(len(cpus)), [
-            names[infer_platform(c)] if infer_platform(c) != "Other" else c for c in cpus
-        ])
-        ax.set_xlim(-0.6, len(cpus) - 0.4)
+
+        def run_values(cpu, family):
+            rows = part[(part["cpu"] == cpu) & (part["family"] == family)]
+            return [values[rows.index[0]]] if len(rows) else None
+
+        draw_cpu_bars(ax, cpus, families, run_values)
         if title:
             ax.set_title(title)
         if several and ax in axes[:, 0]:

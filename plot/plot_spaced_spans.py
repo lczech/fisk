@@ -17,7 +17,9 @@ single CSV has the compiler as well.
 With --across-cpus, all CSVs go into one panel instead, with one line per CPU and compiler (colored
 by CPU, solid for Clang and dashed for GCC), of the variant that for_each_spaced_kmer() runs there,
 see for_each_algorithm() in plot_common.py. The line of the choice is its variant with one k-mer per
-call, see variant_for(); a run without a recorded choice stops the script.
+call, see variant_for(); a run without a recorded choice stops the script. With --bars, a panel
+above it has the bars of the same variant in other suites of each run, such as several masks per
+position.
 
 Usage example:
   python plot/plot_spaced_spans.py \
@@ -35,7 +37,10 @@ If --out is omitted, shows interactively.
 
 import argparse
 import sys
+from pathlib import Path
 
+import matplotlib as mpl
+import matplotlib.legend_handler
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -45,6 +50,8 @@ import pandas as pd
 sys.path.insert(0, '.')
 import plot_common
 from plot_common import *
+
+mpl.rcParams["hatch.linewidth"] = 0.7
 
 
 # The largest span with one to four pieces: a span of up to 32 is one piece; a longer one has
@@ -56,6 +63,9 @@ PIECE_BOUNDARIES = [32, 57, 85, 113]
 SPAN_TICKS = range(32, 129, 32)
 
 SIMD_ARCHS = ["scalar", "sse2", "avx2", "avx512", "neon"]
+
+# How much lighter the bars of all but the last suite of --bars are, see lighter().
+LIGHTER_SUITES = 0.55
 
 # The line styles of the compilers, for the variants and for the SIMD PEXT ones.
 LINESTYLES = {"Clang": ("solid", "dotted"), "GCC": ("dashed", "dashdot")}
@@ -94,20 +104,90 @@ def load_table(csv_path, mode, variants, unit):
     return suites[0], df
 
 
+def default_variant(path, suite, present):
+    """The variant of `suite` that for_each_spaced_kmer() runs in the run of the table `path`, with
+    one k-mer per call, of the variants `present`."""
+    algorithm = for_each_algorithm(path, suite)
+    if algorithm is None:
+        raise SystemExit(f"No for_each choice for {suite} of {platform_from_csv_path(path)}")
+    return variant_for(algorithm, "scalars", present)
+
+
+def bar_values(entries, suite, unit):
+    """
+    The value of the default algorithm, see default_variant(), in the table of `suite` next to each
+    span sweep of `entries`, in the display `unit`: its mean time over the cases at the fixed point,
+    such as each mask of W22L31 on its own, or all of them per position; by (CPU, compiler), the
+    parts of the label of the run, see platform_from_csv_path().
+    """
+    values = {}
+    for path, label in entries:
+        table = str(Path(path).parent / f"{suite}.csv")
+        df = at_fixed_point(read_results_csv(table))
+        rows = df[df["benchmark"] == default_variant(table, suite, set(df["benchmark"]))]
+        ns = np.array([rows["ns_per_op"].mean()])
+        cpu, _, compiler = label.rpartition(", ")
+        values[cpu, infer_compiler(compiler)] = convert_for_display(ns, unit)[0]
+    return values
+
+
+def suite_detail(suite, paths):
+    """What the title of `suite` adds to that of its kind, see suite_title(), such as "9 masks per
+    position", capitalized."""
+    detail = suite_title(suite, paths).removeprefix(SUITE_TITLES[suite]).removeprefix(", ")
+    return detail[:1].upper() + detail[1:]
+
+
+def draw_bars(ax, entries, suites, args):
+    """The bars of the default algorithm of each run in the `suites`, see bar_values(), in the color
+    of the CPU, lighter for all but the last suite, with the CPUs and compilers of `entries`."""
+    paths = [path for path, _ in entries]
+    values = [bar_values(entries, suite, args.unit) for suite in suites]
+    amounts = [LIGHTER_SUITES] * (len(suites) - 1) + [0]
+    cpus = list(dict.fromkeys(label.rpartition(", ")[0] for _, label in entries))
+    compilers = [c for c in COMPILER_ORDER if any(infer_compiler(l) == c for _, l in entries)]
+    draw_cpu_bars(
+        ax, cpus, compilers,
+        lambda cpu, c: [v[cpu, c] for v in values] if (cpu, c) in values[0] else None, amounts,
+    )
+    ax.set_ylabel(ylabel_for_unit(args.unit, suites[-1]))
+    y_min, y_max = compute_axis_limits(
+        np.array([value for v in values for value in v.values()]), args.scale
+    )
+    apply_yscale(ax, args.scale)
+    ax.set_ylim(y_min, y_max)
+    ax.grid(True, axis="y", which="major", linestyle="--", alpha=0.5, zorder=0)
+    details = [suite_detail(suite, paths) for suite in suites]
+    if len(suites) == 1:
+        ax.set_title(details[0])
+    else:
+        # The suites by their shade, in gray, as the CPUs have the colors.
+        ax.legend(handles=[
+            mpl.patches.Patch(facecolor=lighter(COMPILER_GRAY, amount) if amount else COMPILER_GRAY,
+                              label=detail)
+            for amount, detail in zip(amounts, details)
+        ], loc="upper right", frameon=False, **COLUMN_LEGEND)
+
+
 def plot_across_cpus(entries, loaded, suite, args):
-    """One panel with one line per CPU and compiler, see the --across-cpus help, in a figure for one
-    column of a page."""
+    """One panel with one line per CPU and compiler, see the --across-cpus help, below that of the
+    bars of --bars, if given, in a figure for one column of a page."""
     plot_common.PRINT_WIDTH = COLUMN_PRINT_WIDTH
-    fig, ax = plt.subplots(figsize=(COLUMN_FIGURE_WIDTH, 4.2), layout="constrained")
+    if args.bars:
+        fig, (bars, ax) = plt.subplots(
+            2, 1, figsize=(COLUMN_FIGURE_WIDTH, 7.4), height_ratios=(3.2, 4.2),
+            layout="constrained",
+        )
+        draw_bars(bars, entries, args.bars, args)
+        ax.set_title(suite_detail(suite, [path for path, _ in entries]))
+    else:
+        fig, ax = plt.subplots(figsize=(COLUMN_FIGURE_WIDTH, 4.2), layout="constrained")
     for boundary in PIECE_BOUNDARIES:
         ax.axvline(boundary + 0.5, color="0.8", linewidth=1, zorder=0)
     values, legend = [], []
     names = platform_names(infer_platform(label) for _, label in entries)
     for (path, label), (_, _, df) in zip(entries, loaded):
-        algorithm = for_each_algorithm(path, suite)
-        if algorithm is None:
-            raise SystemExit(f"No for_each choice for {suite} of {label}")
-        choice = variant_for(algorithm, "scalars", set(df["benchmark"]))
+        choice = default_variant(path, suite, set(df["benchmark"]))
         g = df[df["benchmark"] == choice].sort_values("span")
         platform, compiler = infer_platform(label), infer_compiler(label)
         line, = ax.plot(
@@ -131,13 +211,24 @@ def plot_across_cpus(entries, loaded, suite, args):
     # The CPUs by color, and the compilers by line style, in black, as the CPUs have the colors.
     cpus = list(dict.fromkeys(entry[0] for entry in legend))
     compilers = [c for c in COMPILER_ORDER if any(entry[1] == c for entry in legend)]
-    handles = [plt.Line2D([], [], color=color_for_platform(c), linewidth=1.8, label=names[c])
-               for c in cpus]
-    handles += [plt.Line2D([], [], visible=False, label="")] * (-(len(cpus) + len(compilers)) % 2)
-    handles += [plt.Line2D([], [], color="black", linewidth=1.8, label=c,
-                           linestyle="dashed" if c == "GCC" else "solid") for c in compilers]
-    title_and_legend(fig, title, handles, [h.get_label() for h in handles], len(handles) // 2,
-                     **{**COLUMN_LEGEND, "handlelength": 2.4})
+    pad = -(len(cpus) + len(compilers)) % 2
+    handles = [plt.Line2D([], [], color=color_for_platform(c), linewidth=1.8) for c in cpus]
+    handles += [plt.Line2D([], [], visible=False)] * pad
+    for c in compilers:
+        line = plt.Line2D([], [], color="black", linewidth=1.8,
+                          linestyle="dashed" if c == "GCC" else "solid")
+        # With bars, the compilers by the hatch of their bars as well, in gray.
+        handles.append(line if not args.bars else (
+            mpl.patches.Patch(facecolor=COMPILER_GRAY, hatch=hatch_for_compiler(c),
+                              edgecolor="white", linewidth=0), line
+        ))
+    labels = [names[c] for c in cpus] + [""] * pad + compilers
+    title_and_legend(fig, title, handles, labels, len(handles) // 2,
+                     **{**COLUMN_LEGEND, "handlelength": 2.4},
+                     handler_map={tuple: mpl.legend_handler.HandlerTuple(ndivide=None, pad=0.3)})
+    if args.bars:
+        fit_bar_labels(fig)
+        fit_ylabels(fig)
     return fig
 
 
@@ -162,6 +253,13 @@ def main():
         help="One panel with one line per CPU and compiler, instead of one panel per CPU.",
     )
     ap.add_argument(
+        "--bars", action="append", default=[], metavar="SUITE",
+        help="With --across-cpus: a panel above the lines, with the bars of the default algorithm "
+             "of each run in the table of SUITE next to its span sweep, such as "
+             "spaced_kmer_extract_ascii_checked_multi, at the fixed point (repeatable: the bars of "
+             "the suites side by side, lighter for all but the last).",
+    )
+    ap.add_argument(
         "--panel", default=None,
         help="With --across-cpus: the letter of the plot as a panel of a figure, such as a, before "
              "the title.",
@@ -175,8 +273,8 @@ def main():
     require_distinct_runs(args.file)
     if args.variants and args.across_cpus:
         ap.error("--across-cpus has the variants of for_each_spaced_kmer(), without --variants")
-    if args.panel and not args.across_cpus:
-        ap.error("--panel is for --across-cpus")
+    if (args.panel or args.bars) and not args.across_cpus:
+        ap.error("--panel and --bars are for --across-cpus")
     form = variants_form(args.variants)
 
     entries = [(p, platform_from_csv_path(p)) for p in args.file]

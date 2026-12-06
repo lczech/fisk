@@ -2137,6 +2137,37 @@ def platform_names(platforms) -> dict:
     }
 
 
+def draw_cpu_bars(ax, cpus, compilers, values, amounts=(0,)) -> None:
+    """
+    Bars of runs on `ax`, with one tick per CPU of `cpus` (labels that infer_platform() knows, in
+    plot order), and the bars of its compilers of `compilers` side by side, in the color of the CPU
+    and the hatch of the compiler, each with its value, see label_bar(). `values(cpu, compiler)`
+    gives the values of the bars of a run, one per entry of `amounts`, side by side, in the color of
+    the CPU mixed with white by that amount, see lighter(); or None, if there is no such run.
+    """
+    names = platform_names(infer_platform(c) for c in cpus)
+    width = 0.8 / (len(compilers) * len(amounts))
+    for i, cpu in enumerate(cpus):
+        color = color_for_platform(infer_platform(cpu))
+        bars = [
+            (compiler, amount, value) for compiler in compilers
+            if (run := values(cpu, compiler)) is not None
+            for amount, value in zip(amounts, run, strict=True)
+        ]
+        # Centered on the tick of the CPU.
+        for j, (compiler, amount, value) in enumerate(bars):
+            x = i + width * (j - (len(bars) - 1) / 2)
+            ax.bar(
+                x, value, width=width, color=lighter(color, amount) if amount else color,
+                hatch=hatch_for_compiler(compiler), edgecolor="white", linewidth=0, zorder=3,
+            )
+            label_bar(ax, x, value, width)
+    ax.set_xticks(range(len(cpus)), [
+        names[infer_platform(c)] if infer_platform(c) != "Other" else c for c in cpus
+    ])
+    ax.set_xlim(-0.6, len(cpus) - 0.4)
+
+
 # -------------------------------------------------------------------------------------------------
 #     Axis grid plot
 # -------------------------------------------------------------------------------------------------

@@ -409,8 +409,10 @@ def main(argv=None) -> None:
     # callback_form().
     if args.variants is None:
         df = select_callback_form(df, "scalars")
-    for _, rows in df.groupby("suite"):
-        require_unique_variants(rows)
+    # Without --suite, the one panel has the rows of all suites, whose variants need distinct names,
+    # see --suite-suffix; each --suite is a panel of its own.
+    if not args.suite:
+        require_unique_variants(df)
 
     def case_key(f):
         return re.match(r'^[A-Za-z_][A-Za-z0-9_]*', f).group(0)
