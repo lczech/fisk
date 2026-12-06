@@ -328,14 +328,15 @@ DUOHASH_SUITES = {"single": "duohash_single", "multi": "duohash_multi"}
 DUOHASH_READ_LENGTH = 150
 
 
-def read_duohash_csv(path) -> pd.DataFrame:
+def read_duohash_csv(path, runs=False) -> pd.DataFrame:
     """
     The rows of a DuoHash best_of_3.csv in the shape of the suites: its suites as in
     DUOHASH_SUITES, and the mask set of its case, such as "W22L31", as "mask_set=3;span=31", with
     the index of DUOHASH_MASK_SETS. The times are per spaced k-mer, see below. The file has none of
     the other columns of the suites. Stops on an unknown suite or mask set, and on a file that is
     not a best_of_3.csv with the columns of scripts/duohash_best_of_3.py, each (suite, case,
-    benchmark) once and positive times.
+    benchmark) once and positive times. With `runs`, also one of its runs, run1.csv to run3.csv,
+    which have the same columns.
 
     The benchmark program of our fork divides its time by the number of input bases (and seeds),
     but a read of L bases has only L - span + 1 spaced k-mers per seed, which is what the suites of
@@ -346,7 +347,9 @@ def read_duohash_csv(path) -> pd.DataFrame:
     unit is ours, not that of the DuoHash program, which reports total times only. All else in the
     time stays: the reads are 150 bases, and the methods allocate and store all results per read.
     """
-    if Path(path).name != "best_of_3.csv":
+    if Path(path).name != "best_of_3.csv" and not (
+        runs and re.fullmatch(r"run[123]\.csv", Path(path).name)
+    ):
         raise SystemExit(f"{path}: the DuoHash results to plot are best_of_3.csv, not the runs")
     df = pd.read_csv(path)
     if list(df.columns) != ["suite", "case", "benchmark", "ns_per_op"]:
