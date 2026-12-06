@@ -22,6 +22,8 @@ mpl.rcParams.update({
     "ytick.labelsize": 15,
     "legend.fontsize": 12,
     "legend.title_fontsize": 15,
+    # TrueType fonts in PDFs, with text that can be selected and searched, instead of Type 3 fonts.
+    "pdf.fonttype": 42,
 })
 
 

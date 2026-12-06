@@ -105,19 +105,6 @@ build_file_args() {
 # Formats
 # ------------------------------------------------------------
 
-# Which output formats do we want to produce?
-# For now, just png, which svg optional if needed to refine figures later.
-FORMATS=( ${PLOT_FORMATS:-png svg} )
-
-# inkscape converts the SVGs to PDF. Without it, there are only the PNG and SVG plots.
-HAVE_INKSCAPE=true
-if ! command -v inkscape > /dev/null 2>&1; then
-  warn "inkscape not found, skipping the PDFs"
-  HAVE_INKSCAPE=false
-fi
-
-# Convert one SVG to PDF, next to it, if inkscape and the SVG are there.
-svg_to_pdf() {
-  "$HAVE_INKSCAPE" && [[ -f "$1" ]] || return 0
-  inkscape "$1" --export-filename="${1%.svg}.pdf"
-}
+# The output formats, PNG and PDF, written by matplotlib; PLOT_FORMATS, if set, such as "png",
+# overrides them.
+FORMATS=( ${PLOT_FORMATS:-png pdf} )

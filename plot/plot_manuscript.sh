@@ -2,9 +2,10 @@
 set -euo pipefail
 
 # Make the figures and tables of the manuscript and its supplement, for the results of the barrier
-# mode, into figures/Manuscript/. The files are named after their figure, e.g. M1a.png, as PNG, SVG
-# and PDF (the formats are in PLOT_FORMATS, if set, such as "png"; the PDF is converted from the SVG
-# with inkscape, if installed); the variants of each figure are listed here, in plot order;
+# mode, into figures/Manuscript/. The files are named after their figure, e.g. M1a.png, as PNG and
+# PDF (the formats are in PLOT_FORMATS, if set, such as "png"), the PDFs in the flat folder pdf/ in
+# there, to include in the manuscript as they are; the variants of each figure are listed here, in
+# plot order;
 # plot_summaries.sh has the plots of all others. The figures of the extraction come with one k-mer
 # per call, and those named *-vectors with one SIMD vector of k-mers per call, where the scalar
 # variants call back with one k-mer at a time as well. The tables, and the numbers that the text
@@ -26,7 +27,7 @@ source plot/runs.sh
 source plot/jobs.sh
 
 OUT="figures/Manuscript"
-mkdir -p "$OUT"
+mkdir -p "$OUT" "${OUT}/pdf"
 
 # The unit and scale of the figures, throughput except where noted.
 UNIT="ops"
@@ -54,12 +55,14 @@ noted_call() {
 
 # Run one call of the figure of the given name for the format <ext>, and name its file after the
 # figure only, as each figure has one sink, unit and scale, which the plot scripts add to the name.
+# The PDFs go to their own folder.
 figure_call() {
-  local name="$1" ext="$2"
+  local name="$1" ext="$2" dir="$OUT"
   shift 2
+  [[ "$ext" == "pdf" ]] && dir="${OUT}/pdf"
   noted_call "$name" "$@" --unit "$UNIT" --scale "$SCALE" --sink "$SINK" \
-    --out "${OUT}/${name}.${ext}" &&
-    mv "${OUT}/${name}_${SINK}_${UNIT}_${SCALE}.${ext}" "${OUT}/${name}.${ext}"
+    --out "${dir}/${name}.${ext}" &&
+    mv "${dir}/${name}_${SINK}_${UNIT}_${SCALE}.${ext}" "${dir}/${name}.${ext}"
 }
 
 # Make the figure <name> with the given command, for each format.
@@ -336,13 +339,10 @@ run_job noted_call tables python ./plot/manuscript_numbers.py "${table_args[@]}"
   --csv-dir "${OUT}/tables"
 
 # ------------------------------------------------------------
-# PDFs and notes
+# Notes
 # ------------------------------------------------------------
 
-wait # every figure is on disk before converting svg -> pdf
-for svg in "$OUT"/*.svg; do
-  svg_to_pdf "$svg"
-done
+wait
 
 if [[ -s "$NOTES" ]]; then
   echo "Notes of the figures:"

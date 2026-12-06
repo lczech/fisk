@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Make all plots of one benchmark run, i.e., one CPU, compiler and sink mode, such as
-# results/Intel_Core_7_240H/GCC_15/sum/, as PNG, SVG and PDF (the formats are in PLOT_FORMATS, if
+# results/Intel_Core_7_240H/GCC_15/sum/, as PNG and PDF (the formats are in PLOT_FORMATS, if
 # set, such as "png"), into the same folder below figures/, such as
 # figures/Intel_Core_7_240H/GCC_15/sum/; for a folder outside results/, into that folder. When the
 # folder is named after its sink mode, as scripts/run_benchmarks.sh names them, the plot names
@@ -99,7 +99,7 @@ plot_modes() {
   done
 }
 
-for EXT in ${PLOT_FORMATS:-png svg}; do
+for EXT in ${PLOT_FORMATS:-png pdf}; do
   for combo in "${COMBOS[@]}"; do
     UNIT="${combo%%:*}"
     SCALE="${combo##*:}"
@@ -240,22 +240,5 @@ for EXT in ${PLOT_FORMATS:-png svg}; do
   done
 done
 
-# Wait for every backgrounded plot job to finish, so that all SVGs exist for the conversion below,
-# and stop if one has failed.
+# Wait for every backgrounded plot job to finish, and stop if one has failed.
 finish_jobs
-
-# Convert the SVGs to PDF. Only the SVGs of the current COMBOS, matched by their "_<unit>_<scale>"
-# suffix, not a blind "*.svg" glob: a folder can still hold SVGs of a combo since commented out,
-# and reconverting those would only produce a changed but equal PDF (inkscape's output is not
-# byte-stable). Skipped without inkscape, as on the CI.
-if ! command -v inkscape > /dev/null 2>&1; then
-  warn "inkscape not found, skipping the PDFs"
-  exit 0
-fi
-echo "Converting SVG to PDF"
-for combo in "${COMBOS[@]}"; do
-  for svg in "$OUT"/*"_${combo%%:*}_${combo##*:}.svg"; do
-    [[ -e "$svg" ]] || continue
-    inkscape "$svg" --export-filename="${svg%.svg}.pdf"
-  done
-done

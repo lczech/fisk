@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Make the plots across CPUs and compilers, for the results of one sink mode, into
 # figures/Summaries/, with the sink in their names, e.g.
-# kmer_extract_ascii_checked_per_cpu_supp_sum_ops_log.png, as PNG, SVG and PDF (the formats are in
+# kmer_extract_ascii_checked_per_cpu_supp_sum_ops_log.png, as PNG and PDF (the formats are in
 # PLOT_FORMATS, if set, such as "png"). plot_all.sh runs this for each sink mode.
 
 # Change to top level of git repo.
@@ -45,8 +45,7 @@ COMBOS=(
 # ------------------------------------------------------------
 
 # The plot calls run in parallel, with run_job, see plot/jobs.sh. Every block below that produces
-# files some later step depends on (an inkscape SVG->PDF conversion, or the next section's own
-# plots) is followed by a bare "wait" so those files are guaranteed to exist before anything reads
+# files some later step depends on (the next section's own plots) is followed by a bare "wait" so those files are guaranteed to exist before anything reads
 # them; the script ends with finish_jobs, which stops it if a call has failed.
 source plot/jobs.sh
 
@@ -54,25 +53,9 @@ source plot/jobs.sh
 # Combined call (all CPUs together)
 # ------------------------------------------------------------
 
-# Convert the SVGs of the given plots (paths without the "_<sink>_<unit>_<scale>.svg" that the
-# plotting scripts append) to PDF, for each unit/scale combination; the ones not produced are
-# skipped.
-svgs_to_pdf() {
-  local name combo svg
-  for name in "$@"; do
-    for combo in "${COMBOS[@]}"; do
-      svg="${name}_${SINK}_${combo%%:*}_${combo##*:}.svg"
-      if [[ -f "$svg" ]]; then
-        svg_to_pdf "$svg"
-      fi
-    done
-  done
-}
-
 # Run one plot in each of the given modes (comma-separated, see PLOT_MODES in plot_common.py), as
 # <out>_<mode>.<ext>, for each format and unit/scale combination, with --mode, --unit, --scale,
-# --sink and --out appended to the given command. Waits for all of them, and converts their SVGs to
-# PDF.
+# --sink and --out appended to the given command. Waits for all of them.
 plot_modes() {
   local modes="$1" out="$2"; shift 2
   local mode ext combo
@@ -84,10 +67,7 @@ plot_modes() {
       done
     done
   done
-  wait # every plot is on disk before converting svg -> pdf below
-  for mode in ${modes//,/ }; do
-    svgs_to_pdf "${out}_${mode}"
-  done
+  wait
 }
 
 # Benchmarks for which we want the summary plot across CPUs, as "<name> <modes> <csv>...": the
@@ -162,16 +142,6 @@ for suite in "sequence_pack_unchecked" "sequence_pack_checked"; do
     done
   done
   wait
-
-  for combo in "${COMBOS[@]}"; do
-    UNIT="${combo%%:*}"
-    SCALE="${combo##*:}"
-    for svg in "${OUT}/${suite}"_{overview,references}_*_per_cpu_full_"${SINK}_${UNIT}_${SCALE}".svg
-    do
-      [[ -e "$svg" ]] || continue
-      svg_to_pdf "$svg"
-    done
-  done
 done
 
 # ------------------------------------------------------------
@@ -433,9 +403,6 @@ if build_file_args "for_each_scaling.csv"; then
       --out "${OUT}/for_each_scaling_grid_per_cpu.${ext}"
   done
   wait
-  for series in kmer_checked kmer_unchecked spaced_kmer_checked spaced_kmer_unchecked grid; do
-    svgs_to_pdf "${OUT}/for_each_scaling_${series}_per_cpu"
-  done
 fi
 
 # ------------------------------------------------------------
@@ -471,7 +438,6 @@ if build_file_args "genome_sweep.csv"; then
     done
   done
   wait
-  svgs_to_pdf "${OUT}/genome_sweep_per_cpu"
 fi
 
 # The DuoHash suites, one mask and several masks, as duohash_<suite>, see read_duohash_csv() in
@@ -508,15 +474,6 @@ if [[ "$SINK" == "barrier" ]] && ((${#args_duohash[@]} > 0)); then
     done
   done
   wait
-
-  # Without the mode in their names, as they do not depend on it.
-  for suite in "${DUOHASH_SUITES[@]}"; do
-    for mode in supp full; do
-      for combo in "${COMBOS[@]}"; do
-        svg_to_pdf "${OUT}/DuoHash_${suite}_${mode}_${combo%%:*}_${combo##*:}.svg"
-      done
-    done
-  done
 fi
 
 finish_jobs
