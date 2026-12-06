@@ -487,7 +487,7 @@ GENOME_PANELS = {
 
 
 # The figures and tables with the genome, by the input.
-GENOME_FIGURES = {"ascii": ["M1", "S-ge"], "packed": ["M1", "S-ge"]}
+GENOME_FIGURES = {"ascii": ["M-ge", "S-ge"], "packed": ["M-ge", "S-ge"]}
 
 
 def genome_positions(directory):
@@ -530,7 +530,7 @@ def genome_table(directories):
     caption = (
         "Throughput of for_each_kmer() and for_each_spaced_kmer() on the human genome in "
         f"G (spaced) k-mers/s, one k-mer per call, k = {FIXED_POINT['k']} and one mask of W22L31, "
-        "checked, LSB layout, barrier mode: as M1 with one k-mer per call, for all CPUs of the tables. Each value is "
+        "checked, LSB layout, barrier mode: as M-ge with one k-mer per call, for all CPUs of the tables. Each value is "
         "the fastest of 3 passes."
     )
     return Table("S-ge", "Human genome, default algorithm", caption, columns, pd.DataFrame(rows))
@@ -823,7 +823,7 @@ def numbers(directories, all_directories):
     """The quoted numbers, over the runs of the figures, and of the tables for DuoHash."""
     out = []
     label = run_label
-    titles = {"kmers": "M1a", "single": "M1b", "multi": "M1c"}
+    titles = {"kmers": "S-ok", "single": "S-os", "multi": "S-om"}
     nouns = {"kmers": "k-mers", "single": "spaced k-mers", "multi": "spaced k-mers"}
     masks_count = masks_per_position(directories, FIXED_POINT["mask_set"])
     what = {"kmers": f"k-mers, k = {FIXED_POINT['k']}",
@@ -872,7 +872,7 @@ def numbers(directories, all_directories):
     out.append(Number(
         "rolling", f"Speedup of the default algorithm over the rolling loop, {conditions}",
         f"{what['kmers']}, one k-mer per call, over Rolling (lookup table)", "ratio", "", values,
-        ["M1a", "S-ka-scalars"],
+        ["S-ok", "S-ka-scalars"],
         [f"{BLOCKS['kmers']}.csv: rolling_scalar_table / default algorithm, {filters}"],
     ))
 
@@ -998,21 +998,21 @@ def numbers(directories, all_directories):
                    "SIMD arch of the build")
     source = f"{variant_label(DEFAULT_PACKER)} of the widest arch, ACTG, LSB"
     out.append(Number(
-        "pack", packing, with_packer, "throughput", "nucleotides", times, ["M2", "S-pk"],
+        "pack", packing, with_packer, "throughput", "nucleotides", times, ["M-pk", "S-pk"],
         [f"sequence_pack_unchecked.csv: {source}"],
     ))
     for name, values in speedups.items():
         out.append(Number(
             f"pack_{packers[name][0]}", packing,
             f"{with_packer}, over the fastest variant of {name}", "ratio", "", values,
-            ["M2", "S-pk"],
+            ["M-pk", "S-pk"],
             [f"sequence_pack_unchecked.csv: fastest of {', '.join(packers[name][1])} / {source}"],
         ))
     for name, values in speedups_avx2.items():
         out.append(Number(
             f"pack_avx2_{packers[name][0]}", packing,
             f"with {variant_label(avx2)}, over the fastest variant of {name}", "ratio", "", values,
-            ["M2", "S-pk"],
+            ["M-pk", "S-pk"],
             [f"sequence_pack_unchecked.csv: fastest of {', '.join(packers[name][1])} / "
              f"{variant_label(avx2)}, ACTG, LSB"],
         ))
@@ -1020,7 +1020,7 @@ def numbers(directories, all_directories):
     out.append(Number(
         "pack_checked", "Packing ASCII into two-bit codes, checked over unchecked, ACTG, LSB layout",
         f"{with_packer}, checked, over the fastest variant of the external packers, unchecked",
-        "ratio", "", checked, ["M2", "S-pk"],
+        "ratio", "", checked, ["M-pk", "S-pk"],
         [f"sequence_pack_unchecked.csv: fastest of {externals}, ACTG, LSB",
          f"sequence_pack_checked.csv: {source}"],
     ))

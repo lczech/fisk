@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Make the figures and tables of the manuscript and its supplement, for the results of the barrier
-# mode, into figures/Manuscript/. The files are named after their figure, e.g. M1a.png, as PNG and
+# mode, into figures/Manuscript/. The files are named after their figure, e.g. M-ge.png, as PNG and
 # PDF (the formats are in PLOT_FORMATS, if set, such as "png"), the PDFs in the flat folder pdf/ in
 # there, to include in the manuscript as they are; the variants of each figure are listed here, in
 # plot order;
@@ -127,23 +127,24 @@ LINES=( ./plot/plot_lines_per_cpu.py "${dir_args[@]}" )
 
 echo "Plotting the figures of the main text"
 
-# M1: for_each_kmer() and for_each_spaced_kmer() on the genome, with the default algorithm of each
-# run, k-mers above and spaced k-mers below, one column per input and callback form. M1d and M2 are
-# for one column of a page.
+# M-ge: for_each_kmer() and for_each_spaced_kmer() on the genome, with the default algorithm of
+# each run, k-mers above and spaced k-mers below, one column per input and callback form. M-sp and
+# M-pk are for one column of a page.
 files genome_sweep
-figure M1 ./plot/plot_genome_sweep.py "${args[@]}" --column ascii:scalars \
+figure M-ge ./plot/plot_genome_sweep.py "${args[@]}" --column ascii:scalars \
   --column ascii:vectors --column packed:scalars --column packed:vectors \
   --title "Human genome, checked, k = 31 and one mask of W22L31"
 
-# M1d: spaced k-mers from ASCII, checked, with the default algorithm of for_each_spaced_kmer() on
+# M-sp: spaced k-mers from ASCII, checked, with the default algorithm of for_each_spaced_kmer() on
 # each CPU: with the masks of W22L31 all at once above, and over the span of one mask below.
 files spaced_kmer_extract_ascii_checked_spans
-figure M1d ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus \
+figure M-sp ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus \
   --bars spaced_kmer_extract_ascii_checked_multi --title "Spaced k-mers from ASCII, checked"
 
-# M2: packing, in the convention of the external packers: the default packer of pack_sequence() and
-# for_each_kmer() of each run, checked and unchecked, against the fastest variant of each external
-# packer in each run, which are all unchecked. PACK_ARGS are those of the unchecked packing of S-pk.
+# M-pk: packing, in the convention of the external packers: the default packer of pack_sequence()
+# and for_each_kmer() of each run, checked and unchecked, against the fastest variant of each
+# external packer in each run, which are all unchecked. PACK_ARGS are those of the unchecked packing
+# of S-pk.
 files sequence_pack_unchecked
 PACK_ARGS=(
   "${args[@]}" --case-filter encoding=actg --case-filter layout=lsb
@@ -160,7 +161,7 @@ DEFAULT_PACKERS="${DEFAULT_PACKER}_avx512,${DEFAULT_PACKER}_avx2,${DEFAULT_PACKE
 DEFAULT_PACKERS+=",${DEFAULT_PACKER}_neon"
 CHECKED_PACKERS="${DEFAULT_PACKERS//,/_checked,}_checked"
 build_file_args sequence_pack_checked.csv sequence_pack_unchecked.csv
-figure M2 "${BARS[@]}" "${args[@]}" --case-filter encoding=actg --case-filter layout=lsb \
+figure M-pk "${BARS[@]}" "${args[@]}" --case-filter encoding=actg --case-filter layout=lsb \
   --suite-suffix sequence_pack_checked=_checked --column --compact-legend \
   --title "Packing ASCII into two-bit codes, ACTG, LSB layout" \
   --merge "fisk,\nchecked=${CHECKED_PACKERS//,/+}" \
@@ -183,17 +184,17 @@ figure human_genome ./plot/plot_human_genome.py "${args[@]}"
 
 echo "Plotting the summaries of the extraction"
 
-# M1a, M1b, M1c: the extraction from ASCII, checked: k-mers, spaced k-mers with one mask and with
+# S-ok, S-os, S-om: the extraction from ASCII, checked: k-mers, spaced k-mers with one mask and with
 # several.
 files kmer_extract_ascii_checked
-figure M1a "${BARS[@]}" "${args[@]}" --short-labels \
+figure S-ok "${BARS[@]}" "${args[@]}" --short-labels \
   --variants "rolling_scalar_table,chunked_scalar$(archs chunked_simd_ _scalars)" "${ROLLING[@]}"
 SPACED_MAIN="naive,chunked_scalar_butterfly$(archs chunked_simd_butterfly_ _scalars)"
 SPACED_MAIN+=",chunked_scalar_pext"
 files spaced_kmer_extract_ascii_checked_single
-figure M1b "${BARS[@]}" "${args[@]}" --short-labels --variants "$SPACED_MAIN"
+figure S-os "${BARS[@]}" "${args[@]}" --short-labels --variants "$SPACED_MAIN"
 files spaced_kmer_extract_ascii_checked_multi
-figure M1c "${BARS[@]}" "${args[@]}" --short-labels --variants "$SPACED_MAIN"
+figure S-om "${BARS[@]}" "${args[@]}" --short-labels --variants "$SPACED_MAIN"
 # S-pk: packing, with all variants of the external packers and all SIMD archs.
 PACKERS="butterfly_scalar,direct_scalar$(archs "${DEFAULT_PACKER}_" "")"
 figure S-pk "${BARS[@]}" "${PACK_ARGS[@]}" --variants "${PACKERS},${FASTDNA},${CUTE}"
