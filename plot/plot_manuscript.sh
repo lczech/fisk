@@ -165,6 +165,15 @@ figure M2 "${BARS[@]}" "${args[@]}" --case-filter encoding=actg --case-filter la
   --fastest "FastDNA=${FASTDNA//,/+}" --fastest "cute-\nnucleotides=${CUTE//,/+}" \
   --variants "${CHECKED_PACKERS},${DEFAULT_PACKERS},${FASTDNA},${CUTE}"
 
+# human_genome: the example on the human genome, from one human_genome.csv per CPU and compiler,
+# next to the sink folders, see example/run_human_genome.sh. It has no sink mode, as its callback
+# counts and sums the k-mers itself, and is shown with the figures of the barrier mode; its values
+# of all runs are written as one table as well.
+RUN_SUBDIR="" build_file_args human_genome.csv
+run_job noted_call human_genome python ./plot/plot_human_genome.py "${args[@]}" \
+  --csv "${OUT}/human_genome.csv"
+figure human_genome ./plot/plot_human_genome.py "${args[@]}"
+
 # ------------------------------------------------------------
 # Supplement: summaries of the extraction
 # ------------------------------------------------------------
