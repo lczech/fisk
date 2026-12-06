@@ -140,7 +140,8 @@ def suite_detail(suite, paths):
 
 def draw_bars(ax, entries, suites, args):
     """The bars of the default algorithm of each run in the `suites`, see bar_values(), in the color
-    of the CPU, lighter for all but the last suite, with the CPUs and compilers of `entries`."""
+    of the CPU, lighter for all but the last suite, with the CPUs and compilers of `entries`, titled
+    by --bars-title, or by the suite if it is one."""
     paths = [path for path, _ in entries]
     values = [bar_values(entries, suite, args.unit) for suite in suites]
     amounts = [LIGHTER_SUITES] * (len(suites) - 1) + [0]
@@ -158,9 +159,9 @@ def draw_bars(ax, entries, suites, args):
     ax.set_ylim(y_min, y_max)
     ax.grid(True, axis="y", which="major", linestyle="--", alpha=0.5, zorder=0)
     details = [suite_detail(suite, paths) for suite in suites]
-    if len(suites) == 1:
-        ax.set_title(details[0])
-    else:
+    if args.bars_title or len(suites) == 1:
+        ax.set_title(args.bars_title or details[0])
+    if len(suites) > 1:
         # The suites by their shade, in gray, as the CPUs have the colors.
         ax.legend(handles=[
             mpl.patches.Patch(facecolor=lighter(COMPILER_GRAY, amount) if amount else COMPILER_GRAY,
@@ -227,6 +228,11 @@ def plot_across_cpus(entries, loaded, suite, args):
                      **{**COLUMN_LEGEND, "handlelength": 2.4},
                      handler_map={tuple: mpl.legend_handler.HandlerTuple(ndivide=None, pad=0.3)})
     if args.bars:
+        # Half a line of the title more space between the panels, as else the lower title sits close
+        # to the tick labels of the bars; hspace is a share of the height of the figure.
+        engine = fig.get_layout_engine()
+        engine.set(hspace=engine.get()["hspace"]
+                   + 0.5 * ax.title.get_fontsize() / 72 / fig.get_figheight())
         fit_bar_labels(fig)
         fit_ylabels(fig)
     return fig
@@ -258,6 +264,10 @@ def main():
              "of each run in the table of SUITE next to its span sweep, such as "
              "spaced_kmer_extract_ascii_checked_multi, at the fixed point (repeatable: the bars of "
              "the suites side by side, lighter for all but the last).",
+    )
+    ap.add_argument(
+        "--bars-title", default=None,
+        help="Title of the panel of --bars (default: that of the suite, if it is one, else none)",
     )
     ap.add_argument(
         "--panel", default=None,
