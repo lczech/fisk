@@ -1402,25 +1402,27 @@ def packing_numbers(directories, all_directories):
     group = "Packing ASCII into two-bit codes, unchecked, ACTG, LSB layout"
     source = "sequence_pack_unchecked.csv"
 
-    def unchecked(d, encoding="actg"):
-        """The times of the unchecked packers of a run, without placeholders."""
-        times = pack_times(d, "sequence_pack_unchecked", encoding)
+    def unchecked(d, encoding="actg", check="unchecked"):
+        """The times of the unchecked (or checked) packers of a run, without placeholders."""
+        times = pack_times(d, f"sequence_pack_{check}", encoding)
         if (Path(d).parents[1] / PLACEHOLDER_NEON).is_file():
             times = times.drop(f"{DEFAULT_PACKER}_neon", errors="ignore")
         return times
 
-    # Direct with four vectors per step over Direct with one, per SIMD arch.
-    for arch in ARCHS:
-        x1, x4 = f"direct_x1_{arch}", f"{DEFAULT_PACKER}_{arch}"
-        values = {label(d): unchecked(d)[x1] / unchecked(d)[x4] for d in directories
-                  if {x1, x4} <= set(unchecked(d).index)}
-        if values:
-            n = Number(
-                f"pack_x4_over_x1_{arch}", group,
-                f"speedup of {variant_text(x4)} over {variant_text(x1)}", "ratio", "", values,
-                ["S-td-pack-unchecked-actg-lsb"], [f"{source}: {x1} / {x4}, ACTG, LSB"],
-            )
-            out += [n, *by_cpu(n)]
+    # Direct with four vectors per step over Direct with one, per SIMD arch, unchecked and checked.
+    for check, suffix in (("unchecked", ""), ("checked", "_checked")):
+        for arch in ARCHS:
+            x1, x4 = f"direct_x1_{arch}", f"{DEFAULT_PACKER}_{arch}"
+            times = {label(d): unchecked(d, check=check) for d in directories}
+            values = {run: t[x1] / t[x4] for run, t in times.items() if {x1, x4} <= set(t.index)}
+            if values:
+                n = Number(
+                    f"pack_x4_over_x1{suffix}_{arch}", group.replace("unchecked", check),
+                    f"speedup of {variant_text(x4)} over {variant_text(x1)}", "ratio", "", values,
+                    [f"S-td-pack-{check}-actg-lsb"],
+                    [f"sequence_pack_{check}.csv: {x1} / {x4}, ACTG, LSB"],
+                )
+                out += [n, *by_cpu(n)]
 
     out.append(Number(
         "pack_direct_scalar_over_butterfly", group, "speedup of Direct scalar over Butterfly "
