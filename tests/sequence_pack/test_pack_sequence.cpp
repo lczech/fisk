@@ -564,3 +564,37 @@ TEST(SequencePackPackSequence, DefaultWordEncoder)
     check_pack_sequence_default<Encoding::kACTG, Layout::kLSB>();
     check_pack_sequence_default<Encoding::kACTG, Layout::kMSB>();
 }
+
+// =================================================================================================
+//     Pack Sequence with the InputCheck
+// =================================================================================================
+
+// pack_sequence() forwards to the functions tested above, so that only its overloads are checked
+// here: the type that the InputCheck selects, and that each overload compiles.
+template <Encoding E, Layout L>
+static void check_pack_sequence_input_check()
+{
+    static_assert(std::is_same_v<
+        decltype(pack_sequence<InputCheck::kUnchecked, E, L>("")), PackedSequence<E, L>
+    >);
+    static_assert(std::is_same_v<
+        decltype(pack_sequence<InputCheck::kChecked, E, L>("")), PackedSequenceWithValidity<E, L>
+    >);
+
+    PackedSequence<E, L> plain;
+    PackedSequenceWithValidity<E, L> checked;
+    pack_sequence(std::string_view("ACGT"), plain);
+    pack_sequence(std::string_view("ACGT"), checked);
+    pack_sequence<InputCheck::kUnchecked>(std::string_view("ACGT"), plain);
+    pack_sequence<InputCheck::kChecked>(std::string_view("ACGT"), checked);
+    EXPECT_EQ(plain.length(), 4u);
+    EXPECT_EQ(checked.length(), 4u);
+}
+
+TEST(SequencePackPackSequence, InputCheck)
+{
+    check_pack_sequence_input_check<Encoding::kACGT, Layout::kLSB>();
+    check_pack_sequence_input_check<Encoding::kACGT, Layout::kMSB>();
+    check_pack_sequence_input_check<Encoding::kACTG, Layout::kLSB>();
+    check_pack_sequence_input_check<Encoding::kACTG, Layout::kMSB>();
+}

@@ -471,7 +471,7 @@ inline void for_each_kmer_packed_unchecked_bytewise_simd(Seq const& seq, std::si
  * given SIMD arch, yielding consecutive k-mers in the vectors of that arch, with their valid lanes.
  *
  * As for_each_kmer_packed_unchecked_bytewise_simd(), checking the validity of the nucleotides by
- * the validity bits of `seq`, see pack_sequence_checked(). Func is called as `func(pos, kmers,
+ * the validity bits of `seq`, see pack_sequence(). Func is called as `func(pos, kmers,
  * valid_lanes)`, with a KmerVector<E, L, Simd>: lane `j` of `kmers` holds the k-mer starting at
  * `pos + j`, and is valid if it is set in `valid_lanes`, see SimdVectorValidLanes. That covers the
  * end of the sequence as well, where the last vector can have lanes beyond it. The valid k-mers can

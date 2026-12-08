@@ -43,28 +43,6 @@ inline std::string for_each_kmer_estimate_name()
     });
 }
 
-// The checks of the input of the overloads for packed sequences. These overloads then run with the
-// check that their input requires, so that a failed check is the only error.
-template <InputCheck C>
-inline constexpr void for_each_packed_unchecked_assert()
-{
-    static_assert(
-        C == InputCheck::kUnchecked,
-        "A PackedSequence has no validity to check. Use InputCheck::kUnchecked, or a "
-        "PackedSequenceWithValidity for checked input, see pack_sequence_checked()."
-    );
-}
-
-template <InputCheck C>
-inline constexpr void for_each_packed_checked_assert()
-{
-    static_assert(
-        C == InputCheck::kChecked,
-        "A PackedSequenceWithValidity is for checked input. Use InputCheck::kChecked, or a "
-        "PackedSequence for unchecked input, see pack_sequence_unchecked()."
-    );
-}
-
 } // namespace detail
 
 /**
@@ -124,7 +102,7 @@ template <InputCheck C = InputCheck::kUnchecked, Encoding E, Layout L, typename 
 FISK_ALWAYS_INLINE inline void for_each_kmer(
     PackedSequence<E, L> const& seq, std::size_t k, Callback&& callback
 ) {
-    detail::for_each_packed_unchecked_assert<C>();
+    detail::packed_sequence_unchecked_assert<C>();
     detail::for_each_kmer_estimate<InputFormat::kPacked, InputCheck::kUnchecked, E, L>(
         seq, k, callback
     );
@@ -140,7 +118,7 @@ template <InputCheck C = InputCheck::kChecked, Encoding E, Layout L, typename Ca
 FISK_ALWAYS_INLINE inline void for_each_kmer(
     PackedSequenceWithValidity<E, L> const& seq, std::size_t k, Callback&& callback
 ) {
-    detail::for_each_packed_checked_assert<C>();
+    detail::packed_sequence_checked_assert<C>();
     detail::for_each_kmer_estimate<InputFormat::kPacked, InputCheck::kChecked, E, L>(
         seq, k, callback
     );
@@ -160,7 +138,7 @@ inline std::string for_each_kmer_algorithm_name(std::string_view, std::size_t)
 template <InputCheck C = InputCheck::kUnchecked, Encoding E, Layout L>
 inline std::string for_each_kmer_algorithm_name(PackedSequence<E, L> const&, std::size_t)
 {
-    detail::for_each_packed_unchecked_assert<C>();
+    detail::packed_sequence_unchecked_assert<C>();
     return detail::for_each_kmer_estimate_name<
         InputFormat::kPacked, InputCheck::kUnchecked, E, L
     >();
@@ -170,7 +148,7 @@ template <InputCheck C = InputCheck::kChecked, Encoding E, Layout L>
 inline std::string for_each_kmer_algorithm_name(
     PackedSequenceWithValidity<E, L> const&, std::size_t
 ) {
-    detail::for_each_packed_checked_assert<C>();
+    detail::packed_sequence_checked_assert<C>();
     return detail::for_each_kmer_estimate_name<InputFormat::kPacked, InputCheck::kChecked, E, L>();
 }
 
@@ -304,7 +282,7 @@ FISK_ALWAYS_INLINE inline void for_each_spaced_kmer(
     PackedSequence<E, L> const& seq,
     SpacedKmerMaskForms<MasksLayout, MaxMasks, MaxSpan> const& mask_forms, Callback&& callback
 ) {
-    detail::for_each_packed_unchecked_assert<C>();
+    detail::packed_sequence_unchecked_assert<C>();
     detail::for_each_spaced_kmer_estimate<InputFormat::kPacked, InputCheck::kUnchecked, E, L>(
         seq, mask_forms, callback
     );
@@ -325,7 +303,7 @@ FISK_ALWAYS_INLINE inline void for_each_spaced_kmer(
     PackedSequenceWithValidity<E, L> const& seq,
     SpacedKmerMaskForms<MasksLayout, MaxMasks, MaxSpan> const& mask_forms, Callback&& callback
 ) {
-    detail::for_each_packed_checked_assert<C>();
+    detail::packed_sequence_checked_assert<C>();
     detail::for_each_spaced_kmer_estimate<InputFormat::kPacked, InputCheck::kChecked, E, L>(
         seq, mask_forms, callback
     );
@@ -356,7 +334,7 @@ template <
 inline std::string for_each_spaced_kmer_algorithm_name(
     PackedSequence<E, L> const&, SpacedKmerMaskForms<MasksLayout, MaxMasks, MaxSpan> const&
 ) {
-    detail::for_each_packed_unchecked_assert<C>();
+    detail::packed_sequence_unchecked_assert<C>();
     return detail::for_each_spaced_kmer_estimate_name<
         InputFormat::kPacked, InputCheck::kUnchecked, E, L, MasksLayout, MaxMasks
     >();
@@ -370,7 +348,7 @@ inline std::string for_each_spaced_kmer_algorithm_name(
     PackedSequenceWithValidity<E, L> const&,
     SpacedKmerMaskForms<MasksLayout, MaxMasks, MaxSpan> const&
 ) {
-    detail::for_each_packed_checked_assert<C>();
+    detail::packed_sequence_checked_assert<C>();
     return detail::for_each_spaced_kmer_estimate_name<
         InputFormat::kPacked, InputCheck::kChecked, E, L, MasksLayout, MaxMasks
     >();

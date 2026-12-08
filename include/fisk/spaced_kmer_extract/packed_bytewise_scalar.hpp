@@ -513,7 +513,7 @@ inline void for_each_spaced_kmer_packed_unchecked_bytewise_scalar(
  * on each, for a single mask.
  *
  * As for_each_spaced_kmer_packed_unchecked_bytewise_scalar(), emitting only the spaced k-mers whose
- * kept positions are valid by the validity bits of `seq`, see pack_sequence_checked(). Invalid
+ * kept positions are valid by the validity bits of `seq`, see pack_sequence(). Invalid
  * nucleotides at the positions that the mask skips are allowed, as in
  * for_each_spaced_kmer_ascii_checked_rolling_scalar() for ASCII input. As in
  * for_each_kmer_packed_checked_bytewise_scalar(), the loop tests a block of 32 positions at once,

@@ -335,7 +335,7 @@ inline void for_each_kmer_packed_unchecked_bytewise_scalar(
  * call a callback on each.
  *
  * As for_each_kmer_packed_unchecked_bytewise_scalar(), emitting only the k-mers whose nucleotides
- * are all valid by the validity bits of `seq`, see pack_sequence_checked(). The loop tests a block
+ * are all valid by the validity bits of `seq`, see pack_sequence(). The loop tests a block
  * of 32 positions at once, and the blocks whose nucleotides are all valid run without a test per
  * k-mer, as do most blocks of sequences whose invalid nucleotides come in runs, such as assemblies.
  */

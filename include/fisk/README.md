@@ -115,7 +115,7 @@ In `core/kmer_spaced.hpp`; for creating the masks, see [above](#spaced-k-mer-mas
 ### Packed sequences
 
  - `PackedSequence<E, L>` (`core/types.hpp`) stores a sequence at 2 bits per nucleotide. `PackedSequenceWithValidity<E, L>` also stores one bit per nucleotide that tells whether it was one of `ACGTacgt`. Their `codes()` and `validity()` give access to these bytes.
- - `pack_sequence_unchecked()` and `pack_sequence_checked()` (`sequence_pack/pack_sequence.hpp`) pack an ASCII sequence into them, either into a new one, e.g., `pack_sequence_checked<Encoding::kACGT, Layout::kMSB>(seq)`, or into an existing one, whose storage they reuse. The unchecked one leaves the codes of characters other than ACGT unspecified.
+ - `pack_sequence()` (`sequence_pack/pack_sequence.hpp`) packs an ASCII sequence into them, either into a new one, with the InputCheck as for the extraction, e.g., `pack_sequence<InputCheck::kChecked, Encoding::kACGT, Layout::kMSB>(seq)`, or into an existing one, whose storage it reuses and whose type gives the check. It calls `pack_sequence_unchecked()` or `pack_sequence_checked()`, which take the same arguments without the InputCheck, and optionally a word encoder. The unchecked packing leaves the codes of characters other than ACGT unspecified.
  - The word encoders of `sequence_pack/word_encoder.hpp`, such as `WordEncoderDirect<E, L, SimdAVX2, 4>` with four AVX2 vectors per step, encode the characters for the packing, 8 at a time, or a vector of them. `DefaultWordEncoder<E, L>` names the fastest one of the build, which the packing uses unless it is given another one.
 
 ### Callbacks

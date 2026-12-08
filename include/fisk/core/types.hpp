@@ -124,7 +124,7 @@ inline constexpr bool dependent_false_v = false;
  * static members.
  *
  * The codes can be written through codes(), for example to pack a sequence by other means than
- * pack_sequence_unchecked(). Writers keep the unused bits of the last byte zero. The size of the
+ * pack_sequence(). Writers keep the unused bits of the last byte zero. The size of the
  * codes and the padding after them only change with resize(), which keeps both intact.
  */
 template <Encoding E, Layout L>
@@ -399,6 +399,33 @@ concept PackedSequenceWithValidityType = PackedSequenceType<T> && requires(T con
     { seq.validity() } -> std::convertible_to<std::span<std::uint8_t const>>;
     requires PackedSequenceType<std::remove_cvref_t<decltype(seq.sequence())>>;
 };
+
+namespace detail {
+
+// The checks of the InputCheck of the functions that take a packed sequence, whose type gives the
+// check: a PackedSequence is unchecked, a PackedSequenceWithValidity checked. The functions then
+// run with the check that their sequence requires, so that a failed check is the only error.
+template <InputCheck C>
+inline constexpr void packed_sequence_unchecked_assert()
+{
+    static_assert(
+        C == InputCheck::kUnchecked,
+        "A PackedSequence has no validity to check. Use InputCheck::kUnchecked, or a "
+        "PackedSequenceWithValidity for checked input, see pack_sequence()."
+    );
+}
+
+template <InputCheck C>
+inline constexpr void packed_sequence_checked_assert()
+{
+    static_assert(
+        C == InputCheck::kChecked,
+        "A PackedSequenceWithValidity is for checked input. Use InputCheck::kChecked, or a "
+        "PackedSequence for unchecked input, see pack_sequence()."
+    );
+}
+
+} // namespace detail
 
 // =================================================================================================
 //     K-mer

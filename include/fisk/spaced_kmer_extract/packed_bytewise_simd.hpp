@@ -449,7 +449,7 @@ inline void for_each_spaced_kmer_packed_unchecked_bytewise_simd(
  *
  * As for_each_spaced_kmer_packed_unchecked_bytewise_simd(), with the valid lanes of each vector
  * instead of its count, see above: a spaced k-mer is valid if the positions that its mask keeps are
- * valid by the validity bits of `seq`, see pack_sequence_checked(). As in
+ * valid by the validity bits of `seq`, see pack_sequence(). As in
  * for_each_spaced_kmer_packed_checked_bytewise_scalar(), the loop tests a block of 32 positions at
  * once, and the blocks whose nucleotides are all valid run without a test per lane.
  *

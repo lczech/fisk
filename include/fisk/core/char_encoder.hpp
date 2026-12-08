@@ -222,23 +222,23 @@ inline constexpr std::uint8_t ascii_bits_to_code(std::uint8_t value) noexcept
  * @brief Get the two-bit encoding of a char, using bit twiddling to utilize a coincidence in the
  * ASCII code.
  *
- * See ascii_bits_to_code() for how the bit trick works. `V` selects whether this actually checks
+ * See ascii_bits_to_code() for how the bit trick works. `C` selects whether this actually checks
  * validity (`kChecked`, returning kInvalidNucleotide if the char is not in `ACGT`) or trusts the
  * caller and skips the check entirely (`kUnchecked`, the fastest of the encoders offered here;
  * invalid characters then silently produce one of the four valid codes instead of
  * kInvalidNucleotide). Only use `kUnchecked` where it is clear that the input is in `ACGT`.
  */
-template <Encoding E, InputCheck V = InputCheck::kChecked>
+template <Encoding E, InputCheck C = InputCheck::kChecked>
 struct CharEncoderAscii
 {
     static constexpr Encoding encoding = E;
 
     inline constexpr std::uint8_t operator()(char c) const noexcept
     {
-        if constexpr (V == InputCheck::kUnchecked) {
+        if constexpr (C == InputCheck::kUnchecked) {
             // No case fold needed: the bits the trick reads are unaffected by the case bit.
             return detail::ascii_bits_to_code<E>(static_cast<std::uint8_t>(c));
-        } else if constexpr (V == InputCheck::kChecked) {
+        } else if constexpr (C == InputCheck::kChecked) {
             // Fold to lowercase: 'A'..'Z' -> 'a'..'z', ASCII only.
             std::uint8_t const value = static_cast<std::uint8_t>(c) | 0x20u;
 
@@ -258,7 +258,7 @@ struct CharEncoderAscii
             std::uint32_t const     is_valid   = low5_valid & hig3_valid;
             return is_valid ? encoded : kInvalidNucleotide;
         } else {
-            static_assert(detail::dependent_false_v<V>, "Unhandled InputCheck in CharEncoderAscii");
+            static_assert(detail::dependent_false_v<C>, "Unhandled InputCheck in CharEncoderAscii");
         }
     }
 };

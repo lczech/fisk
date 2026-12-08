@@ -367,4 +367,62 @@ inline PackedSequenceWithValidity<E, L> pack_sequence_checked(std::string_view s
     return pack_sequence_checked(seq, DefaultWordEncoder<E, L>{});
 }
 
+// -----------------------------------------------------------------------------
+//     Pack Sequence
+// -----------------------------------------------------------------------------
+
+/**
+ * @brief Pack a whole ASCII sequence into a freshly allocated PackedSequence or
+ * PackedSequenceWithValidity, with DefaultWordEncoder.
+ *
+ * The InputCheck is a template argument, as for for_each_kmer(): kUnchecked returns a
+ * PackedSequence, via pack_sequence_unchecked(), and kChecked a PackedSequenceWithValidity, via
+ * pack_sequence_checked():
+ *
+ *     using namespace fisk;
+ *     auto const packed = pack_sequence<InputCheck::kChecked, Encoding::kACGT, Layout::kMSB>(seq);
+ *
+ * @tparam C InputCheck: kChecked also records which characters are valid nucleotides; kUnchecked
+ *         leaves the codes of characters other than ACGT unspecified.
+ * @tparam E Encoding of the codes.
+ * @tparam L Layout of the codes.
+ */
+template <InputCheck C, Encoding E, Layout L>
+inline auto pack_sequence(std::string_view seq)
+{
+    if constexpr (C == InputCheck::kUnchecked) {
+        return pack_sequence_unchecked<E, L>(seq);
+    } else if constexpr (C == InputCheck::kChecked) {
+        return pack_sequence_checked<E, L>(seq);
+    } else {
+        static_assert(detail::dependent_false_v<C>, "Unhandled InputCheck in pack_sequence()");
+    }
+}
+
+/**
+ * @brief Pack a whole ASCII sequence into a PackedSequence, with DefaultWordEncoder, reusing
+ * existing storage.
+ *
+ * As for for_each_kmer(), the type of `out` gives the InputCheck, which can be left out.
+ */
+template <InputCheck C = InputCheck::kUnchecked, Encoding E, Layout L>
+inline void pack_sequence(std::string_view seq, PackedSequence<E, L>& out)
+{
+    detail::packed_sequence_unchecked_assert<C>();
+    pack_sequence_unchecked(seq, out);
+}
+
+/**
+ * @brief Pack a whole ASCII sequence into a PackedSequenceWithValidity, with DefaultWordEncoder,
+ * reusing existing storage.
+ *
+ * As for for_each_kmer(), the type of `out` gives the InputCheck, which can be left out.
+ */
+template <InputCheck C = InputCheck::kChecked, Encoding E, Layout L>
+inline void pack_sequence(std::string_view seq, PackedSequenceWithValidity<E, L>& out)
+{
+    detail::packed_sequence_checked_assert<C>();
+    pack_sequence_checked(seq, out);
+}
+
 } // namespace fisk
