@@ -289,17 +289,27 @@ def at_fixed_point(df: pd.DataFrame, keep=(), fixed: dict | None = None) -> pd.D
     return df[keep_rows]
 
 
-def require_complete_variants(df: pd.DataFrame, group=()) -> pd.DataFrame:
+def case_without(case: str, fields=()) -> str:
+    """The case string `case` without the `fields`, such as "encoding=actg" of
+    "encoding=actg;layout=msb" without "layout"; unchanged without `fields`."""
+    if not fields:
+        return str(case)
+    return ";".join(f"{k}={v}" for k, v in parse_case(str(case)).items() if k not in fields)
+
+
+def require_complete_variants(df: pd.DataFrame, group=(), ignore=()) -> pd.DataFrame:
     """
     Stop if a variant lacks some of the cases of the others, so that the mean of each variant is
     over the same cases: within each group of the `group` columns (such as the CPU and compiler),
-    every variant needs a row for each case that any variant there has. Returns `df`.
+    every variant needs a row for each case that any variant there has. The case fields in `ignore`
+    are left out of the comparison, such as the one that prefer_case() chose per variant. Returns
+    `df`.
     """
     groups = df.groupby(list(group), dropna=False) if group else [((), df)]
     for key, rows in groups:
-        cases = set(rows["case"].astype(str))
+        cases = set(rows["case"].map(lambda c: case_without(c, ignore)))
         for benchmark, b_rows in rows.groupby("benchmark"):
-            missing = cases - set(b_rows["case"].astype(str))
+            missing = cases - set(b_rows["case"].map(lambda c: case_without(c, ignore)))
             if missing:
                 where = f" ({', '.join(map(str, key))})" if group else ""
                 raise SystemExit(
@@ -307,6 +317,42 @@ def require_complete_variants(df: pd.DataFrame, group=()) -> pd.DataFrame:
                     f"others, such as {sorted(missing)[0]!r}, so its mean would be over other cases"
                 )
     return df
+
+
+def prefer_case(df: pd.DataFrame, preference: str, group=()) -> pd.DataFrame:
+    """
+    The rows of each variant at one value of a case field, `preference` such as "layout=lsb", where
+    the variant has it, and otherwise at the one other value of that field that it has, within each
+    group of the `group` columns (such as the CPU and compiler). This is for variants that exist in
+    one value of the field only, such as the external packers, which have one layout each; no rows
+    of different values are averaged, and none are dropped without notice. Stops if a variant lacks
+    the field, has several other values and not the preferred one, as the choice among them would
+    be arbitrary, or has cases of the other fields that the chosen value does not cover.
+    """
+    field, sep, value = preference.partition("=")
+    if not sep or not field or not value:
+        raise SystemExit(f"Invalid case preference {preference!r}, expected e.g. 'layout=lsb'")
+    values = df["case"].map(lambda c: parse_case(str(c)).get(field))
+    others = df["case"].map(lambda c: case_without(c, (field,)))
+    keep = pd.Series(False, index=df.index)
+    for key, rows in df.groupby([*group, "benchmark"], dropna=False):
+        have = set(values[rows.index])
+        if None in have:
+            raise SystemExit(f"{key}: rows without the case field {field!r} of {preference!r}")
+        chosen = value if value in have else (have.pop() if len(have) == 1 else None)
+        if chosen is None:
+            raise SystemExit(
+                f"{key}: no rows with {preference!r}, and several other values of {field!r}: "
+                f"{sorted(have)}"
+            )
+        kept = rows.index[values[rows.index] == chosen]
+        if set(others[kept]) != set(others[rows.index]):
+            raise SystemExit(
+                f"{key}: {field}={chosen} does not cover all cases of the other fields, such as "
+                f"{sorted(set(others[rows.index]) - set(others[kept]))[0]!r}"
+            )
+        keep[kept] = True
+    return df[keep]
 
 
 # -------------------------------------------------------------------------------------------------

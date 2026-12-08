@@ -290,6 +290,13 @@ def main(argv=None) -> None:
              "--case-filter. Can be given multiple times.",
     )
     ap.add_argument(
+        "--prefer-case", default=None, metavar="FIELD=VALUE",
+        help="Of each variant in each run, the rows at this value of a case field, e.g. "
+             "'layout=lsb', where it has them, and else at the one other value that it has, as for "
+             "variants that exist in one layout only; see prefer_case() in plot_common.py. The "
+             "field is then left free of the fixed point.",
+    )
+    ap.add_argument(
         "--mark-other", default=None,
         help="Show the mean at another value of one case field, e.g. 'layout=msb', as a short line "
              "on each bar, with the cases of the bar otherwise.",
@@ -417,12 +424,24 @@ def main(argv=None) -> None:
     def case_key(f):
         return re.match(r'^[A-Za-z_][A-Za-z0-9_]*', f).group(0)
 
+    preferred = case_key(args.prefer_case) if args.prefer_case else None
+    if preferred and preferred in {case_key(f) for f in args.case_filter}:
+        ap.error(f"--prefer-case and --case-filter both set the case field {preferred!r}")
+    if preferred and args.mark_other and case_key(args.mark_other) == preferred:
+        ap.error(f"--prefer-case and --mark-other both set the case field {preferred!r}")
+
     def select(rows, filters, keep):
         """The rows of the bars: at the fixed point, except for the fields in `keep` and those of
-        `filters`, which are applied."""
-        rows = at_fixed_point(rows, keep=set(keep) | {case_key(f) for f in filters})
+        `filters`, which are applied, and that of --prefer-case, which is chosen per variant."""
+        keep = set(keep) | {case_key(f) for f in filters} | ({preferred} if preferred else set())
+        rows = at_fixed_point(rows, keep=keep)
         rows = apply_case_filters(rows, filters, args.case_default)
-        return require_complete_variants(rows, group=("platform", "compiler"))
+        group = ("platform", "compiler")
+        if preferred:
+            rows = prefer_case(rows, args.prefer_case, group=group)
+        return require_complete_variants(
+            rows, group=group, ignore=(preferred,) if preferred else ()
+        )
 
     def prepare(rows, suite):
         """The bars of one panel, of the rows of one suite (or of all), as a dict: the suite, the

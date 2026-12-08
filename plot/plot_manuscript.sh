@@ -143,18 +143,20 @@ figure M-sp ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus \
   --bars spaced_kmer_extract_ascii_checked_single --bars spaced_kmer_extract_ascii_checked_multi \
   --bars-title "With multiple masks" --title "Spaced k-mers from ASCII, checked"
 
-# M-pk: packing, in the convention of the external packers: the default packer of pack_sequence()
-# and for_each_kmer() of each run, checked and unchecked, against the fastest variant of each
-# external packer in each run, which are all unchecked. PACK_ARGS are those of the unchecked packing
-# of S-pk.
+# M-pk: packing, in the encoding of the external packers: the default packer of pack_sequence() and
+# for_each_kmer() of each run, checked and unchecked, against the fastest variant of each external
+# packer in each run, which are all unchecked. Each variant is in the LSB layout, except those that
+# exist only in MSB: FastDNA's LUT and ordered PEXT, see --prefer-case. PACK_ARGS are those of the
+# unchecked packing of S-pk.
 files sequence_pack_unchecked
 PACK_ARGS=(
-  "${args[@]}" --case-filter encoding=actg --case-filter layout=lsb
-  --title "Packing ASCII into two-bit codes, unchecked, ACTG, LSB layout"
+  "${args[@]}" --case-filter encoding=actg --prefer-case layout=lsb
+  --title "Packing ASCII into two-bit codes, unchecked"
 )
-# The variants of the external packers in their repositories (FastDNA 4x unrolled is our addition,
-# in the tables only), as manuscript_numbers.py has them.
-FASTDNA="fastdna_pext_unordered,fastdna_pext_unordered_unroll2"
+# The variants of the external packers in their repositories: FastDNA's LUT and ordered PEXT, in
+# MSB, and its unordered PEXT, 1x and 2x unrolled, in LSB (its 4x unrolled PEXT is our addition, in
+# the tables only); cute-nucleotides in LSB. As manuscript_numbers.py has them.
+FASTDNA="fastdna_lut,fastdna_pext_ordered,fastdna_pext_unordered,fastdna_pext_unordered_unroll2"
 CUTE="cute_mul,cute_movemask"
 # The default packer has the widest SIMD arch of the build, and the benchmarks have the archs of
 # the build: it is the first of these that a run has, see --merge. Its checked variants have the
@@ -163,9 +165,9 @@ DEFAULT_PACKERS="${DEFAULT_PACKER}_avx512,${DEFAULT_PACKER}_avx2,${DEFAULT_PACKE
 DEFAULT_PACKERS+=",${DEFAULT_PACKER}_neon"
 CHECKED_PACKERS="${DEFAULT_PACKERS//,/_checked,}_checked"
 build_file_args sequence_pack_checked.csv sequence_pack_unchecked.csv
-figure M-pk "${BARS[@]}" "${args[@]}" --case-filter encoding=actg --case-filter layout=lsb \
+figure M-pk "${BARS[@]}" "${args[@]}" --case-filter encoding=actg --prefer-case layout=lsb \
   --suite-suffix sequence_pack_checked=_checked --column --compact-legend \
-  --title "Packing ASCII into two-bit codes, ACTG, LSB layout" \
+  --title "Packing ASCII into two-bit codes" \
   --merge "fisk,\nchecked=${CHECKED_PACKERS//,/+}" \
   --merge "fisk,\nunchecked=${DEFAULT_PACKERS//,/+}" \
   --fastest "FastDNA=${FASTDNA//,/+}" --fastest "cute-\nnucleotides=${CUTE//,/+}" \

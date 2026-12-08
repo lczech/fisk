@@ -60,6 +60,8 @@ from plot_common import (
     UNIT_NOUN_SINGULAR,
     at_fixed_point,
     benchmark_label,
+    case_without,
+    prefer_case,
     check_variants,
     for_each_algorithm,
     infer_compiler,
@@ -97,9 +99,14 @@ MODE_K_RANGES = {"8-29": range(8, 30), "30-32": range(30, 33)}
 MODES = ["barrier", "write", "sum"]
 
 # The external packers, by their name in the numbers, with the variants that their repositories
-# have; FastDNA 4x unrolled is our addition, see benchmarks/external/fastdna.hpp.
+# have: FastDNA's LUT and ordered PEXT, which exist in the MSB layout only, and its unordered PEXT,
+# 1x and 2x unrolled, in LSB (its 4x unrolled PEXT is our addition, see
+# benchmarks/external/fastdna.hpp); cute-nucleotides in LSB. See pack_times() for the layouts.
 EXTERNAL_PACKERS = {
-    "FastDNA": ("fastdna", ["fastdna_pext_unordered", "fastdna_pext_unordered_unroll2"]),
+    "FastDNA": ("fastdna", [
+        "fastdna_lut", "fastdna_pext_ordered", "fastdna_pext_unordered",
+        "fastdna_pext_unordered_unroll2",
+    ]),
     "cute-nucleotides": ("cute", ["cute_mul", "cute_movemask"]),
 }
 
@@ -902,10 +909,24 @@ def by_cpu(number):
     ]
 
 
-def pack_times(directory, suite, encoding="actg"):
-    """The times of the variants of a packing suite, by name, in `encoding` and the LSB layout."""
+# The layout of the packing numbers: the LSB layout, except for the variants that exist in MSB only,
+# FastDNA's LUT and ordered PEXT, see pack_times(); M-pk and S-pk choose them likewise.
+# The variants of the default packer, widest SIMD arch first, as in DefaultWordEncoder: the default
+# packer of a run is the first of these that its table has, as the benchmarks have the archs of the
+# build.
+DEFAULT_PACKERS = [f"{DEFAULT_PACKER}_{arch}" for arch in ("avx512", "avx2", "sse2", "neon")]
+
+PACK_LAYOUT = "layout=lsb"
+PACK_LAYOUT_TEXT = "LSB layout, or MSB for the variants that have only that"
+
+
+def pack_times(directory, suite, encoding="actg", preference=PACK_LAYOUT):
+    """The times of the variants of a packing suite, by name, in `encoding`, at the layout of
+    `preference` where a variant has it, and else at the one layout that it has, see prefer_case():
+    the external packers each have one layout per variant."""
     df = table(directory, suite)
-    df = df[df["case"] == f"encoding={encoding};layout=lsb"].set_index("benchmark")["ns_per_op"]
+    df = df[df["case"].map(lambda c: case_without(c, ("layout",))) == f"encoding={encoding}"]
+    df = prefer_case(df, preference).set_index("benchmark")["ns_per_op"]
     if not df.index.is_unique:
         raise SystemExit(f"{directory}: several rows of one variant in {suite}")
     return df
@@ -1057,20 +1078,24 @@ def numbers(directories, all_directories):
     # variant of each external packer, of those in their repositories, for the runs that have them;
     # likewise with AVX2, and checked over the fastest external packer, which are all unchecked.
     # DefaultWordEncoder has the widest SIMD arch of the build, and the benchmarks have the archs of
-    # the build, so that its variant is that of the widest arch in a table.
+    # the build, so that its variant is that of the widest arch in a table. Runs whose default packer
+    # has placeholder rows only, see PLACEHOLDER_NEON, are left out.
     packers, avx2 = EXTERNAL_PACKERS, f"{DEFAULT_PACKER}_avx2"
-    widest = [f"{DEFAULT_PACKER}_{arch}" for arch in ("avx512", "avx2", "sse2", "neon")]
     times, checked = {}, {}
     speedups = {name: {} for name in packers}
     speedups_avx2 = {name: {} for name in packers}
     for d in directories:
-        rows, default = {}, {}
-        for suite in ("sequence_pack_unchecked", "sequence_pack_checked"):
-            df = pack_times(d, suite)
-            variant = next((v for v in widest if v in df.index), None)
-            if variant is None:
-                raise SystemExit(f"{d}: no variant of {DEFAULT_PACKER} in {suite}")
-            rows[suite], default[suite] = df, df[variant]
+        rows = {
+            suite: without_placeholders(d, pack_times(d, suite))
+            for suite in ("sequence_pack_unchecked", "sequence_pack_checked")
+        }
+        variants = {suite: next((v for v in DEFAULT_PACKERS if v in df.index), None)
+                    for suite, df in rows.items()}
+        if None in variants.values():
+            if (Path(d).parents[1] / PLACEHOLDER_NEON).is_file():
+                continue
+            raise SystemExit(f"{d}: no variant of {DEFAULT_PACKER} in {sorted(rows)}")
+        default = {suite: rows[suite][variants[suite]] for suite in rows}
         df = rows["sequence_pack_unchecked"]
         times[label(d)] = default["sequence_pack_unchecked"]
         fastest = []
@@ -1083,7 +1108,7 @@ def numbers(directories, all_directories):
                     speedups_avx2[name][label(d)] = external.min() / df[avx2]
         if fastest:
             checked[label(d)] = min(fastest) / default["sequence_pack_checked"]
-    packing = "Packing ASCII into two-bit codes, unchecked, ACTG, LSB layout"
+    packing = f"Packing ASCII into two-bit codes, unchecked, ACTG, {PACK_LAYOUT_TEXT}"
     with_packer = ("with the default packer of pack_sequence() and for_each_kmer(), in the widest "
                    "SIMD arch of the build")
     source = f"{variant_label(DEFAULT_PACKER)} of the widest arch, ACTG, LSB"
@@ -1096,22 +1121,25 @@ def numbers(directories, all_directories):
             f"pack_{packers[name][0]}", packing,
             f"{with_packer}, over the fastest variant of {name}", "ratio", "", values,
             ["M-pk", "S-pk"],
-            [f"sequence_pack_unchecked.csv: fastest of {', '.join(packers[name][1])} / {source}"],
+            [f"sequence_pack_unchecked.csv: fastest of {', '.join(packers[name][1])} "
+             f"({PACK_LAYOUT_TEXT}) / {source}"],
         ))
     for name, values in speedups_avx2.items():
         out.append(Number(
             f"pack_avx2_{packers[name][0]}", packing,
             f"with {variant_label(avx2)}, over the fastest variant of {name}", "ratio", "", values,
             ["M-pk", "S-pk"],
-            [f"sequence_pack_unchecked.csv: fastest of {', '.join(packers[name][1])} / "
+            [f"sequence_pack_unchecked.csv: fastest of {', '.join(packers[name][1])} "
+             f"({PACK_LAYOUT_TEXT}) / "
              f"{variant_label(avx2)}, ACTG, LSB"],
         ))
     externals = ", ".join(v for _, variants in packers.values() for v in variants)
     out.append(Number(
-        "pack_checked", "Packing ASCII into two-bit codes, checked over unchecked, ACTG, LSB layout",
+        "pack_checked", "Packing ASCII into two-bit codes, checked over unchecked, ACTG, "
+        f"{PACK_LAYOUT_TEXT}",
         f"{with_packer}, checked, over the fastest variant of the external packers, unchecked",
         "ratio", "", checked, ["M-pk", "S-pk"],
-        [f"sequence_pack_unchecked.csv: fastest of {externals}, ACTG, LSB",
+        [f"sequence_pack_unchecked.csv: fastest of {externals}, ACTG, {PACK_LAYOUT_TEXT}",
          f"sequence_pack_checked.csv: {source}"],
     ))
     # The packers per CPU, for the text on single CPUs.
@@ -1135,6 +1163,14 @@ def numbers(directories, all_directories):
 # The file in the folder of a CPU that marks its Direct x4 Neon rows of the packing as placeholders;
 # the numbers that compare the packers per SIMD arch leave these rows out.
 PLACEHOLDER_NEON = "DUMMY_X4_NEON.txt"
+
+
+def without_placeholders(directory, times):
+    """The `times` of the packers of a run folder, by variant, without its placeholder rows, see
+    PLACEHOLDER_NEON."""
+    if (Path(directory).parents[1] / PLACEHOLDER_NEON).is_file():
+        return times.drop(f"{DEFAULT_PACKER}_neon", errors="ignore")
+    return times
 
 # The data caches of sys_info.txt.
 CACHE_LEVELS = ["L1d", "L2", "L3"]
@@ -1399,15 +1435,14 @@ def spaced_numbers(directories, all_directories):
 def packing_numbers(directories, all_directories):
     """The quoted numbers of the packing: S-pk, S-ce, M-pk, and the tables of all packers."""
     out, label = [], run_label
-    group = "Packing ASCII into two-bit codes, unchecked, ACTG, LSB layout"
+    group = f"Packing ASCII into two-bit codes, unchecked, ACTG, {PACK_LAYOUT_TEXT}"
     source = "sequence_pack_unchecked.csv"
 
-    def unchecked(d, encoding="actg", check="unchecked"):
+    def unchecked(d, encoding="actg", check="unchecked", preference=PACK_LAYOUT):
         """The times of the unchecked (or checked) packers of a run, without placeholders."""
-        times = pack_times(d, f"sequence_pack_{check}", encoding)
-        if (Path(d).parents[1] / PLACEHOLDER_NEON).is_file():
-            times = times.drop(f"{DEFAULT_PACKER}_neon", errors="ignore")
-        return times
+        return without_placeholders(
+            d, pack_times(d, f"sequence_pack_{check}", encoding, preference)
+        )
 
     # Direct with four vectors per step over Direct with one, per SIMD arch, unchecked and checked.
     for check, suffix in (("unchecked", ""), ("checked", "_checked")):
@@ -1450,25 +1485,48 @@ def packing_numbers(directories, all_directories):
                 [f"{source}: {x4} / direct_scalar, ACTG, LSB"],
             ))
 
-    values, fastdna = {}, {}
+    # The faster variant of each external packer per run, where it has several, and the fastest
+    # variant of FastDNA; and the default packer in MSB over LSB, as fisk packs in both layouts.
+    values, fastdna, fastdna_variant, layouts = {}, {}, {}, {}
     for d in directories:
         times = unchecked(d)
         cute = times[times.index.isin(EXTERNAL_PACKERS["cute-nucleotides"][1])]
         if len(cute) == len(EXTERNAL_PACKERS["cute-nucleotides"][1]):
             values[f"{label(d)} ({variant_text(cute.idxmin())})"] = cute.max() / cute.min()
-        external = times[times.index.isin(EXTERNAL_PACKERS["FastDNA"][1])]
+        external = times[times.index.isin(EXTERNAL_PACKERS["FastDNA"][1])].sort_values()
         if len(external):
             fastdna[label(d)] = external.min()
+        if len(external) > 1:
+            key = f"{label(d)} ({variant_text(external.index[0])})"
+            fastdna_variant[key] = external.iloc[1] / external.iloc[0]
+        default = next((v for v in DEFAULT_PACKERS if v in times.index), None)
+        if default is not None:
+            msb = unchecked(d, preference="layout=msb")
+            layouts[f"{label(d)} ({variant_text(default)})"] = msb[default] / times[default]
     out.append(Number(
         "pack_cute_variant", group, "the faster variant of cute-nucleotides, and its speedup over "
         "the other", "ratio", "", values, ["M-pk", "S-pk"],
         [f"{source}: cute_mul, cute_movemask, ACTG, LSB"], summary="list",
     ))
+    out.append(Number(
+        "pack_fastdna_variant", group, "the fastest variant of FastDNA, and its speedup over the "
+        "next fastest, for the runs with several (the Macs run only its LUT)", "ratio", "",
+        fastdna_variant, ["M-pk", "S-pk"],
+        [f"{source}: {', '.join(EXTERNAL_PACKERS['FastDNA'][1])}, ACTG, {PACK_LAYOUT_TEXT}"],
+        summary="list",
+    ))
     n = Number(
         "fastdna", group, "the fastest variant of FastDNA", "throughput", "nucleotides", fastdna,
-        ["M-pk", "S-pk"], [f"{source}: fastest of {', '.join(EXTERNAL_PACKERS['FastDNA'][1])}"],
+        ["M-pk", "S-pk"], [f"{source}: fastest of {', '.join(EXTERNAL_PACKERS['FastDNA'][1])}, "
+                           f"ACTG, {PACK_LAYOUT_TEXT}"],
     )
     out += [n, *by_cpu(n)]
+    out.append(Number(
+        "pack_default_layouts", "Packing ASCII into two-bit codes, unchecked, ACTG",
+        "time of the default packer of pack_sequence() in the MSB layout over that in LSB",
+        "ratio", "", layouts, ["M-pk"],
+        [f"{source}: {DEFAULT_PACKER} of the widest arch, MSB / LSB, ACTG"],
+    ))
 
     # The encodings of S-ce: Butterfly scalar, and Direct x4 of each SIMD arch.
     shown = ["butterfly_scalar"] + [f"{DEFAULT_PACKER}_{arch}" for arch in ARCHS]
