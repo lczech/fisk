@@ -165,8 +165,10 @@ DEFAULT_PACKERS="${DEFAULT_PACKER}_avx512,${DEFAULT_PACKER}_avx2,${DEFAULT_PACKE
 DEFAULT_PACKERS+=",${DEFAULT_PACKER}_neon"
 CHECKED_PACKERS="${DEFAULT_PACKERS//,/_checked,}_checked"
 build_file_args sequence_pack_checked.csv sequence_pack_unchecked.csv
-figure M-pk "${BARS[@]}" "${args[@]}" --case-filter encoding=actg --prefer-case layout=lsb \
-  --suite-suffix sequence_pack_checked=_checked --column --compact-legend \
+# Its legend is inside the axes, in the empty space above the external packers, as the figure is
+# for one column.
+figure M-pk ./plot/plot_bars_per_cpu.py --mode main "${args[@]}" --case-filter encoding=actg --prefer-case layout=lsb \
+  --suite-suffix sequence_pack_checked=_checked --column \
   --title "Packing ASCII into two-bit codes" \
   --merge "fisk,\nchecked=${CHECKED_PACKERS//,/+}" \
   --merge "fisk,\nunchecked=${DEFAULT_PACKERS//,/+}" \

@@ -48,13 +48,14 @@ from plot_common import (
     apply_unit_scale_suffix,
     apply_yscale,
     callback_forms,
+    COMPILER_ORDER,
     color_for_platform,
     compute_axis_limits,
     convert_for_display,
     figure_title,
     infer_compiler,
     infer_platform,
-    legend_by_cpu,
+    legend_by_cpu_and_compiler,
     platform_compiler_sort_key,
     platform_from_csv_path,
     read_results_csv,
@@ -178,7 +179,6 @@ def plot_grid(df, keys, args, files):
                     rows["length"], rows["display_value"], color=color_for_platform(cpu),
                     linestyle="--" if compiler == "GCC" else "-", linewidth=2 if bold else 1,
                     alpha=1.0 if bold else 0.45, marker="." if bold else None,
-                    label=f"{names[cpu]} / {compiler}" if bold else None,
                 )
                 if not bold:
                     continue
@@ -214,13 +214,18 @@ def plot_grid(df, keys, args, files):
                     args.y_max if args.y_max is not None else y_max)
         label_caches(ax, labeled[ax])
 
-    # The CPUs and compilers, and the two callbacks if there are both, in one legend above the
-    # panels.
-    handles, labels = axes.flat[0].get_legend_handles_labels()
-    legend = legend_by_cpu([
-        (infer_platform(p), infer_compiler(p), handle, label)
-        for p, handle, label in zip(platforms, handles, labels)
-    ])
+    # The CPUs by color and the compilers by line style, in black, and the two callbacks if there
+    # are both, in one legend above the panels.
+    cpus = list(dict.fromkeys(infer_platform(p) for p in platforms))
+    compilers = [c for c in [*COMPILER_ORDER, "Other"]
+                 if any(infer_compiler(p) == c for p in platforms)]
+    legend = legend_by_cpu_and_compiler(
+        [plt.Line2D([], [], color=color_for_platform(c), linewidth=2, marker=".") for c in cpus],
+        [names[c] for c in cpus],
+        [plt.Line2D([], [], color="black", linewidth=2, linestyle="--" if c == "GCC" else "-")
+         for c in compilers],
+        compilers,
+    )
     if any(labeled.values()):
         # In a column of its own.
         rows = len(legend["labels"]) // legend["ncol"]

@@ -2050,20 +2050,17 @@ def title_and_legend(fig, title: str, handles, labels, ncol: int, **kwargs) -> N
     fig.get_layout_engine().set(rect=(0, 0, 1, 1 - total / height))
 
 
-def legend_by_cpu(entries) -> dict:
+def legend_by_cpu_and_compiler(cpu_handles, cpu_labels, compiler_handles, compilers,
+                               rows=2) -> dict:
     """
-    The handles, labels and number of columns of a legend of CPUs and compilers, with a column per
-    CPU, and its compilers (Clang, GCC) below each other. `entries` are (platform, compiler, handle,
-    label); a compiler that a CPU does not have leaves an empty place.
+    The handles, labels and number of columns of a legend of the CPUs, by their colors, and of the
+    compilers, by their hatches or line styles, in `rows` rows: the CPUs first, then the compilers
+    in a column of their own, with empty places after the CPUs where needed.
     """
-    cpus = list(dict.fromkeys(e[0] for e in entries))
-    compilers = [c for c in [*COMPILER_ORDER, "Other"] if any(e[1] == c for e in entries)]
-    found = {e[:2]: e[2:] for e in entries}
-    empty = (mpl.patches.Patch(visible=False), "")
-    # The legend fills its columns from top to bottom.
-    places = [found.get((cpu, c), empty) for cpu in cpus for c in compilers]
-    return {"handles": [h for h, _ in places], "labels": [l for _, l in places],
-            "ncol": len(cpus)}
+    blank = -(len(cpu_handles) + len(compiler_handles)) % rows
+    handles = [*cpu_handles, *[mpl.patches.Patch(visible=False)] * blank, *compiler_handles]
+    labels = [*cpu_labels, *[""] * blank, *compilers]
+    return {"handles": handles, "labels": labels, "ncol": len(handles) // rows}
 
 
 def legend_with_compilers(handles, labels, compiler_handles, compilers, columns=4) -> dict:

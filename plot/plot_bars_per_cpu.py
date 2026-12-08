@@ -125,11 +125,6 @@ def series_sort_key(series_name: str) -> tuple[int, int, str]:
     return (p_idx, c_idx, series_name)
 
 
-def legend_label(series_name: str, names: dict) -> str:
-    platform, compiler = series_name.split(" | ", 1)
-    return f"{names[platform]} / {compiler}"
-
-
 def parse_merge(text: str) -> tuple[str, list[str]]:
     """A --merge argument, LABEL=A+B. A "\\n" in the label breaks the line."""
     label, _, names = text.replace("\\n", "\n").partition("=")
@@ -265,11 +260,6 @@ def main(argv=None) -> None:
         help="The space between the groups of bars of the variants, in bars (default: 1.75).",
     )
     ap.add_argument(
-        "--compact-legend", action="store_true",
-        help="A legend of the CPUs by color and of the compilers by hatch, instead of one entry "
-             "per CPU and compiler.",
-    )
-    ap.add_argument(
         "--benchmark", action="append", default=[],
         help="Include and order a benchmark (repeatable); overrides the default variant sets. "
              "Unlike --variants, without its checks.",
@@ -346,7 +336,8 @@ def main(argv=None) -> None:
     )
     ap.add_argument(
         "--column", action="store_true",
-        help="A figure for one column of a page, with horizontal labels and a compact legend.",
+        help="A figure for one column of a page, with horizontal labels and a legend with narrow "
+             "spacing.",
     )
     ap.add_argument(
         "--panel", default=None,
@@ -612,7 +603,6 @@ def main(argv=None) -> None:
     series = list(dict.fromkeys(s for p in panels for s in p["pivot"].columns))
     series.sort(key=series_sort_key)
     names = platform_names(s.split(" | ", 1)[0] for s in series)
-    handles = {}
     for ax, p in zip(axes, panels):
         pivot, ends, others, present = p["pivot"], p["ends"], p["others"], p["present"]
         starts, benchmarks = p["starts"], p["pivot"].index.tolist()
@@ -623,11 +613,10 @@ def main(argv=None) -> None:
             xpos = starts[rows] + present[rows, :j].sum(axis=1) * bar_w
             plot_vals = [min(v, YMAX) for v in vals]
             bars = ax.bar(
-                xpos, plot_vals, width=bar_w, label=legend_label(s, names),
+                xpos, plot_vals, width=bar_w,
                 color=color_for_platform(platform), hatch=hatch_for_compiler(compiler),
                 edgecolor="white", linewidth=0.0,
             )
-            handles.setdefault(s, bars)
             if others is not None:
                 ax.hlines(
                     [min(v, YMAX) for v in others[s].values[rows]], xpos - 0.45 * bar_w,
@@ -670,23 +659,17 @@ def main(argv=None) -> None:
     if args.panel:
         title = f"({args.panel}) {title}"
 
-    if args.compact_legend:
-        # The CPUs by color, and the compilers by hatch.
-        cpus = list(dict.fromkeys(s.split(" | ", 1)[0] for s in series))
-        compilers = [c for c in COMPILER_ORDER if any(s.endswith(f" | {c}") for s in series)]
-        entries = [mpl.patches.Patch(facecolor=color_for_platform(c), label=names[c]) for c in cpus]
-        entries += [mpl.patches.Patch(facecolor=COMPILER_GRAY, edgecolor="white", linewidth=0,
-                                      hatch=hatch_for_compiler(c), label=c) for c in compilers]
-        rows_ = 2
-        blank = -len(entries) % rows_
-        entries[len(cpus):len(cpus)] = [mpl.patches.Patch(visible=False, label="")] * blank
-        legend = {"handles": entries, "labels": [h.get_label() for h in entries],
-                  "ncol": len(entries) // rows_}
-    else:
-        # A column per CPU, with its compilers below each other.
-        legend = legend_by_cpu([
-            (*s.split(" | ", 1), handles[s], legend_label(s, names)) for s in series
-        ])
+    # The CPUs by color, and the compilers by hatch.
+    cpus = list(dict.fromkeys(s.split(" | ", 1)[0] for s in series))
+    compilers = [c for c in [*COMPILER_ORDER, "Other"]
+                 if any(s.endswith(f" | {c}") for s in series)]
+    legend = legend_by_cpu_and_compiler(
+        [mpl.patches.Patch(facecolor=color_for_platform(c)) for c in cpus],
+        [names[c] for c in cpus],
+        [mpl.patches.Patch(facecolor=COMPILER_GRAY, edgecolor="white", linewidth=0,
+                           hatch=hatch_for_compiler(c)) for c in compilers],
+        compilers,
+    )
     extra = []
     if any(p["others"] is not None for p in panels):
         extra.append((Line2D([], [], color="black", linewidth=1.6),
@@ -714,7 +697,7 @@ def main(argv=None) -> None:
         title = wrap_title(title, fig.get_figwidth() - (0.4 if args.column else 1.6))
         ax.set_title(title)
         if not args.no_legend:
-            placement = {"loc": "upper right"}
+            placement = {"loc": "upper right", **spacing}
             if args.legend_outside:
                 # Above the axes, with the figure taller by the legend, so that the axes keep
                 # their height.

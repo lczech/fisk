@@ -212,20 +212,23 @@ def plot_across_cpus(entries, loaded, suite, args):
     # The CPUs by color, and the compilers by line style, in black, as the CPUs have the colors.
     cpus = list(dict.fromkeys(entry[0] for entry in legend))
     compilers = [c for c in COMPILER_ORDER if any(entry[1] == c for entry in legend)]
-    pad = -(len(cpus) + len(compilers)) % 2
     handles = [plt.Line2D([], [], color=color_for_platform(c), linewidth=1.8) for c in cpus]
-    handles += [plt.Line2D([], [], visible=False)] * pad
+    if args.bars:
+        # With bars, the CPUs by the color of their bars as well, as the compilers below.
+        handles = [(mpl.patches.Patch(facecolor=line.get_color(), linewidth=0), line)
+                   for line in handles]
+    compiler_handles = []
     for c in compilers:
         line = plt.Line2D([], [], color="black", linewidth=1.8,
                           linestyle="dashed" if c == "GCC" else "solid")
         # With bars, the compilers by the hatch of their bars as well, in gray.
-        handles.append(line if not args.bars else (
+        compiler_handles.append(line if not args.bars else (
             mpl.patches.Patch(facecolor=COMPILER_GRAY, hatch=hatch_for_compiler(c),
                               edgecolor="white", linewidth=0), line
         ))
-    labels = [names[c] for c in cpus] + [""] * pad + compilers
-    title_and_legend(fig, title, handles, labels, len(handles) // 2,
-                     **{**COLUMN_LEGEND, "handlelength": 2.4},
+    cpu_legend = legend_by_cpu_and_compiler(handles, [names[c] for c in cpus], compiler_handles,
+                                            compilers)
+    title_and_legend(fig, title, **cpu_legend, **{**COLUMN_LEGEND, "handlelength": 2.4},
                      handler_map={tuple: mpl.legend_handler.HandlerTuple(ndivide=None, pad=0.3)})
     if args.bars:
         # Half a line of the title more space between the panels, as else the lower title sits close
