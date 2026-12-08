@@ -6,7 +6,7 @@
 
 # FISK: Fast Iteration of Spaced K-mers
 
-FISK is a header-only C++20 library for fast extraction of (spaced) k-mers from genomic sequences. It grew out of a research project comparing different implementations for this task; we find that the algorithms implemented here are about an order of magnitude faster than existing approaches for a single spaced k-mer mask, and up to 20 times faster for several masks. The repository also contains the benchmark suite and results used to produce that comparison.
+FISK is a header-only C++20 library for fast extraction of (spaced) k-mers from genomic sequences. It grew out of a research project comparing different implementations for this task; we find that the algorithms implemented here are up to 18 times faster than existing approaches for a single spaced k-mer mask, and up to 30 times faster for several masks. The repository also contains the benchmark suite and results used to produce that comparison.
 
 For details, see our preprint:
 
@@ -84,7 +84,7 @@ By default, fisk runs on any CPU of its architecture, using SSE2 on x86-64 and N
 
 **Packed sequences.** `PackedSequence<E, L>` stores a sequence at 2 bits per nucleotide, a quarter of its size as ASCII, and `PackedSequenceWithValidity<E, L>` also stores one bit per nucleotide that tells whether it was one of ACGT. `pack_sequence<C, E, L>(seq)` creates them from ASCII, with `InputCheck::kUnchecked` and `kChecked` respectively, 1.8 to 3.4 times faster than existing methods in builds with AVX-512, and 1.8 to 2.3 times with AVX2 alone, without needing PEXT, and both k-mer extraction functions take them as input. From ASCII, both functions pack the input chunk by chunk anyway, so packing first pays off where a sequence is extracted several times, such as for several values of k or sets of masks, or is kept in memory.
 
-**Choosing the algorithm.** Both functions run the algorithm that is likely the fastest by what the build and the CPU support: the SIMD loop of the widest instruction set of the build of AVX2, SSE2, and Neon, and for spaced k-mers the scalar loop with PEXT where the CPU has a fast one. The AVX-512 algorithms are not among the choices, as with callbacks of single k-mers they are in general not faster than those of AVX2. `for_each_kmer_algorithm_name()` and `for_each_spaced_kmer_algorithm_name()` return the chosen algorithm name. To run another algorithm, call its function directly, see [Algorithms](#algorithms).
+**Choosing the algorithm.** Both functions run the algorithm that is likely the fastest by what the build and the CPU support: the SIMD loop of the widest instruction set of the build of AVX2, SSE2, and Neon, and for spaced k-mers the scalar loop with PEXT where the CPU has a fast one. The k-mer loops do not use AVX-512, as with callbacks of single k-mers they are in general not faster than those of AVX2. Packing does, both in `pack_sequence()` and when both functions pack ASCII input chunk by chunk. `for_each_kmer_algorithm_name()` and `for_each_spaced_kmer_algorithm_name()` return the chosen algorithm name. To run another algorithm, call its function directly, see [Algorithms](#algorithms).
 
 **Vectors.** The callback can also take the vectors of the SIMD algorithms directly, for consumers that process the k-mers with SIMD themselves, which saves unpacking them:
 
