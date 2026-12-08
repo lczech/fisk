@@ -150,16 +150,16 @@ inline std::vector<std::vector<std::string>> extraction_wide_mask_sets()
 }
 
 // The SIMD arch of the estimates, see CandidateSimdArchs (extraction/estimate.hpp): the widest
-// one compiled of AVX2, Neon, and SSE2, where the CPU has it, else empty, as in the names of the
+// one compiled of AVX2, SSE2, and Neon, where the CPU has it, else empty, as in the names of the
 // algorithms.
 inline std::string estimate_simd_arch_name()
 {
     #if defined(FISK_HAS_AVX2)
     return fisk::avx2_enabled() ? "avx2" : "";
-    #elif defined(FISK_HAS_NEON)
-    return fisk::neon_enabled() ? "neon" : "";
     #elif defined(FISK_HAS_SSE2)
     return fisk::sse2_enabled() ? "sse2" : "";
+    #elif defined(FISK_HAS_NEON)
+    return fisk::neon_enabled() ? "neon" : "";
     #else
     return "";
     #endif

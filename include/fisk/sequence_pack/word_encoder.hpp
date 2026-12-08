@@ -753,8 +753,8 @@ struct NarrowerWordEncoder<WordEncoderDirect<E, L, Simd, 1>>
 
 /**
  * @brief The fastest word encoder of the build for long sequences: WordEncoderDirect with four
- * vectors per step of the widest arch of the build of AVX512, AVX2, Neon, and SSE2 (whose stores
- * of several vectors need SSSE3), else WordEncoderButterfly.
+ * vectors per step of the widest arch of the build of AVX512, AVX2, SSE2 (whose stores of several
+ * vectors need SSSE3), and Neon, else WordEncoderButterfly.
  *
  * The packing functions without an encoder argument and for_each_kmer() and
  * for_each_spaced_kmer() pack with it. Short sequences and the end of each one are packed with
@@ -766,12 +766,12 @@ using DefaultWordEncoder = WordEncoderDirect<E, L, SimdAVX512, 4>;
 #elif defined(FISK_HAS_AVX2)
 template <Encoding E, Layout L>
 using DefaultWordEncoder = WordEncoderDirect<E, L, SimdAVX2, 4>;
-#elif defined(FISK_HAS_NEON)
-template <Encoding E, Layout L>
-using DefaultWordEncoder = WordEncoderDirect<E, L, SimdNEON, 4>;
 #elif defined(FISK_HAS_SSSE3)
 template <Encoding E, Layout L>
 using DefaultWordEncoder = WordEncoderDirect<E, L, SimdSSE2, 4>;
+#elif defined(FISK_HAS_NEON)
+template <Encoding E, Layout L>
+using DefaultWordEncoder = WordEncoderDirect<E, L, SimdNEON, 4>;
 #else
 template <Encoding E, Layout L>
 using DefaultWordEncoder = WordEncoderButterfly<E, L>;

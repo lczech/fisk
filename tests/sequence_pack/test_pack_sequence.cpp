@@ -497,15 +497,15 @@ static_assert(std::is_same_v<
     DefaultWordEncoder<Encoding::kACTG, Layout::kLSB>,
     WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdAVX2, 4>
 >);
-#elif defined(FISK_HAS_NEON)
-static_assert(std::is_same_v<
-    DefaultWordEncoder<Encoding::kACTG, Layout::kLSB>,
-    WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdNEON, 4>
->);
 #elif defined(FISK_HAS_SSSE3)
 static_assert(std::is_same_v<
     DefaultWordEncoder<Encoding::kACTG, Layout::kLSB>,
     WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdSSE2, 4>
+>);
+#elif defined(FISK_HAS_NEON)
+static_assert(std::is_same_v<
+    DefaultWordEncoder<Encoding::kACTG, Layout::kLSB>,
+    WordEncoderDirect<Encoding::kACTG, Layout::kLSB, SimdNEON, 4>
 >);
 #else
 static_assert(std::is_same_v<

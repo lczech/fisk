@@ -45,7 +45,7 @@ struct TypeList
 
 /**
  * @brief The SIMD arch of the candidates that use SIMD, as a TypeList: the widest one compiled of
- * AVX2, Neon, and SSE2, or none. A build with an arch runs only on CPUs that have it, as the
+ * AVX2, SSE2, and Neon, or none. A build with an arch runs only on CPUs that have it, as the
  * compiler uses it elsewhere as well, so the narrower archs are not compiled as candidates. The
  * estimates prefer it before the scalar loops, see KmerEstimate and SpacedKmerEstimate.
  *
@@ -59,10 +59,10 @@ struct TypeList
  */
 #if defined(FISK_HAS_AVX2)
 using CandidateSimdArchs = TypeList<SimdAVX2>;
-#elif defined(FISK_HAS_NEON)
-using CandidateSimdArchs = TypeList<SimdNEON>;
 #elif defined(FISK_HAS_SSE2)
 using CandidateSimdArchs = TypeList<SimdSSE2>;
+#elif defined(FISK_HAS_NEON)
+using CandidateSimdArchs = TypeList<SimdNEON>;
 #else
 using CandidateSimdArchs = TypeList<>;
 #endif
