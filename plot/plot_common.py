@@ -1284,8 +1284,8 @@ BENCHMARK_ORDER = [
 
 # Stable order and colors for the kmer_extract_packed_* benchmark family (packed_*.hpp), kept as its
 # own dict rather than folded into BENCHMARK_COLORS/BENCHMARK_ORDER above since it's a distinct
-# naming scheme. Direct narrow-width/full-width rows are retained for code-generation comparisons;
-# dispatchers are the user-facing entry points.
+# naming scheme. The rows of direct calls of the internal narrow-width and full-width loops are kept
+# for code-generation comparisons; the dispatchers are the user-facing entry points.
 PACKED_KMER_VARIANT_ORDER = [
     "bytewise_scalar",
     "bytewise_simd_narrow_width_sse2_vectors",
