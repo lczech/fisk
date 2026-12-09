@@ -72,11 +72,12 @@ namespace detail {
 // shift per lane moves to the lowest bits, and so is a tail of up to 29. With `Full`, a single
 // piece of 30 to 32 can reach into a ninth byte, whose nucleotides are shifted in from the words of
 // the next step, which that step starts with, as in
-// for_each_kmer_packed_bytewise_simd_full_width(). Checked, a lane is valid if each piece is valid
-// by the validity window at its own start.
+// for_each_kmer_packed_bytewise_simd_full_width(). For kMSB, `Tail` is then the span of that piece,
+// known at compile time, so that the spans are moved down by a shift by a constant; otherwise it is
+// 0. Checked, a lane is valid if each piece is valid by the validity window at its own start.
 template <
-    std::size_t Count, bool Full, PackedSequenceType Seq, typename KernelMask, std::size_t N,
-    typename Callback
+    std::size_t Count, bool Full, unsigned Tail, PackedSequenceType Seq, typename KernelMask,
+    std::size_t N, typename Callback
 >
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
@@ -92,6 +93,7 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
         L == Layout::kMSB || L == Layout::kLSB,
         "Unhandled Layout in for_each_spaced_kmer_packed_bytewise_simd_loop()"
     );
+    static_assert(Full && L == Layout::kMSB ? Tail >= 30 && Tail <= 32 : Tail == 0);
     constexpr bool Checked = PackedSequenceWithValidityType<Seq>;
     constexpr std::size_t lanes = Simd::lanes;
     constexpr std::size_t step_bytes = packed_bytewise_simd_step_bytes_v<Simd>;
@@ -101,6 +103,7 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
     std::size_t const lead = count - 1;
     assert(count == spaced_kmer_mask_piece_count(span_k) && count <= Pieces);
     assert(!Full || (span_k >= 30 && span_k <= 32));
+    assert(Tail == 0 || span_k == Tail);
     unsigned const tail = static_cast<unsigned>(spaced_kmer_mask_tail_span(span_k));
     std::uint8_t const* const codes = seq.codes().data();
 
@@ -257,16 +260,12 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
         // The word of the starting byte, shifted by `2 * local` so that the span starts at its
         // first nucleotide, and the word `step_bytes` after it, shifted the other way, as in
         // for_each_kmer_packed_bytewise_simd_full_width(). kMSB then moves the span down by
-        // `64 - 2 * span_k`.
-        unsigned const span32 = static_cast<unsigned>(span_k);
+        // `64 - 2 * Tail`.
         auto const word_counts = make_packed_bytewise_simd_counts<Simd>(
             [](std::size_t local) -> std::uint64_t { return 2 * local; }
         );
         auto const next_counts = make_packed_bytewise_simd_counts<Simd>(
             [](std::size_t local) -> std::uint64_t { return 8 * step_bytes - 2 * local; }
-        );
-        auto const down_counts = make_packed_bytewise_simd_counts<Simd>(
-            [&](std::size_t) -> std::uint64_t { return 64u - 2u * span32; }
         );
         simd_vector next = load_packed_words<Simd, L>(codes);
         auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
@@ -283,9 +282,11 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
                         packed_bytewise_simd_shift_left<Simd>(words, word_counts.at[i]),
                         packed_bytewise_simd_shift_right<Simd>(next, next_counts.at[i])
                     );
-                    windows.at[0] = packed_bytewise_simd_shift_right<Simd>(
-                        span_words, down_counts.at[i]
-                    );
+                    if constexpr (Tail < 32) {
+                        windows.at[0] = Simd::template shift_right<64 - 2 * Tail>(span_words);
+                    } else {
+                        windows.at[0] = span_words;
+                    }
                 } else {
                     windows.at[0] = whole ? words : Simd::bitwise_or(
                         packed_bytewise_simd_shift_right<Simd>(words, word_counts.at[i]),
@@ -311,7 +312,8 @@ namespace detail {
 
 // The loop for the piece count of the kernels, whose common span is `span_k`, see above: a copy
 // for each piece count up to `MaxCompiledPieces`, and one for spans of 30 to 32, which can reach
-// past the word of their starting byte, and the loop over the pieces at runtime above.
+// past the word of their starting byte, for kMSB one per span, and the loop over the pieces at
+// runtime above.
 template <
     std::size_t MaxCompiledPieces, PackedSequenceType Seq, typename KernelMask, std::size_t N,
     typename Callback
@@ -332,11 +334,32 @@ inline void for_each_spaced_kmer_packed_bytewise_simd(
     std::size_t const count = spaced_kmer_mask_piece_count(span_k);
     if (count == 1) {
         if (span_k <= 29) {
-            for_each_spaced_kmer_packed_bytewise_simd_loop<1, false>(
+            for_each_spaced_kmer_packed_bytewise_simd_loop<1, false, 0>(
                 seq, span_k, kernels, callback
             );
+        } else if constexpr (Seq::layout == Layout::kMSB) {
+            switch (span_k) {
+                case 30: {
+                    for_each_spaced_kmer_packed_bytewise_simd_loop<1, true, 30>(
+                        seq, span_k, kernels, callback
+                    );
+                    break;
+                }
+                case 31: {
+                    for_each_spaced_kmer_packed_bytewise_simd_loop<1, true, 31>(
+                        seq, span_k, kernels, callback
+                    );
+                    break;
+                }
+                case 32: {
+                    for_each_spaced_kmer_packed_bytewise_simd_loop<1, true, 32>(
+                        seq, span_k, kernels, callback
+                    );
+                    break;
+                }
+            }
         } else {
-            for_each_spaced_kmer_packed_bytewise_simd_loop<1, true>(
+            for_each_spaced_kmer_packed_bytewise_simd_loop<1, true, 0>(
                 seq, span_k, kernels, callback
             );
         }
@@ -348,7 +371,7 @@ inline void for_each_spaced_kmer_packed_bytewise_simd(
     bool const done = [&]<std::size_t... Is>(std::index_sequence<Is...>) FISK_ALWAYS_INLINE_LAMBDA {
         return ((
             count == Is + 2 && (
-                for_each_spaced_kmer_packed_bytewise_simd_loop<Is + 2, false>(
+                for_each_spaced_kmer_packed_bytewise_simd_loop<Is + 2, false, 0>(
                     seq, span_k, kernels, callback
                 ), true
             )
@@ -356,7 +379,7 @@ inline void for_each_spaced_kmer_packed_bytewise_simd(
     }(std::make_index_sequence<Compiled - 1>{});
     if constexpr (Compiled < Mask::max_pieces) {
         if (!done) {
-            for_each_spaced_kmer_packed_bytewise_simd_loop<0, false>(
+            for_each_spaced_kmer_packed_bytewise_simd_loop<0, false, 0>(
                 seq, span_k, kernels, callback
             );
         }

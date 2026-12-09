@@ -338,14 +338,43 @@ namespace detail {
  *
  * A k-mer of more than 29 nucleotides can reach into a ninth byte, so that this combines two words.
  * `emit` is as for for_each_kmer_packed_bytewise_simd_narrow_width().
+ *
+ * For kMSB, `K` is k for k in [30, 32], known at compile time, so that the k-mers are moved down
+ * by a shift by a constant: per-lane variable shifts are slow on some CPUs. Otherwise, `K` is 0,
+ * and the loop hands these k on to its copy for their `K`, and runs the others with k at runtime.
  */
-template <SimdArch Simd, PackedSequenceType Seq, typename Emit>
+template <SimdArch Simd, unsigned K = 0, PackedSequenceType Seq, typename Emit>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_kmer_packed_bytewise_simd_full_width(
     Seq const& seq, std::size_t k, Emit&& emit
 ) {
+    constexpr Layout L = Seq::layout;
+    static_assert(
+        K == 0 || (L == Layout::kMSB && K >= 30 && K <= 32), "K must be 0, or in [30, 32] for kMSB"
+    );
     if (k == 0 || k > 32) {
         throw_invalid_kmer_k(32);
+    }
+    if constexpr (K == 0 && L == Layout::kMSB) {
+        // Tested before the switch, so that the compiler leaves out the loop of the other k where
+        // the caller has excluded them, as the dispatch below does.
+        if (k >= 30) {
+            switch (k) {
+                case 30: {
+                    for_each_kmer_packed_bytewise_simd_full_width<Simd, 30>(seq, k, emit);
+                    break;
+                }
+                case 31: {
+                    for_each_kmer_packed_bytewise_simd_full_width<Simd, 31>(seq, k, emit);
+                    break;
+                }
+                case 32: {
+                    for_each_kmer_packed_bytewise_simd_full_width<Simd, 32>(seq, k, emit);
+                    break;
+                }
+            }
+            return;
+        }
     }
     if (seq.length() < k) {
         return;
@@ -355,7 +384,6 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
     using simd_vector = typename Simd::simd_vector;
     constexpr std::size_t step_bytes = packed_bytewise_simd_step_bytes_v<Simd>;
 
-    constexpr Layout L = Seq::layout;
     std::uint64_t const mask = width_mask(k);
     unsigned const k32 = static_cast<unsigned>(k);
     std::uint8_t const* const codes = seq.codes().data();
@@ -370,7 +398,8 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
     // overlap, they hold the same nucleotides.
     //
     // kLSB has the first nucleotide in the lowest bits, and masks what exceeds the k-mer. kMSB has
-    // it in the highest bits, and moves the k-mer down by `64 - 2k`, which leaves nothing above it.
+    // it in the highest bits, and moves the k-mer down by `64 - 2k`, which leaves nothing above it:
+    // by a constant with `K`, and otherwise by a count for all lanes.
     simd_vector const mask_v = Simd::broadcast(mask);
     auto const word_counts = make_packed_bytewise_simd_counts<Simd>(
         [](std::size_t local) -> std::uint64_t { return 2 * local; }
@@ -397,7 +426,13 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
                     packed_bytewise_simd_shift_left<Simd>(words, word_counts.at[i]),
                     packed_bytewise_simd_shift_right<Simd>(next, next_counts.at[i])
                 );
-                return packed_bytewise_simd_shift_right<Simd>(kmers, down_counts.at[i]);
+                if constexpr (K == 0) {
+                    return packed_bytewise_simd_shift_right<Simd>(kmers, down_counts.at[i]);
+                } else if constexpr (K < 32) {
+                    return Simd::template shift_right<64 - 2 * K>(kmers);
+                } else {
+                    return kmers;
+                }
             } else if constexpr (L == Layout::kLSB) {
                 simd_vector const kmers = whole ? words : Simd::bitwise_or(
                     packed_bytewise_simd_shift_right<Simd>(words, word_counts.at[i]),
