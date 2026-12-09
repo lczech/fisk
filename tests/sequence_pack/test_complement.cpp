@@ -15,8 +15,10 @@
 #include "fisk/simd/neon.hpp"
 #include "fisk/simd/scalar.hpp"
 #include "fisk/simd/sse2.hpp"
+#include "fisk/util/aligned_allocator.hpp"
 #include "fisk/core/types.hpp"
 #include "fisk/kmer_extract/ascii_chunked.hpp"
+#include "fisk/kmer_extract/internal.hpp"
 #include "fisk/sequence_pack/complement.hpp"
 #include "fisk/sequence_pack/pack_sequence.hpp"
 #include "sequence_pack/common.hpp"
@@ -266,6 +268,117 @@ TEST(SequencePackComplement, ThreadLocalBuffer)
     EXPECT_NE(other_thread, &buffer);
 }
 
+// The buffer of the validity bits of the chunks is one per thread and Encoding and Layout of the
+// forward sequence as well.
+TEST(SequencePackComplement, ThreadLocalValidityBuffer)
+{
+    AlignedVector<std::uint8_t>& buffer
+        = detail::complement_chunk_validity_buffer<Encoding::kACGT, Layout::kMSB>();
+    using detail::complement_chunk_validity_buffer;
+    EXPECT_EQ(&buffer, (&complement_chunk_validity_buffer<Encoding::kACGT, Layout::kMSB>()));
+    EXPECT_NE(&buffer, (&complement_chunk_validity_buffer<Encoding::kACGT, Layout::kLSB>()));
+    EXPECT_NE(&buffer, (&complement_chunk_validity_buffer<Encoding::kACTG, Layout::kMSB>()));
+
+    AlignedVector<std::uint8_t> const* other_thread = nullptr;
+    std::thread([&other_thread] {
+        other_thread = &detail::complement_chunk_validity_buffer<Encoding::kACGT, Layout::kMSB>();
+    }).join();
+    EXPECT_NE(other_thread, &buffer);
+}
+
+// =================================================================================================
+//     Ranges of a Packed Sequence
+// =================================================================================================
+
+// A range is a packed sequence with the codes of the sequence from its start on, in place, and a
+// range with validity also one with validity bits, with the range as its sequence. Neither is made
+// from a temporary.
+TEST(SequencePackComplement, RangeMembers)
+{
+    constexpr Encoding E = Encoding::kACGT;
+    constexpr Layout L = Layout::kLSB;
+    using Range = detail::PackedSequenceRange<E, L>;
+    using RangeWithValidity = detail::PackedSequenceRangeWithValidity<E, L>;
+    static_assert(PackedSequenceType<Range>);
+    static_assert(!PackedSequenceWithValidityType<Range>);
+    static_assert(PackedSequenceWithValidityType<RangeWithValidity>);
+    static_assert(Range::encoding == E && Range::layout == L);
+    static_assert(RangeWithValidity::encoding == E && RangeWithValidity::layout == L);
+    static_assert(std::is_constructible_v<Range, PackedSequence<E, L> const&, int, int>);
+    static_assert(!std::is_constructible_v<Range, PackedSequence<E, L>, int, int>);
+    static_assert(
+        !std::is_constructible_v<Range, PackedSequence<E, Layout::kMSB> const&, int, int>
+    );
+    static_assert(!std::is_constructible_v<
+        RangeWithValidity, PackedSequenceWithValidity<E, L>, int, int,
+        std::span<std::uint8_t const>
+    >);
+
+    Splitmix64 rng(14021);
+    auto const checked = pack_sequence_checked<E, L>(random_sequence(rng, 300));
+    for (auto const& [start, len] : complement_ranges(checked.length())) {
+        Range const range(checked, start, len);
+        EXPECT_EQ(range.length(), len);
+        EXPECT_EQ(range.codes().data(), checked.codes().data() + start / 4);
+        EXPECT_EQ(range.codes().size(), (len + 3) / 4);
+
+        std::uint8_t const validity[1] = {};
+        std::span<std::uint8_t const> const bits(validity, len == 0 ? 0 : (len + 7) / 8);
+        if (bits.size() > 1) {
+            continue;
+        }
+        RangeWithValidity const with(checked, start, len, bits);
+        EXPECT_EQ(with.length(), len);
+        EXPECT_EQ(with.codes().data(), range.codes().data());
+        EXPECT_EQ(with.codes().size(), range.codes().size());
+        EXPECT_EQ(with.validity().data(), bits.data());
+        EXPECT_EQ(with.validity().size(), bits.size());
+        EXPECT_EQ(with.sequence().codes().data(), range.codes().data());
+        EXPECT_EQ(with.sequence().length(), len);
+    }
+}
+
+// The copy of the validity bits of a range has the bits of the range, zeros after them in the last
+// byte, also where the sequence has valid nucleotides after the range, and `validity_padding` zero
+// bytes after that, in a buffer that was all ones before. The buffer only grows.
+TEST(SequencePackComplement, CopyValidityRange)
+{
+    constexpr Encoding E = Encoding::kACGT;
+    constexpr Layout L = Layout::kMSB;
+    constexpr std::size_t padding = PackedSequenceWithValidity<E, L>::validity_padding;
+    Splitmix64 rng(14022);
+    for (std::size_t const n : std::initializer_list<std::size_t>{0, 1, 8, 9, 64, 300, 1025}) {
+        std::string seq = random_sequence(rng, n);
+        inject_invalid(seq, rng, 0.1, kHandPickedInvalid);
+        auto const checked = pack_sequence_checked<E, L>(seq);
+        for (auto const& [start, len] : complement_ranges(n)) {
+            if (start % 8 != 0) {
+                continue;
+            }
+            AlignedVector<std::uint8_t> buffer(400, 0xFF);
+            auto const bits = detail::copy_validity_range(checked, start, len, buffer);
+            ASSERT_EQ(bits.data(), buffer.data());
+            ASSERT_EQ(bits.size(), (len + 7) / 8);
+            std::size_t const size = std::max<std::size_t>(400, bits.size() + padding);
+            ASSERT_EQ(buffer.size(), size);
+            for (std::size_t i = 0; i < 8 * (bits.size() + padding); ++i) {
+                bool const bit = (buffer[i / 8] >> (i % 8)) & 1u;
+                ASSERT_EQ(bit, i < len && is_valid_nucleotide(seq[start + i]));
+            }
+        }
+    }
+
+    // Growing keeps the size of a larger buffer, and a smaller range leaves its bytes after the
+    // padding as they are.
+    auto const checked = pack_sequence_checked<E, L>(random_sequence(rng, 2000));
+    AlignedVector<std::uint8_t> buffer;
+    detail::copy_validity_range(checked, 0, 2000, buffer);
+    EXPECT_EQ(buffer.size(), 250 + padding);
+    detail::copy_validity_range(checked, 8, 100, buffer);
+    EXPECT_EQ(buffer.size(), 250 + padding);
+    EXPECT_EQ(buffer[13 + padding], 0xFF);
+}
+
 // =================================================================================================
 //     Packed Sequence with Complement Buffer
 // =================================================================================================
@@ -315,11 +428,51 @@ TEST(SequencePackComplement, ViewMembers)
     EXPECT_EQ(view.codes().size(), checked.codes().size());
     EXPECT_EQ(view.validity().data(), checked.validity().data());
     EXPECT_EQ(view.validity().size(), checked.validity().size());
-    EXPECT_EQ(&view.sequence(), &checked.sequence());
     EXPECT_EQ(view.complement_codes().data(), std::as_const(buffer).codes().data());
     EXPECT_EQ(view.complement_codes().size(), buffer.codes().size());
+
+    // Its sequence without the validity bits is the view of the sequence of `checked` with the
+    // same complement buffer, also as the extraction of all k-mers takes it.
+    auto const sequence = view.sequence();
+    static_assert(std::is_same_v<
+        decltype(sequence), detail::PackedSequenceWithComplement<PackedSequence<E, L>> const
+    >);
+    EXPECT_EQ(sequence.length(), checked.length());
+    EXPECT_EQ(sequence.codes().data(), checked.codes().data());
+    EXPECT_EQ(sequence.complement_codes().data(), view.complement_codes().data());
+    EXPECT_EQ(sequence.complement_codes().size(), view.complement_codes().size());
+    static_assert(std::is_same_v<
+        decltype(detail::without_validity(view)),
+        detail::PackedSequenceWithComplement<PackedSequence<E, L>>
+    >);
+    EXPECT_EQ(
+        detail::without_validity(view).complement_codes().data(), view.complement_codes().data()
+    );
+    static_assert(std::is_same_v<
+        decltype(detail::without_validity(checked)), PackedSequence<E, L> const&
+    >);
+    static_assert(std::is_same_v<
+        decltype(detail::without_validity(checked.sequence())), PackedSequence<E, L> const&
+    >);
 
     detail::PackedSequenceWithComplement const plain_view(checked.sequence(), buffer);
     EXPECT_EQ(plain_view.codes().data(), checked.codes().data());
     EXPECT_EQ(plain_view.complement_codes().data(), std::as_const(buffer).codes().data());
+}
+
+// The view is made from lvalues only, as it would dangle with a temporary.
+TEST(SequencePackComplement, ViewOfLvaluesOnly)
+{
+    constexpr Encoding E = Encoding::kACGT;
+    constexpr Layout L = Layout::kMSB;
+    using Seq = PackedSequenceWithValidity<E, L>;
+    using View = detail::PackedSequenceWithComplement<Seq>;
+    using Buffer = PackedSequence<E, Layout::kLSB>;
+    static_assert(std::is_constructible_v<View, Seq const&, Buffer const&>);
+    static_assert(std::is_constructible_v<View, Seq&, Buffer&>);
+    static_assert(!std::is_constructible_v<View, Seq, Buffer const&>);
+    static_assert(!std::is_constructible_v<View, Seq const&, Buffer>);
+    static_assert(!std::is_constructible_v<View, Seq, Buffer>);
+    static_assert(!std::is_constructible_v<View, Seq const&&, Buffer const&&>);
+    static_assert(!std::is_constructible_v<View, Seq const&, std::span<std::uint8_t const>>);
 }

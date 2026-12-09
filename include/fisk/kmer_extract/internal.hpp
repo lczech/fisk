@@ -79,10 +79,11 @@ inline void throw_invalid_kmer_k(std::size_t k_max)
 namespace detail {
 
 // The sequence of `seq` without its validity bits, for the extraction of all of its k-mers, which
-// ignores them.
+// ignores them. A reference, or a value for the views whose sequence() is a view of its own, such
+// as PackedSequenceWithComplement (sequence_pack/complement.hpp).
 template <PackedSequenceType Seq>
 FISK_ALWAYS_INLINE
-inline auto const& without_validity(Seq const& seq) noexcept
+inline decltype(auto) without_validity(Seq const& seq) noexcept
 {
     if constexpr (PackedSequenceWithValidityType<Seq>) {
         return seq.sequence();
