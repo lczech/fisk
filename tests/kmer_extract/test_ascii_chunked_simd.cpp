@@ -24,20 +24,6 @@ using namespace fisk;
 //     for_each_kmer_ascii_unchecked_chunked_simd(), for_each_kmer_ascii_checked_chunked_simd()
 // =================================================================================================
 
-// A vector callback that hands on the k-mers of the valid lanes to a callback of single k-mers,
-// with for_each_valid_lane(). A named type, for the reason given in kmer_extract/common.hpp.
-template <typename Callback>
-struct LaneCallback
-{
-    Callback const& callback;
-
-    template <typename Kmers, typename Valid>
-    void operator()(std::size_t pos, Kmers kmers, Valid valid) const
-    {
-        for_each_valid_lane(pos, kmers, valid, callback);
-    }
-};
-
 // The function with the arch `Simd` as an `extract` for the checks of the chunked loops, see
 // kmer_extract/common.hpp.
 template <SimdArch Simd>

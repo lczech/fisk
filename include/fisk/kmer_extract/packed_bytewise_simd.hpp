@@ -14,6 +14,7 @@
 #include "fisk/simd/simd.hpp"
 #include "fisk/simd/avx2.hpp"
 #include "fisk/core/types.hpp"
+#include "fisk/kmer_extract/ascii_chunked.hpp"
 #include "fisk/kmer_extract/internal.hpp"
 #include "fisk/sequence_pack/complement.hpp"
 
@@ -39,7 +40,9 @@ namespace fisk {
 // The loops also extract the k-mers of both strands, the forward k-mers and their reverse
 // complements, from a sequence with a complement buffer, see PackedSequenceWithComplementType
 // (sequence_pack/complement.hpp), which detail::for_each_kmer_fw_rc_packed_bytewise_simd() hands
-// on as pairs of vectors.
+// on as pairs of vectors. for_each_kmer_fw_rc_packed_unchecked_bytewise_simd() and
+// for_each_kmer_fw_rc_packed_checked_bytewise_simd() run it chunk by chunk, see
+// for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp).
 
 // -------------------------------------------------------------------------------------------------
 //     Helpers
@@ -680,6 +683,86 @@ inline void for_each_kmer_packed_checked_bytewise_simd(
     } else {
         detail::for_each_kmer_packed_bytewise_simd_full_width<Simd>(seq, k, emit);
     }
+}
+
+// -------------------------------------------------------------------------------------------------
+//     Forward and Reverse Complement
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Extracts all k-mers for k in [1, 32] from a PackedSequence with the given SIMD arch, with
+ * their reverse complements, yielding consecutive k-mers in the vectors of that arch.
+ *
+ * As for_each_kmer_packed_unchecked_bytewise_simd(), with the k-mers of both strands, from the
+ * complement buffer of each chunk of `ChunkSize` nucleotides, as for
+ * for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar(). Func is called as `func(pos, fw_kmers,
+ * rc_kmers, valid_count)`, see KmerFwRcVectorCallback, with two KmerVector<E, L, Simd>: lane `j`
+ * of `fw_kmers` holds the k-mer starting at `pos + j`, and lane `j` of `rc_kmers` its reverse
+ * complement, for `j < valid_count`. The single pairs can be taken out with
+ * for_each_valid_lane_fw_rc().
+ *
+ * As each chunk ends a run of the loop, the last vector of every chunk can have fewer valid lanes
+ * than the arch has lanes. As `ChunkSize` is a multiple of 32, each chunk ends on a whole vector,
+ * so that the vectors are those of the loop on the whole sequence: in order, and full except the
+ * last. The buffers and the rules for the callback are as for
+ * for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar().
+ *
+ * @tparam Simd      SIMD arch, such as SimdAVX2, to be given explicitly.
+ * @tparam ChunkSize Number of nucleotides per complement buffer; a multiple of 32.
+ */
+template <
+    SimdArch Simd, std::size_t ChunkSize = kDefaultPackedChunkSize, PackedSequenceType Seq,
+    typename Func
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_packed_unchecked_bytewise_simd(
+    Seq const& seq, std::size_t k, Func&& func
+) {
+    if (k == 0 || k > 32) {
+        detail::throw_invalid_kmer_k(32);
+    }
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_packed_chunk_with_complement<ChunkSize>(
+        detail::without_validity(seq), k,
+        detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(), func,
+        [k](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
+            detail::for_each_kmer_fw_rc_packed_bytewise_simd<Simd>(chunk, k, chunk_func);
+        }
+    );
+}
+
+/**
+ * @brief Extracts the valid k-mers for k in [1, 32] from a PackedSequenceWithValidity with the
+ * given SIMD arch, with their reverse complements, yielding consecutive k-mers in the vectors of
+ * that arch, with their valid lanes.
+ *
+ * As for_each_kmer_fw_rc_packed_unchecked_bytewise_simd(), checking the validity of the
+ * nucleotides as for_each_kmer_packed_checked_bytewise_simd() does. Func is called as `func(pos,
+ * fw_kmers, rc_kmers, valid_lanes)`, see KmerFwRcVectorValidLanesCallback: lane `j` of both
+ * vectors is valid if it is set in `valid_lanes`. A k-mer and its reverse complement cover the same
+ * nucleotides, so that both are valid or neither. The lanes beyond the last k-mer of a chunk are
+ * never valid. The validity bits of each chunk are copied into a buffer per thread, as for
+ * for_each_kmer_fw_rc_packed_checked_bytewise_scalar().
+ */
+template <
+    SimdArch Simd, std::size_t ChunkSize = kDefaultPackedChunkSize,
+    PackedSequenceWithValidityType Seq, typename Func
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_packed_checked_bytewise_simd(
+    Seq const& seq, std::size_t k, Func&& func
+) {
+    if (k == 0 || k > 32) {
+        detail::throw_invalid_kmer_k(32);
+    }
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_packed_chunk_with_complement<ChunkSize>(
+        seq, k, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(), func,
+        [k](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
+            detail::for_each_kmer_fw_rc_packed_bytewise_simd<Simd>(chunk, k, chunk_func);
+        },
+        detail::complement_chunk_validity_buffer<Seq::encoding, Seq::layout>()
+    );
 }
 
 } // namespace fisk

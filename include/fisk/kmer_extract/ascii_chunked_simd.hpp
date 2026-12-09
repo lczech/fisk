@@ -34,15 +34,16 @@ namespace detail {
 
 // The shared implementation of the unchecked and checked functions below: with a
 // PackedSequenceWithValidity as `scratch`, the chunks are packed with their validity, and the
-// packed loop calls back with the valid lanes of its vectors, see for_each_ascii_chunk().
+// packed loop calls back with the valid lanes of its vectors, see for_each_ascii_chunk(). With a
+// `complement` buffer, it calls back with the vectors of the k-mers of both strands.
 template <
     SimdArch Simd, std::size_t ChunkSize, WordEncoder Encoder,
-    PackedSequenceType PackedSequenceChunk, typename Func
+    PackedSequenceType PackedSequenceChunk, typename Func, typename... Complement
 >
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_kmer_ascii_chunked_simd(
     std::string_view seq, std::size_t k, Encoder const& encoder, PackedSequenceChunk& scratch,
-    Func& func
+    Func& func, Complement&... complement
 ) {
     if (k == 0 || k > 32) {
         throw_invalid_kmer_k(32);
@@ -50,12 +51,15 @@ inline void for_each_kmer_ascii_chunked_simd(
     for_each_ascii_chunk<ChunkSize>(
         seq, k, encoder, scratch, func,
         [k](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
-            if constexpr (PackedSequenceWithValidityType<PackedSequenceChunk>) {
+            if constexpr (sizeof...(Complement) != 0) {
+                for_each_kmer_fw_rc_packed_bytewise_simd<Simd>(chunk, k, chunk_func);
+            } else if constexpr (PackedSequenceWithValidityType<PackedSequenceChunk>) {
                 for_each_kmer_packed_checked_bytewise_simd<Simd>(chunk, k, chunk_func);
             } else {
                 for_each_kmer_packed_unchecked_bytewise_simd<Simd>(chunk, k, chunk_func);
             }
-        }
+        },
+        complement...
     );
 }
 
@@ -183,6 +187,85 @@ inline void for_each_kmer_ascii_checked_chunked_simd(
             PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
         >(),
         std::forward<Func>(func)
+    );
+}
+
+// -------------------------------------------------------------------------------------------------
+//     for_each_kmer_fw_rc_ascii_unchecked_chunked_simd()
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Extract all k-mers for k in [1, 32] from an ASCII sequence that is known to contain only
+ * valid nucleotides with the given SIMD arch, with their reverse complements, yielding consecutive
+ * k-mers in the vectors of that arch.
+ *
+ * As for_each_kmer_ascii_unchecked_chunked_simd(), with the k-mers of both strands, as for
+ * for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(). Func is called as `func(pos, fw_kmers,
+ * rc_kmers, valid_count)`, see KmerFwRcVectorCallback, with two KmerVector<Encoder::encoding,
+ * Encoder::layout, Simd>: lane `j` of `fw_kmers` holds the k-mer starting at `pos + j` in `seq`,
+ * and lane `j` of `rc_kmers` its reverse complement, for `j < valid_count`. The single pairs can be
+ * taken out with for_each_valid_lane_fw_rc().
+ *
+ * The vectors are as for for_each_kmer_ascii_unchecked_chunked_simd(), and so are the buffers and
+ * the rules for the callback as for for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ *
+ * @tparam Simd      SIMD arch, such as SimdAVX2, to be given explicitly.
+ * @tparam ChunkSize Number of nucleotides processed per chunk; must be > 0. A multiple of 32, such
+ *                   as a power of two, keeps each chunk in whole blocks of the packed loops, see
+ *                   run_packed_bytewise_blocks().
+ *
+ * @param seq        Input sequence.
+ * @param k          K-mer size, in [1, 32].
+ * @param encoder    Word encoder selecting the Encoding and Layout, e.g. WordEncoderDirect
+ *                   or WordEncoderPext (sequence_pack/word_encoder.hpp).
+ * @param func       Callback function to be called for each pair of vectors of k-mers.
+ */
+template <
+    SimdArch Simd, std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder,
+    typename Func
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_ascii_unchecked_chunked_simd(
+    std::string_view seq, std::size_t k, Encoder const& encoder, Func&& func
+) {
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_kmer_ascii_chunked_simd<Simd, ChunkSize>(
+        seq, k, encoder,
+        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(), func,
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>()
+    );
+}
+
+// -------------------------------------------------------------------------------------------------
+//     for_each_kmer_fw_rc_ascii_checked_chunked_simd()
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Extract the valid k-mers for k in [1, 32] from an ASCII sequence with the given SIMD arch,
+ * with their reverse complements, yielding consecutive k-mers in the vectors of that arch, with
+ * their valid lanes.
+ *
+ * As for_each_kmer_fw_rc_ascii_unchecked_chunked_simd(), packing each chunk with its validity, as
+ * for_each_kmer_ascii_checked_chunked_simd() does. Func is called as `func(pos, fw_kmers,
+ * rc_kmers, valid_lanes)`, see KmerFwRcVectorValidLanesCallback: lane `j` of both vectors is valid
+ * if it is set in `valid_lanes`, as for for_each_kmer_ascii_checked_chunked_simd(). A k-mer and its
+ * reverse complement cover the same nucleotides, so that both are valid or neither.
+ */
+template <
+    SimdArch Simd, std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder,
+    typename Func
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_ascii_checked_chunked_simd(
+    std::string_view seq, std::size_t k, Encoder const& encoder, Func&& func
+) {
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_kmer_ascii_chunked_simd<Simd, ChunkSize>(
+        seq, k, encoder,
+        detail::ascii_chunked_buffer<
+            PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
+        >(),
+        func, detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>()
     );
 }
 

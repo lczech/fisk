@@ -27,15 +27,16 @@ namespace detail {
 
 // The shared implementation of the unchecked and checked functions below: with a
 // PackedSequenceWithValidity as `scratch`, the chunks are packed with their validity, and the
-// packed loops emit their valid k-mers only, see for_each_ascii_chunk().
+// packed loops emit their valid k-mers only, see for_each_ascii_chunk(). With a `complement`
+// buffer, they emit the k-mers of both strands.
 template <
     std::size_t ChunkSize, WordEncoder Encoder, PackedSequenceType PackedSequenceChunk,
-    typename Func
+    typename Func, typename... Complement
 >
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_kmer_ascii_chunked_scalar(
     std::string_view seq, std::size_t k, Encoder const& encoder, PackedSequenceChunk& scratch,
-    Func& func
+    Func& func, Complement&... complement
 ) {
     if (k == 0 || k > 32) {
         throw_invalid_kmer_k(32);
@@ -53,7 +54,8 @@ inline void for_each_kmer_ascii_chunked_scalar(
                     } else { \
                         for_each_kmer_packed_bytewise_scalar_full_width<K_>(chunk, chunk_func); \
                     } \
-                } \
+                }, \
+                complement... \
             ); \
             break;
 
@@ -206,6 +208,84 @@ inline void for_each_kmer_ascii_checked_chunked_scalar(
             PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
         >(),
         std::forward<Func>(func)
+    );
+}
+
+// -------------------------------------------------------------------------------------------------
+//     for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar()
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Extract all k-mers for k in [1, 32] from an ASCII sequence that is known to contain only
+ * valid nucleotides, each with its reverse complement, and call a callback on each pair.
+ *
+ * As for_each_kmer_ascii_unchecked_chunked_scalar(), with the k-mers of both strands: each chunk is
+ * packed, and the complement buffer of the packed chunk is built, see
+ * sequence_pack/complement.hpp, whose k-mers at the positions of the forward ones are their reverse
+ * complements.
+ *
+ * The callback receives two `Kmer<Encoder::encoding, Encoder::layout>`, the forward k-mer and its
+ * reverse complement, in the order of the forward k-mers. It may be called either as
+ * `func(pos, fw_kmer, rc_kmer)` or as `func(fw_kmer, rc_kmer)`, where `pos` is the start position
+ * of the forward k-mer in `seq`; see KmerFwRcCallback.
+ *
+ * The chunks are packed into the thread-local buffer of the chunked functions, see
+ * ascii_chunked_buffer(), and the complement buffers are built into one per thread as well, see
+ * complement_chunk_buffer(). The callback hence must not call any of the chunked functions with the
+ * thread-local buffer of the same type, nor any function for the k-mers of both strands of the
+ * same Encoding and Layout.
+ *
+ * @tparam ChunkSize Number of nucleotides processed per chunk; must be > 0. A multiple of 32, such
+ *                   as a power of two, keeps each chunk in whole blocks of the packed loops, see
+ *                   run_packed_bytewise_blocks().
+ *
+ * @param seq        Input sequence.
+ * @param k          K-mer size, in [1, 32].
+ * @param encoder    Word encoder selecting the Encoding and Layout, e.g. WordEncoderButterfly
+ *                   or WordEncoderPext (sequence_pack/word_encoder.hpp).
+ * @param func       Callback function to be called for each k-mer and its reverse complement.
+ */
+template <std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(
+    std::string_view seq, std::size_t k, Encoder const& encoder, Func&& func
+) {
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_kmer_ascii_chunked_scalar<ChunkSize>(
+        seq, k, encoder,
+        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(), func,
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>()
+    );
+}
+
+// -------------------------------------------------------------------------------------------------
+//     for_each_kmer_fw_rc_ascii_checked_chunked_scalar()
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Extract the valid k-mers for k in [1, 32] from an ASCII sequence, each with its reverse
+ * complement, and call a callback on each pair.
+ *
+ * As for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(), packing each chunk with its validity,
+ * and emitting only the k-mers that consist of valid nucleotides, as
+ * for_each_kmer_ascii_checked_chunked_scalar() does. A k-mer and its reverse complement cover the
+ * same nucleotides, so that both are valid or neither.
+ *
+ * The buffers and the rules for the callback are as for
+ * for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ */
+template <std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_ascii_checked_chunked_scalar(
+    std::string_view seq, std::size_t k, Encoder const& encoder, Func&& func
+) {
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_kmer_ascii_chunked_scalar<ChunkSize>(
+        seq, k, encoder,
+        detail::ascii_chunked_buffer<
+            PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
+        >(),
+        func, detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>()
     );
 }
 

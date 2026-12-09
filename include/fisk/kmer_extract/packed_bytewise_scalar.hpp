@@ -9,6 +9,7 @@
 #include "fisk/core/kmer.hpp"
 #include "fisk/core/kmer_callback.hpp"
 #include "fisk/core/types.hpp"
+#include "fisk/kmer_extract/ascii_chunked.hpp"
 #include "fisk/kmer_extract/internal.hpp"
 #include "fisk/sequence_pack/complement.hpp"
 
@@ -52,6 +53,9 @@ namespace fisk {
 // The bytewise loops also extract the k-mers of both strands, the forward k-mers and their reverse
 // complements, from a sequence with a complement buffer, see PackedSequenceWithComplementType
 // (sequence_pack/complement.hpp), and emit them as pairs, see run_packed_bytewise_scalar_steps().
+// for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar() and
+// for_each_kmer_fw_rc_packed_checked_bytewise_scalar() run them chunk by chunk, see
+// for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp).
 
 namespace detail {
 
@@ -387,6 +391,80 @@ inline void for_each_kmer_packed_checked_bytewise_scalar(
     Seq const& seq, std::size_t k, Func&& func
 ) {
     detail::for_each_kmer_packed_bytewise_scalar(seq, k, func);
+}
+
+// -------------------------------------------------------------------------------------------------
+//     Forward and Reverse Complement
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Extract all k-mers for k in [1, 32] directly from a PackedSequence, each with its reverse
+ * complement, and call a callback on each pair.
+ *
+ * As for_each_kmer_packed_unchecked_bytewise_scalar(), with the k-mers of both strands: the
+ * complement buffer of the sequence, see sequence_pack/complement.hpp, is built chunk by chunk of
+ * `ChunkSize` nucleotides, and the k-mers of each chunk are read from the codes of `seq` and from
+ * the complement buffer at the same positions, which gives their reverse complements. A
+ * PackedSequenceWithValidity is taken as well, ignoring its validity bits.
+ *
+ * The callback receives two `Kmer<E, L>`, the forward k-mer and its reverse complement, in the
+ * order of the forward k-mers. It may be called either as `func(pos, fw_kmer, rc_kmer)` or as
+ * `func(fw_kmer, rc_kmer)`, where `pos` is the start position of the forward k-mer in `seq`; see
+ * KmerFwRcCallback.
+ *
+ * The complement buffers are built into one per thread, see complement_chunk_buffer(). The
+ * callback hence must not call any function for the k-mers of both strands of the same Encoding
+ * and Layout.
+ *
+ * @tparam ChunkSize Number of nucleotides per complement buffer; a multiple of 32.
+ */
+template <std::size_t ChunkSize = kDefaultPackedChunkSize, PackedSequenceType Seq, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar(
+    Seq const& seq, std::size_t k, Func&& func
+) {
+    if (k == 0 || k > 32) {
+        detail::throw_invalid_kmer_k(32);
+    }
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_packed_chunk_with_complement<ChunkSize>(
+        detail::without_validity(seq), k,
+        detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(), func,
+        [k](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
+            detail::for_each_kmer_packed_bytewise_scalar(chunk, k, chunk_func);
+        }
+    );
+}
+
+/**
+ * @brief Extract the valid k-mers for k in [1, 32] directly from a PackedSequenceWithValidity,
+ * each with its reverse complement, and call a callback on each pair.
+ *
+ * As for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar(), emitting only the k-mers whose
+ * nucleotides are all valid by the validity bits of `seq`, as
+ * for_each_kmer_packed_checked_bytewise_scalar() does. A k-mer and its reverse complement cover the
+ * same nucleotides, so that both are valid or neither. The validity bits of each chunk are copied
+ * into a buffer per thread as well, see complement_chunk_validity_buffer().
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize, PackedSequenceWithValidityType Seq,
+    typename Func
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_packed_checked_bytewise_scalar(
+    Seq const& seq, std::size_t k, Func&& func
+) {
+    if (k == 0 || k > 32) {
+        detail::throw_invalid_kmer_k(32);
+    }
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_packed_chunk_with_complement<ChunkSize>(
+        seq, k, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(), func,
+        [k](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
+            detail::for_each_kmer_packed_bytewise_scalar(chunk, k, chunk_func);
+        },
+        detail::complement_chunk_validity_buffer<Seq::encoding, Seq::layout>()
+    );
 }
 
 } // namespace fisk

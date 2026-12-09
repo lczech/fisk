@@ -31,6 +31,17 @@ static constexpr auto fw_rc = [](auto const& seq, std::size_t k) {
     return runs;
 };
 
+// The same in the callback form with positions only, for the checks of the ranges, whose views
+// compile the loops once more.
+static constexpr auto fw_rc_positions = [](auto const& seq, std::size_t k) {
+    using Seq = std::remove_cvref_t<decltype(seq)>;
+    std::vector<FwRcKmers> runs(1);
+    detail::for_each_kmer_packed_bytewise_scalar(
+        seq, k, FwRcKmerCollector<Seq::encoding, Seq::layout>{&runs[0]}
+    );
+    return runs;
+};
+
 // The forward loops, on the forward sequence alone.
 static constexpr auto fw_rc_forward = [](auto const& packed, std::size_t k) {
     using Seq = std::remove_cvref_t<decltype(packed)>;
@@ -94,26 +105,34 @@ TEST(KmerExtractPackedBytewiseScalarFwRc, CheckedActgLsb)
 
 TEST(KmerExtractPackedBytewiseScalarFwRc, RangesMsb)
 {
-    check_fw_rc_ranges<Encoding::kACGT, Layout::kMSB, false>(fw_rc);
-    check_fw_rc_ranges<Encoding::kACGT, Layout::kMSB, true>(fw_rc);
+    check_fw_rc_ranges<Encoding::kACGT, Layout::kMSB, false>(fw_rc_positions);
+    check_fw_rc_ranges<Encoding::kACGT, Layout::kMSB, true>(fw_rc_positions);
+    check_fw_rc_ranges<Encoding::kACTG, Layout::kMSB, false>(fw_rc_positions);
+    check_fw_rc_ranges<Encoding::kACTG, Layout::kMSB, true>(fw_rc_positions);
 }
 
 TEST(KmerExtractPackedBytewiseScalarFwRc, RangesLsb)
 {
-    check_fw_rc_ranges<Encoding::kACGT, Layout::kLSB, false>(fw_rc);
-    check_fw_rc_ranges<Encoding::kACGT, Layout::kLSB, true>(fw_rc);
+    check_fw_rc_ranges<Encoding::kACGT, Layout::kLSB, false>(fw_rc_positions);
+    check_fw_rc_ranges<Encoding::kACGT, Layout::kLSB, true>(fw_rc_positions);
+    check_fw_rc_ranges<Encoding::kACTG, Layout::kLSB, false>(fw_rc_positions);
+    check_fw_rc_ranges<Encoding::kACTG, Layout::kLSB, true>(fw_rc_positions);
 }
 
 TEST(KmerExtractPackedBytewiseScalarFwRc, SymmetryMsb)
 {
     check_fw_rc_symmetry<Encoding::kACGT, Layout::kMSB, false>(fw_rc);
     check_fw_rc_symmetry<Encoding::kACGT, Layout::kMSB, true>(fw_rc);
+    check_fw_rc_symmetry<Encoding::kACTG, Layout::kMSB, false>(fw_rc);
+    check_fw_rc_symmetry<Encoding::kACTG, Layout::kMSB, true>(fw_rc);
 }
 
 TEST(KmerExtractPackedBytewiseScalarFwRc, SymmetryLsb)
 {
     check_fw_rc_symmetry<Encoding::kACGT, Layout::kLSB, false>(fw_rc);
     check_fw_rc_symmetry<Encoding::kACGT, Layout::kLSB, true>(fw_rc);
+    check_fw_rc_symmetry<Encoding::kACTG, Layout::kLSB, false>(fw_rc);
+    check_fw_rc_symmetry<Encoding::kACTG, Layout::kLSB, true>(fw_rc);
 }
 
 TEST(KmerExtractPackedBytewiseScalarFwRc, ForwardUnchangedMsb)
