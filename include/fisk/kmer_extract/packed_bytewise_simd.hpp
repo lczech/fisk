@@ -12,6 +12,7 @@
 #include "fisk/core/kmer.hpp"
 #include "fisk/core/kmer_callback.hpp"
 #include "fisk/simd/simd.hpp"
+#include "fisk/simd/avx2.hpp"
 #include "fisk/core/types.hpp"
 #include "fisk/kmer_extract/internal.hpp"
 
@@ -77,6 +78,13 @@ inline typename Simd::simd_vector load_packed_words(std::uint8_t const* p) noexc
     typename Simd::simd_vector words;
     if constexpr (Simd::lanes <= lanes_per_byte) {
         words = Simd::broadcast(load_packed_word<load_layout>(p));
+        #if defined(FISK_HAS_AVX2) && (defined(__GNUC__) || defined(__clang__))
+        if constexpr (std::is_same_v<Simd, SimdAVX2> && load_layout != L) {
+            // Hides that the lanes are equal: otherwise, the compiler may swap the bytes of one
+            // word and broadcast it, which takes a second shuffle instead of a broadcast load.
+            __asm__("" : "+x"(words));
+        }
+        #endif
     } else {
         std::array<std::uint64_t, Simd::lanes> lane_words;
         for (std::size_t j = 0; j < Simd::lanes; ++j) {
