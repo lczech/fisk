@@ -167,6 +167,50 @@ TEST(CoreTypes, SpacedComparison)
 }
 
 // =================================================================================================
+//     Strands
+// =================================================================================================
+
+// StrandValidity is a byte, passed as one, and converts neither from nor to an integer.
+static_assert(sizeof(StrandValidity) == 1);
+static_assert(std::is_trivially_copyable_v<StrandValidity>);
+static_assert(std::is_aggregate_v<StrandValidity>);
+static_assert(!std::is_convertible_v<std::uint8_t, StrandValidity>);
+static_assert(!std::is_convertible_v<StrandValidity, std::uint8_t>);
+static_assert(!std::is_convertible_v<StrandValidity, bool>);
+static_assert(StrandValidity::kFwStrandValid == 1);
+static_assert(StrandValidity::kRcStrandValid == 2);
+static_assert(StrandValidity{3}.both_strands_valid());
+static_assert(CanonicalValidity::kBothStrands != CanonicalValidity::kEitherStrand);
+
+TEST(CoreTypes, StrandValidity)
+{
+    // The accessors for each of the four bit patterns.
+    struct Expected
+    {
+        std::uint8_t bits;
+        bool fw;
+        bool rc;
+        bool both;
+    };
+    Expected const expected[] = {
+        {0, false, false, false},
+        {1, true,  false, false},
+        {2, false, true,  false},
+        {3, true,  true,  true }
+    };
+    for (auto const& e : expected) {
+        StrandValidity const strand_validity{e.bits};
+        EXPECT_EQ(strand_validity.fw_strand_valid(), e.fw);
+        EXPECT_EQ(strand_validity.rc_strand_valid(), e.rc);
+        EXPECT_EQ(strand_validity.both_strands_valid(), e.both);
+    }
+    StrandValidity const fw{StrandValidity::kFwStrandValid};
+    StrandValidity const rc{StrandValidity::kRcStrandValid};
+    EXPECT_TRUE(fw.fw_strand_valid() && !fw.rc_strand_valid());
+    EXPECT_TRUE(rc.rc_strand_valid() && !rc.fw_strand_valid());
+}
+
+// =================================================================================================
 //     Packed Sequences
 // =================================================================================================
 

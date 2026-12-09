@@ -824,4 +824,76 @@ struct SimdVectorValidLanes
     }
 };
 
+// =================================================================================================
+//     Strands
+// =================================================================================================
+
+// The extraction of forward and reverse complement (fw_rc) k-mers calls back, for each forward
+// position, with the k-mer of the forward strand and the k-mer of the reverse complement (rc)
+// strand of the same window, each strand read 5' to 3'. The canonical extraction calls back with
+// the smaller of the two. For a spaced k-mer under a mask, the rc spaced k-mer is the mask applied
+// to the rc strand of the window, which keeps the mirrored positions of the window.
+
+/**
+ * @brief Which strands of a position hold a valid spaced k-mer, for the fw_rc extraction of spaced
+ * k-mers from checked input.
+ *
+ * The rc spaced k-mer keeps the mirrored positions of the window, see above, so that one strand
+ * can be valid without the other, see CanonicalValidity. That extraction calls back where at
+ * least one strand is valid, with the bits of the valid ones; the spaced k-mer of an invalid
+ * strand is then unspecified. Contiguous k-mers need none of this, as both strands cover the same
+ * nucleotides, and are valid together.
+ */
+struct StrandValidity
+{
+    static constexpr std::uint8_t kFwStrandValid = 1;
+    static constexpr std::uint8_t kRcStrandValid = 2;
+
+    std::uint8_t bits;
+
+    constexpr bool fw_strand_valid() const noexcept
+    {
+        return (bits & kFwStrandValid) != 0;
+    }
+
+    constexpr bool rc_strand_valid() const noexcept
+    {
+        return (bits & kRcStrandValid) != 0;
+    }
+
+    constexpr bool both_strands_valid() const noexcept
+    {
+        return bits == (kFwStrandValid | kRcStrandValid);
+    }
+};
+
+/**
+ * @brief Which positions the canonical extraction of spaced k-mers from checked input calls back
+ * for, where exactly one strand holds a valid spaced k-mer.
+ *
+ * A spaced k-mer is valid if the positions that its mask keeps hold valid nucleotides. On the rc
+ * strand, the mask keeps the mirrored positions of the window, see StrandValidity. For a mask
+ * that is its own mirror image, such as `11011`, both strands keep the same positions, and are
+ * valid together. For an asymmetric mask, such as `1101`, whose mirror image is `1011`, they keep
+ * different positions, and an invalid nucleotide at a position that only one of them keeps makes
+ * that strand invalid alone.
+ * Where both strands are valid, the canonical spaced k-mer is the smaller of the two, and where
+ * neither is, there is none.
+ *
+ * Only for spaced k-mers from checked input: unchecked, all spaced k-mers are valid, and contiguous
+ * k-mers cover the same nucleotides on both strands.
+ */
+enum class CanonicalValidity
+{
+    /**
+     * @brief Skip the positions where only one strand is valid.
+     */
+    kBothStrands,
+
+    /**
+     * @brief Call back with the spaced k-mer of the valid strand where only one strand is valid.
+     */
+    kEitherStrand
+};
+
 } // namespace fisk

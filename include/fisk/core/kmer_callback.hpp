@@ -23,6 +23,15 @@ namespace fisk {
 // invoke_*() functions below. The vector forms take a KmerVector or a SpacedKmerVector, and always
 // take the position: the forms of single k-mers and of vectors are then told apart by their number
 // of arguments alone, also for generic lambdas.
+//
+// The forms of the extraction of forward and reverse complement (fw_rc) k-mers, see StrandValidity,
+// take the k-mers of both strands in place of the one k-mer, and their vector forms a vector of
+// each. The exceptions to the rule above are the single-mask shorthands of the vector forms of
+// spaced k-mers, of the forward and of the fw_rc extraction: without `mask_idx`, they take as many
+// arguments as the single forms with `mask_idx`, and a generic lambda with that many parameters
+// passes as both. Each extraction function calls one of the two, single k-mers or vectors, so that
+// this is never ambiguous. Code that can hand out either kind, as the extraction with the estimate
+// does, see for_each_spaced_kmer(), takes the forms with `mask_idx` only.
 
 // -------------------------------------------------------------------------------------------------
 //     Parameter Widths
@@ -191,6 +200,155 @@ template <typename Func, typename V>
 concept KmerVectorLaneCallback =
     std::invocable<Func, std::size_t, typename V::kmer_type const&> ||
     std::invocable<Func, typename V::kmer_type const&>;
+
+// -------------------------------------------------------------------------------------------------
+//     Contiguous K-mers, Forward and Reverse Complement
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief A callback for single k-mers of both strands, as `callback(pos, fw_kmer, rc_kmer)` or
+ * `callback(fw_kmer, rc_kmer)`, where `rc_kmer` is the reverse complement of `fw_kmer`.
+ */
+template <typename Callback, Encoding E, Layout L>
+concept KmerFwRcCallback =
+    std::invocable<Callback, std::size_t, Kmer<E, L> const&, Kmer<E, L> const&> ||
+    std::invocable<Callback, Kmer<E, L> const&, Kmer<E, L> const&>;
+
+/**
+ * @brief A callback for vectors of k-mers of both strands, as
+ * `callback(pos, fw_kmers, rc_kmers, valid_count)`, see KmerVectorCallback.
+ */
+template <typename Callback, Encoding E, Layout L, typename Simd>
+concept KmerFwRcVectorCallback = std::invocable<
+    Callback, std::size_t, KmerVector<E, L, Simd>, KmerVector<E, L, Simd>, std::size_t
+>;
+
+/**
+ * @brief A callback for vectors of k-mers of both strands with their valid lanes, as
+ * `callback(pos, fw_kmers, rc_kmers, valid_lanes)`, see KmerVectorValidLanesCallback. Both strands
+ * cover the same nucleotides, so that one set of valid lanes serves both.
+ */
+template <typename Callback, Encoding E, Layout L, typename Simd>
+concept KmerFwRcVectorValidLanesCallback = std::invocable<
+    Callback, std::size_t, KmerVector<E, L, Simd>, KmerVector<E, L, Simd>,
+    SimdVectorValidLanes<Simd>
+>;
+
+// -------------------------------------------------------------------------------------------------
+//     Spaced K-mers, Forward and Reverse Complement
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief A callback for single spaced k-mers of both strands, as
+ * `callback(pos, mask_idx, fw_spaced_kmer, rc_spaced_kmer)`, or, when `SingleMask` is true, also
+ * as `callback(pos, fw_spaced_kmer, rc_spaced_kmer)` or `callback(fw_spaced_kmer, rc_spaced_kmer)`,
+ * see SpacedKmerCallback and StrandValidity.
+ */
+template <typename Callback, Encoding E, Layout L, bool SingleMask>
+concept SpacedKmerFwRcCallback =
+    std::invocable<
+        Callback, std::size_t, std::size_t, SpacedKmer<E, L> const&, SpacedKmer<E, L> const&
+    > ||
+    (
+        SingleMask &&
+        std::invocable<Callback, std::size_t, SpacedKmer<E, L> const&, SpacedKmer<E, L> const&>
+    ) ||
+    (SingleMask && std::invocable<Callback, SpacedKmer<E, L> const&, SpacedKmer<E, L> const&>);
+
+/**
+ * @brief A callback for single spaced k-mers of both strands from checked input, with the strands
+ * that are valid, as `callback(pos, mask_idx, fw_spaced_kmer, rc_spaced_kmer, strand_validity)`,
+ * or, when `SingleMask` is true, also as
+ * `callback(pos, fw_spaced_kmer, rc_spaced_kmer, strand_validity)` or
+ * `callback(fw_spaced_kmer, rc_spaced_kmer, strand_validity)`, see StrandValidity.
+ *
+ * The checked counterpart of SpacedKmerFwRcCallback, as SpacedKmerVectorValidLanesCallback is that
+ * of SpacedKmerVectorCallback. The forward extraction from checked input calls back with valid
+ * spaced k-mers only, in the form for unchecked input. The two strands of a spaced k-mer can
+ * differ in their validity, so that the fw_rc extraction from checked input calls back where
+ * either is valid, and with this form, which tells which.
+ */
+template <typename Callback, Encoding E, Layout L, bool SingleMask>
+concept SpacedKmerFwRcStrandValidityCallback =
+    std::invocable<
+        Callback, std::size_t, std::size_t, SpacedKmer<E, L> const&, SpacedKmer<E, L> const&,
+        StrandValidity
+    > ||
+    (
+        SingleMask && std::invocable<
+            Callback, std::size_t, SpacedKmer<E, L> const&, SpacedKmer<E, L> const&,
+            StrandValidity
+        >
+    ) ||
+    (
+        SingleMask && std::invocable<
+            Callback, SpacedKmer<E, L> const&, SpacedKmer<E, L> const&, StrandValidity
+        >
+    );
+
+/**
+ * @brief A callback for vectors of spaced k-mers of both strands, as
+ * `callback(pos, mask_idx, fw_spaced_kmers, rc_spaced_kmers, valid_count)`, or, when `SingleMask`
+ * is true, also as `callback(pos, fw_spaced_kmers, rc_spaced_kmers, valid_count)`, see
+ * SpacedKmerVectorCallback.
+ */
+template <typename Callback, Encoding E, Layout L, typename Simd, bool SingleMask>
+concept SpacedKmerFwRcVectorCallback =
+    std::invocable<
+        Callback, std::size_t, std::size_t, SpacedKmerVector<E, L, Simd>,
+        SpacedKmerVector<E, L, Simd>, std::size_t
+    > ||
+    (
+        SingleMask && std::invocable<
+            Callback, std::size_t, SpacedKmerVector<E, L, Simd>, SpacedKmerVector<E, L, Simd>,
+            std::size_t
+        >
+    );
+
+/**
+ * @brief A callback for vectors of spaced k-mers of both strands with the valid lanes of each, as
+ * `callback(pos, mask_idx, fw_spaced_kmers, rc_spaced_kmers, fw_lanes, rc_lanes)`, or, when
+ * `SingleMask` is true, also as `callback(pos, fw_spaced_kmers, rc_spaced_kmers, fw_lanes,
+ * rc_lanes)`, see SpacedKmerVectorValidLanesCallback and StrandValidity. The lanes where both
+ * strands are valid are those of `fw_lanes.bits & rc_lanes.bits`.
+ */
+template <typename Callback, Encoding E, Layout L, typename Simd, bool SingleMask>
+concept SpacedKmerFwRcVectorValidLanesCallback =
+    std::invocable<
+        Callback, std::size_t, std::size_t, SpacedKmerVector<E, L, Simd>,
+        SpacedKmerVector<E, L, Simd>, SimdVectorValidLanes<Simd>, SimdVectorValidLanes<Simd>
+    > ||
+    (
+        SingleMask && std::invocable<
+            Callback, std::size_t, SpacedKmerVector<E, L, Simd>, SpacedKmerVector<E, L, Simd>,
+            SimdVectorValidLanes<Simd>, SimdVectorValidLanes<Simd>
+        >
+    );
+
+/**
+ * @brief A callback for the single k-mers or spaced k-mers of both strands in the lanes of a pair
+ * of vectors `V`, as `func(pos, fw_kmer, rc_kmer)` or `func(fw_kmer, rc_kmer)`, see
+ * for_each_valid_lane_fw_rc().
+ */
+template <typename Func, typename V>
+concept KmerFwRcVectorLaneCallback =
+    std::invocable<Func, std::size_t, typename V::kmer_type const&, typename V::kmer_type const&> ||
+    std::invocable<Func, typename V::kmer_type const&, typename V::kmer_type const&>;
+
+/**
+ * @brief A callback for the single k-mers or spaced k-mers of both strands in the lanes of a pair
+ * of vectors `V`, with the strands that are valid, as `func(pos, fw_kmer, rc_kmer,
+ * strand_validity)` or `func(fw_kmer, rc_kmer, strand_validity)`, see for_each_valid_lane_fw_rc().
+ */
+template <typename Func, typename V>
+concept KmerFwRcVectorLaneStrandValidityCallback =
+    std::invocable<
+        Func, std::size_t, typename V::kmer_type const&, typename V::kmer_type const&,
+        StrandValidity
+    > ||
+    std::invocable<
+        Func, typename V::kmer_type const&, typename V::kmer_type const&, StrandValidity
+    >;
 
 // =================================================================================================
 //     K-mer Extraction Callback Dispatch
@@ -395,6 +553,260 @@ inline void invoke_spaced_kmer_vector_valid_lanes_callback(
 
 } // namespace detail
 
+// -------------------------------------------------------------------------------------------------
+//     Contiguous K-mers, Forward and Reverse Complement
+// -------------------------------------------------------------------------------------------------
+
+namespace detail {
+
+/**
+ * @brief Invoke a fw_rc k-mer extraction callback with the k-mers of two raw words, the forward
+ * k-mer and its reverse complement, with or without a leading position argument.
+ *
+ * Accepts either `callback(pos, fw_kmer, rc_kmer)` or `callback(fw_kmer, rc_kmer)`, see
+ * KmerFwRcCallback, and is otherwise the same as invoke_kmer_callback().
+ */
+template <Encoding E, Layout L, typename Callback>
+FISK_ALWAYS_INLINE
+inline void invoke_kmer_fw_rc_callback(
+    Callback&& callback, std::size_t pos, std::uint64_t fw_raw, std::uint64_t rc_raw
+) {
+    check_callback_parameters<Callback>();
+    using Value = Kmer<E, L>;
+    auto const fw_kmer = kmer_cast_unchecked<E, L>(fw_raw);
+    auto const rc_kmer = kmer_cast_unchecked<E, L>(rc_raw);
+    if constexpr (std::invocable<Callback, std::size_t, Value const&, Value const&>) {
+        callback(pos, fw_kmer, rc_kmer);
+    } else if constexpr (std::invocable<Callback, Value const&, Value const&>) {
+        callback(fw_kmer, rc_kmer);
+    } else {
+        static_assert(
+            KmerFwRcCallback<Callback, E, L>,
+            "Callback must be callable as callback(pos, fw_kmer, rc_kmer) or "
+            "callback(fw_kmer, rc_kmer)."
+        );
+    }
+}
+
+/**
+ * @brief Invoke a fw_rc k-mer extraction callback with a vector of consecutive forward k-mers and
+ * the vector of their reverse complements.
+ *
+ * Accepts `callback(pos, fw_kmers, rc_kmers, valid_count)`, see KmerFwRcVectorCallback. Lane `j`
+ * of both vectors belongs to the position `pos + j`, for `j < valid_count`, as for
+ * invoke_kmer_vector_callback().
+ */
+template <Encoding E, Layout L, SimdArch Simd, typename Callback>
+FISK_ALWAYS_INLINE
+inline void invoke_kmer_fw_rc_vector_callback(
+    Callback&& callback, std::size_t pos, KmerVector<E, L, Simd> fw_kmers,
+    KmerVector<E, L, Simd> rc_kmers, std::size_t valid_count
+) {
+    check_callback_parameters<Callback>();
+    if constexpr (KmerFwRcVectorCallback<Callback, E, L, Simd>) {
+        callback(pos, fw_kmers, rc_kmers, valid_count);
+    } else {
+        static_assert(
+            KmerFwRcVectorCallback<Callback, E, L, Simd>,
+            "Callback must be callable as callback(pos, fw_kmers, rc_kmers, valid_count)."
+        );
+    }
+}
+
+/**
+ * @brief Invoke a fw_rc k-mer extraction callback with a vector of consecutive forward k-mers, the
+ * vector of their reverse complements, and their valid lanes.
+ *
+ * Accepts `callback(pos, fw_kmers, rc_kmers, valid_lanes)`, see KmerFwRcVectorValidLanesCallback.
+ * Lane `j` of both vectors belongs to the position `pos + j`, valid if bit `j` of
+ * `valid_lanes.bits` is set, as for invoke_kmer_vector_valid_lanes_callback().
+ */
+template <Encoding E, Layout L, SimdArch Simd, typename Callback>
+FISK_ALWAYS_INLINE
+inline void invoke_kmer_fw_rc_vector_valid_lanes_callback(
+    Callback&& callback, std::size_t pos, KmerVector<E, L, Simd> fw_kmers,
+    KmerVector<E, L, Simd> rc_kmers, SimdVectorValidLanes<Simd> valid_lanes
+) {
+    check_callback_parameters<Callback>();
+    if constexpr (KmerFwRcVectorValidLanesCallback<Callback, E, L, Simd>) {
+        callback(pos, fw_kmers, rc_kmers, valid_lanes);
+    } else {
+        static_assert(
+            KmerFwRcVectorValidLanesCallback<Callback, E, L, Simd>,
+            "Callback must be callable as callback(pos, fw_kmers, rc_kmers, valid_lanes)."
+        );
+    }
+}
+
+} // namespace detail
+
+// -------------------------------------------------------------------------------------------------
+//     Spaced K-mers, Forward and Reverse Complement
+// -------------------------------------------------------------------------------------------------
+
+namespace detail {
+
+/**
+ * @brief Invoke a fw_rc spaced k-mer extraction callback with the spaced k-mers of two raw words,
+ * of the forward and the reverse complement strand, with optional shorthands for a single mask.
+ *
+ * Accepts `callback(pos, mask_idx, fw_spaced_kmer, rc_spaced_kmer)`, and, when `SingleMask` is
+ * true, also the shorthands `callback(pos, fw_spaced_kmer, rc_spaced_kmer)` and
+ * `callback(fw_spaced_kmer, rc_spaced_kmer)`, see SpacedKmerFwRcCallback, for the reasons given in
+ * invoke_spaced_kmer_callback().
+ */
+template <Encoding E, Layout L, bool SingleMask, typename Callback>
+FISK_ALWAYS_INLINE
+inline void invoke_spaced_kmer_fw_rc_callback(
+    Callback&& callback, std::size_t mask_idx, std::size_t pos, std::uint64_t fw_raw,
+    std::uint64_t rc_raw
+) {
+    check_callback_parameters<Callback>();
+    using Value = SpacedKmer<E, L>;
+    auto const fw_value = spaced_kmer_cast_unchecked<E, L>(fw_raw);
+    auto const rc_value = spaced_kmer_cast_unchecked<E, L>(rc_raw);
+    if constexpr (std::invocable<Callback, std::size_t, std::size_t, Value const&, Value const&>) {
+        callback(pos, mask_idx, fw_value, rc_value);
+    } else if constexpr (
+        SingleMask && std::invocable<Callback, std::size_t, Value const&, Value const&>
+    ) {
+        callback(pos, fw_value, rc_value);
+    } else if constexpr (SingleMask && std::invocable<Callback, Value const&, Value const&>) {
+        callback(fw_value, rc_value);
+    } else if constexpr (SingleMask) {
+        static_assert(
+            SpacedKmerFwRcCallback<Callback, E, L, SingleMask>,
+            "Callback must be callable as callback(pos, mask_idx, fw_value, rc_value), "
+            "callback(pos, fw_value, rc_value), or callback(fw_value, rc_value)."
+        );
+    } else {
+        static_assert(
+            SpacedKmerFwRcCallback<Callback, E, L, SingleMask>,
+            "Callback must be callable as callback(pos, mask_idx, fw_value, rc_value). The "
+            "shorthands callback(pos, fw_value, rc_value) and callback(fw_value, rc_value) are "
+            "only available for a single mask (known at compile time), since with multiple masks "
+            "the mask index must be explicit."
+        );
+    }
+}
+
+/**
+ * @brief Invoke a fw_rc spaced k-mer extraction callback for checked input with the spaced k-mers
+ * of two raw words, of the forward and the reverse complement strand, and the strands that are
+ * valid, with optional shorthands for a single mask.
+ *
+ * Accepts `callback(pos, mask_idx, fw_spaced_kmer, rc_spaced_kmer, strand_validity)`, and, when
+ * `SingleMask` is true, also the shorthands without `mask_idx`, and without `mask_idx` and `pos`,
+ * see SpacedKmerFwRcStrandValidityCallback. The word of an invalid strand can be any spaced k-mer.
+ */
+template <Encoding E, Layout L, bool SingleMask, typename Callback>
+FISK_ALWAYS_INLINE
+inline void invoke_spaced_kmer_fw_rc_strand_validity_callback(
+    Callback&& callback, std::size_t mask_idx, std::size_t pos, std::uint64_t fw_raw,
+    std::uint64_t rc_raw, StrandValidity strand_validity
+) {
+    check_callback_parameters<Callback>();
+    using Value = SpacedKmer<E, L>;
+    using SV = StrandValidity;
+    auto const fw_value = spaced_kmer_cast_unchecked<E, L>(fw_raw);
+    auto const rc_value = spaced_kmer_cast_unchecked<E, L>(rc_raw);
+    if constexpr (
+        std::invocable<Callback, std::size_t, std::size_t, Value const&, Value const&, SV>
+    ) {
+        callback(pos, mask_idx, fw_value, rc_value, strand_validity);
+    } else if constexpr (
+        SingleMask && std::invocable<Callback, std::size_t, Value const&, Value const&, SV>
+    ) {
+        callback(pos, fw_value, rc_value, strand_validity);
+    } else if constexpr (SingleMask && std::invocable<Callback, Value const&, Value const&, SV>) {
+        callback(fw_value, rc_value, strand_validity);
+    } else if constexpr (SingleMask) {
+        static_assert(
+            SpacedKmerFwRcStrandValidityCallback<Callback, E, L, SingleMask>,
+            "Callback must be callable as callback(pos, mask_idx, fw_value, rc_value, "
+            "strand_validity), callback(pos, fw_value, rc_value, strand_validity), or "
+            "callback(fw_value, rc_value, strand_validity)."
+        );
+    } else {
+        static_assert(
+            SpacedKmerFwRcStrandValidityCallback<Callback, E, L, SingleMask>,
+            "Callback must be callable as callback(pos, mask_idx, fw_value, rc_value, "
+            "strand_validity). The shorthands without mask_idx are only available for a single "
+            "mask (known at compile time), since with multiple masks the mask index must be "
+            "explicit."
+        );
+    }
+}
+
+/**
+ * @brief Invoke a fw_rc spaced k-mer extraction callback with a vector of the forward spaced
+ * k-mers of one mask at consecutive positions and the vector of their reverse complement strands.
+ *
+ * Accepts `callback(pos, mask_idx, fw_spaced_kmers, rc_spaced_kmers, valid_count)`, and, when
+ * `SingleMask` is true, also the shorthand `callback(pos, fw_spaced_kmers, rc_spaced_kmers,
+ * valid_count)`, see SpacedKmerFwRcVectorCallback. Lane `j` of both vectors belongs to the
+ * position `pos + j`, for `j < valid_count`, as for invoke_spaced_kmer_vector_callback().
+ */
+template <Encoding E, Layout L, SimdArch Simd, bool SingleMask, typename Callback>
+FISK_ALWAYS_INLINE
+inline void invoke_spaced_kmer_fw_rc_vector_callback(
+    Callback&& callback, std::size_t mask_idx, std::size_t pos,
+    SpacedKmerVector<E, L, Simd> fw_spaced_kmers, SpacedKmerVector<E, L, Simd> rc_spaced_kmers,
+    std::size_t valid_count
+) {
+    check_callback_parameters<Callback>();
+    using V = SpacedKmerVector<E, L, Simd>;
+    if constexpr (std::invocable<Callback, std::size_t, std::size_t, V, V, std::size_t>) {
+        callback(pos, mask_idx, fw_spaced_kmers, rc_spaced_kmers, valid_count);
+    } else if constexpr (SingleMask && std::invocable<Callback, std::size_t, V, V, std::size_t>) {
+        callback(pos, fw_spaced_kmers, rc_spaced_kmers, valid_count);
+    } else {
+        static_assert(
+            SpacedKmerFwRcVectorCallback<Callback, E, L, Simd, SingleMask>,
+            "Callback must be callable as callback(pos, mask_idx, fw_spaced_kmers, "
+            "rc_spaced_kmers, valid_count), or, for a single mask, as callback(pos, "
+            "fw_spaced_kmers, rc_spaced_kmers, valid_count)."
+        );
+    }
+}
+
+/**
+ * @brief Invoke a fw_rc spaced k-mer extraction callback with a vector of the forward spaced
+ * k-mers of one mask at consecutive positions, the vector of their reverse complement strands, and
+ * the valid lanes of each.
+ *
+ * Accepts `callback(pos, mask_idx, fw_spaced_kmers, rc_spaced_kmers, fw_lanes, rc_lanes)`, and,
+ * when `SingleMask` is true, also the shorthand without `mask_idx`, see
+ * SpacedKmerFwRcVectorValidLanesCallback. Lane `j` of both vectors belongs to the position
+ * `pos + j`; the forward spaced k-mer in it is valid if bit `j` of `fw_lanes.bits` is set, and the
+ * rc one if bit `j` of `rc_lanes.bits` is.
+ */
+template <Encoding E, Layout L, SimdArch Simd, bool SingleMask, typename Callback>
+FISK_ALWAYS_INLINE
+inline void invoke_spaced_kmer_fw_rc_vector_valid_lanes_callback(
+    Callback&& callback, std::size_t mask_idx, std::size_t pos,
+    SpacedKmerVector<E, L, Simd> fw_spaced_kmers, SpacedKmerVector<E, L, Simd> rc_spaced_kmers,
+    SimdVectorValidLanes<Simd> fw_lanes, SimdVectorValidLanes<Simd> rc_lanes
+) {
+    check_callback_parameters<Callback>();
+    using V = SpacedKmerVector<E, L, Simd>;
+    using Lanes = SimdVectorValidLanes<Simd>;
+    if constexpr (std::invocable<Callback, std::size_t, std::size_t, V, V, Lanes, Lanes>) {
+        callback(pos, mask_idx, fw_spaced_kmers, rc_spaced_kmers, fw_lanes, rc_lanes);
+    } else if constexpr (SingleMask && std::invocable<Callback, std::size_t, V, V, Lanes, Lanes>) {
+        callback(pos, fw_spaced_kmers, rc_spaced_kmers, fw_lanes, rc_lanes);
+    } else {
+        static_assert(
+            SpacedKmerFwRcVectorValidLanesCallback<Callback, E, L, Simd, SingleMask>,
+            "Callback must be callable as callback(pos, mask_idx, fw_spaced_kmers, "
+            "rc_spaced_kmers, fw_lanes, rc_lanes), or, for a single mask, as callback(pos, "
+            "fw_spaced_kmers, rc_spaced_kmers, fw_lanes, rc_lanes)."
+        );
+    }
+}
+
+} // namespace detail
+
 // =================================================================================================
 //     Valid Lanes of K-mer Vectors
 // =================================================================================================
@@ -501,6 +913,126 @@ inline std::size_t store_valid_lanes(
         out[count++] = kmer;
     });
     return count;
+}
+
+// -------------------------------------------------------------------------------------------------
+//     Forward and Reverse Complement
+// -------------------------------------------------------------------------------------------------
+
+namespace detail {
+
+// Call `func` with the single k-mers or spaced k-mers `fw_raw` and `rc_raw` of a pair of vectors
+// `V`, with or without `pos`, followed by the StrandValidity, if given.
+template <KmerVectorType V, typename Func, typename... Validity>
+FISK_ALWAYS_INLINE
+inline void invoke_kmer_fw_rc_vector_lane_callback(
+    Func& func, std::size_t pos, std::uint64_t fw_raw, std::uint64_t rc_raw,
+    Validity... strand_validity
+) {
+    check_callback_parameters<Func>();
+    using K = typename V::kmer_type;
+    K const fw_kmer{fw_raw};
+    K const rc_kmer{rc_raw};
+    if constexpr (std::invocable<Func&, std::size_t, K const&, K const&, Validity...>) {
+        func(pos, fw_kmer, rc_kmer, strand_validity...);
+    } else {
+        func(fw_kmer, rc_kmer, strand_validity...);
+    }
+}
+
+} // namespace detail
+
+/**
+ * @brief Call `func` with each of the first `valid_count` pairs of k-mers or spaced k-mers of a
+ * forward vector and its reverse complement vector, in lane order, as handed out by the fw_rc
+ * extraction functions for unchecked input.
+ *
+ * `func` takes the single k-mers or spaced k-mers of both strands, as
+ * `func(pos, fw_kmer, rc_kmer)` or `func(fw_kmer, rc_kmer)`, see KmerFwRcVectorLaneCallback, where
+ * lane `j` of both vectors belongs to the position `pos + j`, as for_each_valid_lane() does for
+ * one vector.
+ */
+template <KmerVectorType V, typename Func>
+    requires KmerFwRcVectorLaneCallback<Func, V>
+FISK_ALWAYS_INLINE
+inline void for_each_valid_lane_fw_rc(
+    std::size_t pos, V fw_kmers, V rc_kmers, std::size_t valid_count, Func&& func
+) {
+    assert(valid_count <= V::lanes);
+    std::uint64_t fw_words[V::lanes];
+    std::uint64_t rc_words[V::lanes];
+    detail::copy_kmer_vector_lanes(fw_kmers, fw_words);
+    detail::copy_kmer_vector_lanes(rc_kmers, rc_words);
+    for (std::size_t j = 0; j < valid_count; ++j) {
+        detail::invoke_kmer_fw_rc_vector_lane_callback<V>(func, pos + j, fw_words[j], rc_words[j]);
+    }
+}
+
+/**
+ * @brief Call `func` with each valid pair of k-mers of a forward vector and its reverse complement
+ * vector, in lane order, as handed out by the fw_rc extraction functions of contiguous k-mers for
+ * checked input.
+ *
+ * As the overload for a count of valid lanes, for the pairs in the lanes whose bits are set in
+ * `valid_lanes.bits`, which holds for both strands.
+ */
+template <KmerVectorType V, typename Func>
+    requires KmerFwRcVectorLaneCallback<Func, V>
+FISK_ALWAYS_INLINE
+inline void for_each_valid_lane_fw_rc(
+    std::size_t pos, V fw_kmers, V rc_kmers, SimdVectorValidLanes<typename V::simd> valid_lanes,
+    Func&& func
+) {
+    std::uint64_t fw_words[V::lanes];
+    std::uint64_t rc_words[V::lanes];
+    detail::copy_kmer_vector_lanes(fw_kmers, fw_words);
+    detail::copy_kmer_vector_lanes(rc_kmers, rc_words);
+    std::uint64_t const bits = valid_lanes.bits;
+
+    // A loop with a fixed count over all lanes, as in for_each_valid_lane().
+    for (std::size_t j = 0; j < V::lanes; ++j) {
+        if ((bits >> j) & 1u) {
+            detail::invoke_kmer_fw_rc_vector_lane_callback<V>(
+                func, pos + j, fw_words[j], rc_words[j]
+            );
+        }
+    }
+}
+
+/**
+ * @brief Call `func` with each pair of spaced k-mers of a forward vector and its reverse
+ * complement vector in which at least one strand is valid, in lane order, with the strands that
+ * are valid, as handed out by the fw_rc extraction functions of spaced k-mers for checked input.
+ *
+ * As the overload for one set of valid lanes, for the pairs in the lanes whose bits are set in
+ * `fw_lanes.bits` or `rc_lanes.bits`. `func` takes the StrandValidity of each pair as well, as
+ * `func(pos, fw_kmer, rc_kmer, strand_validity)` or `func(fw_kmer, rc_kmer, strand_validity)`,
+ * see KmerFwRcVectorLaneStrandValidityCallback.
+ */
+template <KmerVectorType V, typename Func>
+    requires KmerFwRcVectorLaneStrandValidityCallback<Func, V>
+FISK_ALWAYS_INLINE
+inline void for_each_valid_lane_fw_rc(
+    std::size_t pos, V fw_kmers, V rc_kmers, SimdVectorValidLanes<typename V::simd> fw_lanes,
+    SimdVectorValidLanes<typename V::simd> rc_lanes, Func&& func
+) {
+    std::uint64_t fw_words[V::lanes];
+    std::uint64_t rc_words[V::lanes];
+    detail::copy_kmer_vector_lanes(fw_kmers, fw_words);
+    detail::copy_kmer_vector_lanes(rc_kmers, rc_words);
+    std::uint64_t const fw_bits = fw_lanes.bits;
+    std::uint64_t const rc_bits = rc_lanes.bits;
+    for (std::size_t j = 0; j < V::lanes; ++j) {
+        auto const strand_bits = static_cast<std::uint8_t>(
+            ((fw_bits >> j) & 1u) * StrandValidity::kFwStrandValid |
+            ((rc_bits >> j) & 1u) * StrandValidity::kRcStrandValid
+        );
+        if (strand_bits != 0) {
+            detail::invoke_kmer_fw_rc_vector_lane_callback<V>(
+                func, pos + j, fw_words[j], rc_words[j], StrandValidity{strand_bits}
+            );
+        }
+    }
 }
 
 // =================================================================================================
