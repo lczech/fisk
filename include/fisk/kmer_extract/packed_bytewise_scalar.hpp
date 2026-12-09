@@ -441,8 +441,7 @@ inline void for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar(
  * As for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar(), emitting only the k-mers whose
  * nucleotides are all valid by the validity bits of `seq`, as
  * for_each_kmer_packed_checked_bytewise_scalar() does. A k-mer and its reverse complement cover the
- * same nucleotides, so that both are valid or neither. The validity bits of each chunk are copied
- * into a buffer per thread as well, see complement_chunk_validity_buffer().
+ * same nucleotides, so that both are valid or neither.
  */
 template <
     std::size_t ChunkSize = kDefaultPackedChunkSize, PackedSequenceWithValidityType Seq,
@@ -460,8 +459,7 @@ inline void for_each_kmer_fw_rc_packed_checked_bytewise_scalar(
         seq, k, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(), func,
         [k](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
             detail::for_each_kmer_packed_bytewise_scalar(chunk, k, chunk_func);
-        },
-        detail::complement_chunk_validity_buffer<Seq::encoding, Seq::layout>()
+        }
     );
 }
 

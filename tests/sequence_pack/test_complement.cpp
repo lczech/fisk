@@ -15,7 +15,6 @@
 #include "fisk/simd/neon.hpp"
 #include "fisk/simd/scalar.hpp"
 #include "fisk/simd/sse2.hpp"
-#include "fisk/util/aligned_allocator.hpp"
 #include "fisk/core/types.hpp"
 #include "fisk/kmer_extract/ascii_chunked.hpp"
 #include "fisk/kmer_extract/internal.hpp"
@@ -268,31 +267,13 @@ TEST(SequencePackComplement, ThreadLocalBuffer)
     EXPECT_NE(other_thread, &buffer);
 }
 
-// The buffer of the validity bits of the chunks is one per thread and Encoding and Layout of the
-// forward sequence as well.
-TEST(SequencePackComplement, ThreadLocalValidityBuffer)
-{
-    AlignedVector<std::uint8_t>& buffer
-        = detail::complement_chunk_validity_buffer<Encoding::kACGT, Layout::kMSB>();
-    using detail::complement_chunk_validity_buffer;
-    EXPECT_EQ(&buffer, (&complement_chunk_validity_buffer<Encoding::kACGT, Layout::kMSB>()));
-    EXPECT_NE(&buffer, (&complement_chunk_validity_buffer<Encoding::kACGT, Layout::kLSB>()));
-    EXPECT_NE(&buffer, (&complement_chunk_validity_buffer<Encoding::kACTG, Layout::kMSB>()));
-
-    AlignedVector<std::uint8_t> const* other_thread = nullptr;
-    std::thread([&other_thread] {
-        other_thread = &detail::complement_chunk_validity_buffer<Encoding::kACGT, Layout::kMSB>();
-    }).join();
-    EXPECT_NE(other_thread, &buffer);
-}
-
 // =================================================================================================
 //     Ranges of a Packed Sequence
 // =================================================================================================
 
 // A range is a packed sequence with the codes of the sequence from its start on, in place, and a
-// range with validity also one with validity bits, with the range as its sequence. Neither is made
-// from a temporary.
+// range with validity also one with the validity bits of the sequence from its start on, in place,
+// with the range as its sequence. Neither is made from a temporary.
 TEST(SequencePackComplement, RangeMembers)
 {
     constexpr Encoding E = Encoding::kACGT;
@@ -309,10 +290,12 @@ TEST(SequencePackComplement, RangeMembers)
     static_assert(
         !std::is_constructible_v<Range, PackedSequence<E, Layout::kMSB> const&, int, int>
     );
-    static_assert(!std::is_constructible_v<
-        RangeWithValidity, PackedSequenceWithValidity<E, L>, int, int,
-        std::span<std::uint8_t const>
-    >);
+    using Checked = PackedSequenceWithValidity<E, L>;
+    static_assert(std::is_constructible_v<RangeWithValidity, Checked const&, int, int>);
+    static_assert(!std::is_constructible_v<RangeWithValidity, Checked, int, int>);
+    static_assert(
+        !std::is_constructible_v<RangeWithValidity, PackedSequence<E, L> const&, int, int>
+    );
 
     Splitmix64 rng(14021);
     auto const checked = pack_sequence_checked<E, L>(random_sequence(rng, 300));
@@ -322,61 +305,18 @@ TEST(SequencePackComplement, RangeMembers)
         EXPECT_EQ(range.codes().data(), checked.codes().data() + start / 4);
         EXPECT_EQ(range.codes().size(), (len + 3) / 4);
 
-        std::uint8_t const validity[1] = {};
-        std::span<std::uint8_t const> const bits(validity, len == 0 ? 0 : (len + 7) / 8);
-        if (bits.size() > 1) {
+        if (start % 8 != 0) {
             continue;
         }
-        RangeWithValidity const with(checked, start, len, bits);
+        RangeWithValidity const with(checked, start, len);
         EXPECT_EQ(with.length(), len);
         EXPECT_EQ(with.codes().data(), range.codes().data());
         EXPECT_EQ(with.codes().size(), range.codes().size());
-        EXPECT_EQ(with.validity().data(), bits.data());
-        EXPECT_EQ(with.validity().size(), bits.size());
+        EXPECT_EQ(with.validity().data(), checked.validity().data() + start / 8);
+        EXPECT_EQ(with.validity().size(), (len + 7) / 8);
         EXPECT_EQ(with.sequence().codes().data(), range.codes().data());
         EXPECT_EQ(with.sequence().length(), len);
     }
-}
-
-// The copy of the validity bits of a range has the bits of the range, zeros after them in the last
-// byte, also where the sequence has valid nucleotides after the range, and `validity_padding` zero
-// bytes after that, in a buffer that was all ones before. The buffer only grows.
-TEST(SequencePackComplement, CopyValidityRange)
-{
-    constexpr Encoding E = Encoding::kACGT;
-    constexpr Layout L = Layout::kMSB;
-    constexpr std::size_t padding = PackedSequenceWithValidity<E, L>::validity_padding;
-    Splitmix64 rng(14022);
-    for (std::size_t const n : std::initializer_list<std::size_t>{0, 1, 8, 9, 64, 300, 1025}) {
-        std::string seq = random_sequence(rng, n);
-        inject_invalid(seq, rng, 0.1, kHandPickedInvalid);
-        auto const checked = pack_sequence_checked<E, L>(seq);
-        for (auto const& [start, len] : complement_ranges(n)) {
-            if (start % 8 != 0) {
-                continue;
-            }
-            AlignedVector<std::uint8_t> buffer(400, 0xFF);
-            auto const bits = detail::copy_validity_range(checked, start, len, buffer);
-            ASSERT_EQ(bits.data(), buffer.data());
-            ASSERT_EQ(bits.size(), (len + 7) / 8);
-            std::size_t const size = std::max<std::size_t>(400, bits.size() + padding);
-            ASSERT_EQ(buffer.size(), size);
-            for (std::size_t i = 0; i < 8 * (bits.size() + padding); ++i) {
-                bool const bit = (buffer[i / 8] >> (i % 8)) & 1u;
-                ASSERT_EQ(bit, i < len && is_valid_nucleotide(seq[start + i]));
-            }
-        }
-    }
-
-    // Growing keeps the size of a larger buffer, and a smaller range leaves its bytes after the
-    // padding as they are.
-    auto const checked = pack_sequence_checked<E, L>(random_sequence(rng, 2000));
-    AlignedVector<std::uint8_t> buffer;
-    detail::copy_validity_range(checked, 0, 2000, buffer);
-    EXPECT_EQ(buffer.size(), 250 + padding);
-    detail::copy_validity_range(checked, 8, 100, buffer);
-    EXPECT_EQ(buffer.size(), 250 + padding);
-    EXPECT_EQ(buffer[13 + padding], 0xFF);
 }
 
 // =================================================================================================

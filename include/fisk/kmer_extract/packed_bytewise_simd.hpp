@@ -745,8 +745,7 @@ inline void for_each_kmer_fw_rc_packed_unchecked_bytewise_simd(
  * fw_kmers, rc_kmers, valid_lanes)`, see KmerFwRcVectorValidLanesCallback: lane `j` of both
  * vectors is valid if it is set in `valid_lanes`. A k-mer and its reverse complement cover the same
  * nucleotides, so that both are valid or neither. The lanes beyond the last k-mer of a chunk are
- * never valid. The validity bits of each chunk are copied into a buffer per thread, as for
- * for_each_kmer_fw_rc_packed_checked_bytewise_scalar().
+ * never valid.
  */
 template <
     SimdArch Simd, std::size_t ChunkSize = kDefaultPackedChunkSize,
@@ -764,8 +763,7 @@ inline void for_each_kmer_fw_rc_packed_checked_bytewise_simd(
         seq, k, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(), func,
         [k](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
             detail::for_each_kmer_fw_rc_packed_bytewise_simd<Simd>(chunk, k, chunk_func);
-        },
-        detail::complement_chunk_validity_buffer<Seq::encoding, Seq::layout>()
+        }
     );
 }
 

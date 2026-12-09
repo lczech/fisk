@@ -26,8 +26,8 @@ namespace fisk {
 //
 // The extraction of the k-mers of both strands builds the complement buffer of each chunk, see
 // sequence_pack/complement.hpp, and runs the packed loop on the chunk with it. From packed input,
-// it runs in chunks as well, for the complement buffer only: the chunks read the codes of the
-// sequence in place, see for_each_packed_chunk_with_complement().
+// it runs in chunks as well, for the complement buffer only: the chunks read the codes and the
+// validity bits of the sequence in place, see for_each_packed_chunk_with_complement().
 
 /**
  * @brief Default chunk size, in nucleotides, of the chunked k-mer extraction from ASCII.
@@ -184,51 +184,43 @@ namespace detail {
  *
  * The chunks are those of for_each_ascii_chunk(): `ChunkSize` new nucleotides plus the next
  * `span - 1`, so that the packed loop that `run` calls emits each k-mer once, in order. A chunk
- * is a PackedSequenceRange of `seq`, which reads its codes in place. With validity bits, it is a
- * PackedSequenceRangeWithValidity with a copy of its validity bits in the one `validity` buffer,
- * see copy_validity_range(), whose bits after the chunk are zero, so that the packed loop emits
- * nothing that starts after the new nucleotides of the chunk. Without validity bits, there is no
- * `validity` buffer. `ChunkSize` is a multiple of 32, so that the chunks start at a byte of the
- * validity bits, and fill whole blocks of the packed loops, see run_packed_bytewise_blocks()
- * (internal.hpp).
+ * is a PackedSequenceRange of `seq`, which reads its codes in place, and with validity bits a
+ * PackedSequenceRangeWithValidity, which reads its validity bits in place as well. `ChunkSize` is
+ * a multiple of 32, so that the chunks start at a byte of the validity bits.
+ *
+ * After a chunk, the codes and validity bits are those of the nucleotides that follow it in `seq`.
+ * The packed loops leave out the codes there as they do at the end of a sequence. The checked
+ * loops rely on the validity bits being zero after the length, see run_packed_bytewise_blocks()
+ * (internal.hpp), which holds for the chunks all the same: each chunk ends either at the end of
+ * `seq`, whose validity bits are zero after it, or after its `ChunkSize` starts, which fill whole
+ * blocks of 32 starts of those loops. The loops then test no start after the chunk, and the test
+ * of each block covers its 32 starts and the `span - 1` nucleotides after them, which end at the
+ * end of the chunk.
  */
-template <
-    std::size_t ChunkSize, PackedSequenceType Seq, typename Func, typename Run,
-    typename... Validity
->
+template <std::size_t ChunkSize, PackedSequenceType Seq, typename Func, typename Run>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_packed_chunk_with_complement(
     Seq const& seq, std::size_t span,
     PackedSequence<Seq::encoding, complement_buffer_layout<Seq::layout>>& complement,
-    Func& func, Run&& run, Validity&... validity
+    Func& func, Run&& run
 ) {
     static_assert(ChunkSize > 0 && ChunkSize % 32 == 0, "The chunk size must be a multiple of 32.");
-    static_assert(
-        sizeof...(Validity) == (PackedSequenceWithValidityType<Seq> ? 1 : 0),
-        "A sequence with validity bits needs a validity buffer, and only that."
-    );
     constexpr Encoding E = Seq::encoding;
     constexpr Layout L = Seq::layout;
+    using Range = std::conditional_t<
+        PackedSequenceWithValidityType<Seq>, PackedSequenceRangeWithValidity<E, L>,
+        PackedSequenceRange<E, L>
+    >;
     std::size_t const seq_len = seq.length();
     for (std::size_t chunk_start = 0; seq_len - chunk_start >= span; chunk_start += ChunkSize) {
         std::size_t const chunk_end = std::min(chunk_start + ChunkSize, seq_len);
         std::size_t const view_end  = std::min(chunk_end + span - 1, seq_len);
         std::size_t const len = view_end - chunk_start;
 
-        // The chunk with the complement buffer of its range.
-        auto const run_ = [&](auto const& range) FISK_ALWAYS_INLINE_LAMBDA {
-            build_complement_buffer<ComplementBufferSimd>(range, 0, len, complement);
-            using Range = std::remove_cvref_t<decltype(range)>;
-            PackedSequenceWithComplement<Range> const chunk(range, complement);
-            run(chunk, ascii_chunk_callback(func, chunk_start));
-        };
-        if constexpr (PackedSequenceWithValidityType<Seq>) {
-            run_(PackedSequenceRangeWithValidity<E, L>(
-                seq, chunk_start, len, copy_validity_range(seq, chunk_start, len, validity...)
-            ));
-        } else {
-            run_(PackedSequenceRange<E, L>(seq, chunk_start, len));
-        }
+        Range const range(seq, chunk_start, len);
+        build_complement_buffer<ComplementBufferSimd>(range, 0, len, complement);
+        PackedSequenceWithComplement<Range> const chunk(range, complement);
+        run(chunk, ascii_chunk_callback(func, chunk_start));
 
         if (chunk_end == seq_len) {
             break;

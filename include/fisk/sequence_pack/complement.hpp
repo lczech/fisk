@@ -9,7 +9,6 @@
 #include <span>
 #include <type_traits>
 
-#include "fisk/util/aligned_allocator.hpp"
 #include "fisk/util/intrinsics.hpp"
 #include "fisk/simd/simd.hpp"
 #include "fisk/simd/scalar.hpp"
@@ -211,18 +210,6 @@ inline PackedSequence<E, complement_buffer_layout<L>>& complement_chunk_buffer()
     return buffer;
 }
 
-// One reused buffer per thread and Encoding and Layout of the forward sequence for the validity
-// bits of the chunks of checked packed input, see copy_validity_range(), shared as the complement
-// buffer above is. The copy exists only because the checked loops rely on the validity bits being
-// zero past length(), see run_packed_bytewise_blocks() (kmer_extract/internal.hpp); with a length
-// mask in those loops, the chunks could read the validity bits of the sequence in place.
-template <Encoding E, Layout L>
-inline AlignedVector<std::uint8_t>& complement_chunk_validity_buffer()
-{
-    thread_local AlignedVector<std::uint8_t> buffer;
-    return buffer;
-}
-
 } // namespace detail
 
 // -----------------------------------------------------------------------------
@@ -284,9 +271,15 @@ private:
  * @brief A PackedSequenceRange with the validity bits of its nucleotides, as a packed sequence with
  * validity of its own, without owning them.
  *
- * `validity` holds the validity bits of the range, as validity() of a PackedSequenceWithValidity
- * of its length: the bits after the length are zero, and followed by `validity_padding` zero
- * bytes, see copy_validity_range(). sequence() is the range without them.
+ * `start` has to be a multiple of 8, so that the validity bits start at a byte. validity() are
+ * those of the sequence from there on, in place: unlike those of a PackedSequenceWithValidity, the
+ * bits after the length and the padding after them are not zero, but hold the validity of the
+ * nucleotides that follow in the sequence, if any. The checked loops of the extraction rely on
+ * zeros there, see run_packed_bytewise_blocks() (kmer_extract/internal.hpp), unless they test no
+ * start after the length. A range hence has to end at the end of the sequence, or with its starts
+ * in whole blocks of 32 starts of these loops, as the chunks of
+ * for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp) do. sequence() is the
+ * range without the validity bits.
  */
 template <Encoding E, Layout L>
 class PackedSequenceRangeWithValidity
@@ -296,23 +289,19 @@ public:
     static constexpr Encoding encoding = E;
     static constexpr Layout layout = L;
 
-    template <PackedSequenceType Seq>
+    template <PackedSequenceWithValidityType Seq>
         requires (Seq::encoding == E) && (Seq::layout == L)
-    PackedSequenceRangeWithValidity(
-        Seq const& seq, std::size_t start, std::size_t length,
-        std::span<std::uint8_t const> validity
-    ) noexcept
+    PackedSequenceRangeWithValidity(Seq const& seq, std::size_t start, std::size_t length) noexcept
         : sequence_(seq, start, length)
-        , validity_(validity)
+        , validity_(seq.validity().data() + start / 8, (length + 7) / 8)
     {
-        assert(validity.size() == (length + 7) / 8);
+        assert(start % 8 == 0);
     }
 
     // The range of a temporary would dangle.
-    template <PackedSequenceType Seq>
+    template <PackedSequenceWithValidityType Seq>
     PackedSequenceRangeWithValidity(
-        Seq const&& seq, std::size_t start, std::size_t length,
-        std::span<std::uint8_t const> validity
+        Seq const&& seq, std::size_t start, std::size_t length
     ) = delete;
 
     std::size_t length() const noexcept
@@ -340,41 +329,6 @@ private:
     PackedSequenceRange<E, L> sequence_;
     std::span<std::uint8_t const> validity_;
 };
-
-/**
- * @brief Copy the validity bits of the `len` nucleotides from nucleotide `start` of `seq` into
- * `out`, and return them, `ceil(len / 8)` bytes, for a PackedSequenceRangeWithValidity.
- *
- * `start` has to be a multiple of 8, so that the bits start at a byte, and the range has to be
- * within `seq`. As in a PackedSequenceWithValidity of length `len`, the bits after `len` are zero,
- * also where `seq` has valid nucleotides after the range, and so are the `validity_padding` bytes
- * after them. `out` only grows, and is reused as it is.
- *
- * Out of line, as it runs once per chunk, as build_complement_buffer().
- */
-template <PackedSequenceWithValidityType Seq>
-FISK_NOINLINE
-inline std::span<std::uint8_t const> copy_validity_range(
-    Seq const& seq, std::size_t start, std::size_t len, AlignedVector<std::uint8_t>& out
-) {
-    constexpr std::size_t padding
-        = PackedSequenceWithValidity<Seq::encoding, Seq::layout>::validity_padding;
-    assert(start % 8 == 0);
-    assert(start <= seq.length() && len <= seq.length() - start);
-
-    std::size_t const bytes = (len + 7) / 8;
-    if (out.size() < bytes + padding) {
-        out.resize(bytes + padding);
-    }
-    if (bytes > 0) {
-        std::memcpy(out.data(), seq.validity().data() + start / 8, bytes);
-    }
-    if (len % 8 != 0) {
-        out[bytes - 1] &= static_cast<std::uint8_t>((1u << (len % 8)) - 1u);
-    }
-    std::memset(out.data() + bytes, 0, padding);
-    return {out.data(), bytes};
-}
 
 } // namespace detail
 

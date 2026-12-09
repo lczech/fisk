@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "fisk/core/cast.hpp"
-#include "fisk/util/aligned_allocator.hpp"
 #include "fisk/util/random.hpp"
 #include "fisk/core/kmer.hpp"
 #include "fisk/core/kmer_callback.hpp"
@@ -949,11 +948,11 @@ inline void with_fw_rc_view(
 // Runs `check(view)` with `seq` as a range of a longer sequence, as the extraction of both strands
 // from packed input chunks it: `seq` after a random prefix of `start` nucleotides and before
 // `suffix`, packed as pack_for_fw_rc() does, as a PackedSequenceRange of that, see
-// fisk::detail::PackedSequenceRange (sequence_pack/complement.hpp), with its validity bits copied
-// by copy_validity_range() into a buffer whose bytes are all set before, and its complement buffer
-// with the codes after its length set, see fill_codes_beyond_length(). The loops then read codes
-// and validity bits of the suffix after the range, and set bits after the complement buffer. As
-// with_fw_rc_view(), this runs nothing once the test has a failure.
+// fisk::detail::PackedSequenceRange (sequence_pack/complement.hpp), with its validity bits in
+// place, and its complement buffer with the codes after its length set, see
+// fill_codes_beyond_length(). The loops then read codes and validity bits of the suffix after the
+// range, and set bits after the complement buffer. As with_fw_rc_view(), this runs nothing once
+// the test has a failure.
 template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Check>
 inline void with_fw_rc_range_view(
     std::string const& seq, std::size_t start, std::string const& suffix, Check&& check
@@ -963,23 +962,16 @@ inline void with_fw_rc_range_view(
     }
     fisk::Splitmix64 rng(2 + start + 1000 * seq.size());
     auto const source = pack_for_fw_rc<E, L, Checked>(random_sequence(rng, start) + seq + suffix);
-    fisk::AlignedVector<std::uint8_t> validity(1024, 0xFF);
-    auto const run_ = [&](auto const& range) {
-        fisk::PackedSequence<E, fisk::detail::complement_buffer_layout<L>> complement;
-        fisk::detail::build_complement_buffer<fisk::SimdScalar>(range, 0, seq.size(), complement);
-        fill_codes_beyond_length(complement);
-        using Range = std::remove_cvref_t<decltype(range)>;
-        fisk::detail::PackedSequenceWithComplement<Range> const view(range, complement);
-        check(view);
-    };
-    if constexpr (Checked) {
-        run_(fisk::detail::PackedSequenceRangeWithValidity<E, L>(
-            source, start, seq.size(),
-            fisk::detail::copy_validity_range(source, start, seq.size(), validity)
-        ));
-    } else {
-        run_(fisk::detail::PackedSequenceRange<E, L>(source, start, seq.size()));
-    }
+    using Range = std::conditional_t<
+        Checked, fisk::detail::PackedSequenceRangeWithValidity<E, L>,
+        fisk::detail::PackedSequenceRange<E, L>
+    >;
+    Range const range(source, start, seq.size());
+    fisk::PackedSequence<E, fisk::detail::complement_buffer_layout<L>> complement;
+    fisk::detail::build_complement_buffer<fisk::SimdScalar>(range, 0, seq.size(), complement);
+    fill_codes_beyond_length(complement);
+    fisk::detail::PackedSequenceWithComplement<Range> const view(range, complement);
+    check(view);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1155,8 +1147,11 @@ inline std::vector<std::string> const& fw_rc_range_edge_sequences(bool checked)
 // with_fw_rc_range_view(), at starts that move the range across bytes, words, and vectors, both at
 // the end of that sequence and before a suffix of valid nucleotides, and with the codes after the
 // length of the complement buffer set: the loops have to leave out what follows the range as they
-// do the zeros at the end of a sequence. Checked, the starts are multiples of 8, as the copy of the
-// validity bits needs, as are those of the chunks.
+// do the zeros at the end of a sequence. Checked, the starts are multiples of 8, as the validity
+// bits of a range start at a byte, as are those of the chunks, and before the suffix, the range
+// ends as the chunks do, see fisk::detail::PackedSequenceRangeWithValidity: for the one k with
+// which it has its starts in whole blocks of 32, as the checked loops rely on zero validity bits
+// after the length otherwise.
 template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Collect>
 inline void check_fw_rc_ranges(Collect const& collect)
 {
@@ -1179,9 +1174,17 @@ inline void check_fw_rc_ranges(Collect const& collect)
             }
             for (auto const& suffix : suffixes) {
                 with_fw_rc_range_view<E, L, Checked>(seq, start, suffix, [&](auto const& view) {
-                    check_fw_rc_oracle_runs<E, L, Checked>(seq, [&](std::size_t k) {
-                        return collect(view, k);
-                    });
+                    if (Checked && !suffix.empty()) {
+                        std::size_t const k = seq.size() % 32 + 1;
+                        check_fw_rc_runs(
+                            oracle_kmers_skipping_invalid<E, L>(seq, k),
+                            oracle_rc_kmers_skipping_invalid<E, L>(seq, k), k, collect(view, k)
+                        );
+                    } else {
+                        check_fw_rc_oracle_runs<E, L, Checked>(seq, [&](std::size_t k) {
+                            return collect(view, k);
+                        });
+                    }
                 });
             }
         }
