@@ -24,7 +24,10 @@ namespace fisk {
 // The in and out arguments of load() and store() are expected to be aligned to the vector size.
 // For lane values held in registers, from_values() builds the vector without going through memory.
 // Besides bit_extract() on a whole SIMD vector, bit_extract_scalar() applies the algorithm to a
-// single uint64_t, such that the caller can process the tail of loop iterations with it.
+// single uint64_t, such that the caller can process the tail of loop iterations with it. The
+// kernels force bit_extract() inline: a call left out of line, as compilers may do at rarely
+// taken call sites such as the last steps of a loop, keeps the tables of the kernel in memory,
+// also in the hot loop around it.
 //
 // Overloads or extensions to multiple masks are possible, but as the number of available lanes
 // differs, would not be consistent across SIMD archs. We hence focus here on a single mask.
@@ -90,6 +93,7 @@ struct BitExtractKernelPext
         return SimdScalar::from_values(values);
     }
 
+    FISK_ALWAYS_INLINE
     simd_vector bit_extract(simd_vector x) const noexcept
     {
         return bit_extract_pext(x, mask);
@@ -156,6 +160,7 @@ struct BitExtractKernelButterfly
         return Simd::from_values(values);
     }
 
+    FISK_ALWAYS_INLINE
     simd_vector bit_extract(simd_vector x) const noexcept
     {
         return bit_extract_(
@@ -177,6 +182,7 @@ struct BitExtractKernelButterfly
      * Meant for a table that is a compile-time constant, see make_bit_extract_butterfly_mask(),
      * whose broadcasts then become constants that the compiler can keep in registers.
      */
+    FISK_ALWAYS_INLINE
     static simd_vector bit_extract(simd_vector x, BitExtractButterflyMask const& table) noexcept
     {
         return bit_extract_(
@@ -274,6 +280,7 @@ struct BitExtractKernelBlockShift
         return Simd::from_values(values);
     }
 
+    FISK_ALWAYS_INLINE
     simd_vector bit_extract(simd_vector x) const noexcept
     {
         simd_vector res = Simd::zero();
