@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -9,6 +10,7 @@
 #include "fisk/core/kmer_callback.hpp"
 #include "fisk/core/types.hpp"
 #include "fisk/kmer_extract/internal.hpp"
+#include "fisk/sequence_pack/complement.hpp"
 
 namespace fisk {
 
@@ -46,18 +48,113 @@ namespace fisk {
 // Their checked counterparts, for_each_kmer_packed_checked_bytewise_scalar() and
 // for_each_kmer_packed_checked_rolling_scalar(), take a PackedSequenceWithValidity instead, and
 // emit only the k-mers whose nucleotides are all valid by its validity bits.
+//
+// The bytewise loops also extract the k-mers of both strands, the forward k-mers and their reverse
+// complements, from a sequence with a complement buffer, see PackedSequenceWithComplementType
+// (sequence_pack/complement.hpp), and emit them as pairs, see run_packed_bytewise_scalar_steps().
 
 namespace detail {
 
-// Emit the k-mer `kmer` at `pos`, if it is valid by its `validity`, see packed_kmer_is_valid().
-template <Encoding E, Layout L, typename Func, typename Validity>
+// Emit the k-mer `kmer` of length `K` at `pos`, if it is valid by its `validity`, see
+// packed_kmer_is_valid(). With `rc_kmer`, for the k-mers of both strands, emit the k-mer together
+// with its reverse complement `rc_kmer` instead, see invoke_kmer_fw_rc_callback().
+template <unsigned K, Encoding E, Layout L, typename Func, typename Validity, typename... RcKmer>
 FISK_ALWAYS_INLINE
 inline void invoke_kmer_callback_if_valid(
-    Func& func, std::size_t pos, std::uint64_t kmer, Validity validity
+    Func& func, std::size_t pos, Validity validity, std::uint64_t kmer, RcKmer... rc_kmer
 ) {
+    static_assert(sizeof...(RcKmer) <= 1, "There is at most one reverse complement k-mer.");
+    assert_fits_width(kmer, K);
+    (assert_fits_width(rc_kmer, K), ...);
     if (packed_kmer_is_valid(validity)) {
-        invoke_kmer_callback<E, L>(func, pos, kmer);
+        if constexpr (sizeof...(RcKmer) == 0) {
+            invoke_kmer_callback<E, L>(func, pos, kmer);
+        } else {
+            invoke_kmer_fw_rc_callback<E, L>(func, pos, kmer, rc_kmer...);
+        }
     }
+}
+
+// The steps of the loops below over all bytes in which a k-mer of length `K` starts, see
+// run_packed_bytewise_blocks(). `kmers_at(p, b)`, with a Layout `X` as its template argument,
+// gives the 4 k-mers that start in byte `b` of the codes `p` of Layout `X`, in the order of their
+// positions. Each step emits those of the codes of `seq` that are valid by `validity_at`, see
+// run_packed_bytewise_blocks().
+//
+// For the k-mers of both strands, see PackedSequenceWithComplementType
+// (sequence_pack/complement.hpp), each step also reads the complement buffer at the same byte, in
+// its Layout, which gives the reverse complements of the k-mers there, and emits both. A k-mer and
+// its reverse complement cover the same nucleotides, so that they share their validity.
+template <unsigned K, PackedSequenceType Seq, typename Func, typename KmersAt>
+FISK_ALWAYS_INLINE
+inline void run_packed_bytewise_scalar_steps(Seq const& seq, Func& func, KmersAt const& kmers_at)
+{
+    constexpr Encoding E = Seq::encoding;
+    constexpr Layout L = Seq::layout;
+
+    // The codes, read up into their padding, see run_packed_bytewise_blocks(), and for the k-mers
+    // of both strands, those of the complement buffer.
+    std::uint8_t const* const codes = seq.codes().data();
+    [[maybe_unused]] std::uint8_t const* rc_codes = nullptr;
+    if constexpr (PackedSequenceWithComplementType<Seq>) {
+        rc_codes = seq.complement_codes().data();
+    }
+
+    // Emit the k-mers `v` of the step at `b`, with their reverse complements `r`, if given.
+    auto const emit_ = [&](
+        std::size_t b, auto const& validity_at, auto const& v, auto const&... r
+    ) FISK_ALWAYS_INLINE_LAMBDA {
+        // Prevent the compiler from optimizing away the values in the benchmarks,
+        // as otherwise the compiler can reduce the sum sink computation too much,
+        // leaving us with no true measurement. We need the barriers here instead
+        // of in the benchmark itself, so that the compiler can reorder instructions
+        // within the function; otherwise, we'd nuke benchmark performance too much,
+        // leaving us with an unrealistically bad measurement.
+        #if defined(FISK_BENCHMARK_SINK_MODE)
+        do_not_optimize(v[0]);
+        do_not_optimize(v[1]);
+        do_not_optimize(v[2]);
+        do_not_optimize(v[3]);
+        (do_not_optimize(r[0]), ...);
+        (do_not_optimize(r[1]), ...);
+        (do_not_optimize(r[2]), ...);
+        (do_not_optimize(r[3]), ...);
+        #endif
+
+        invoke_kmer_callback_if_valid<K, E, L>(
+            func, 4 * b + 0, validity_at(4 * b + 0), v[0], r[0]...
+        );
+        invoke_kmer_callback_if_valid<K, E, L>(
+            func, 4 * b + 1, validity_at(4 * b + 1), v[1], r[1]...
+        );
+        invoke_kmer_callback_if_valid<K, E, L>(
+            func, 4 * b + 2, validity_at(4 * b + 2), v[2], r[2]...
+        );
+        invoke_kmer_callback_if_valid<K, E, L>(
+            func, 4 * b + 3, validity_at(4 * b + 3), v[3], r[3]...
+        );
+    };
+
+    // One step: the k-mers that start in byte `b`, and for both strands, those of the complement
+    // buffer at the same byte.
+    auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
+        auto const v = kmers_at.template operator()<L>(codes, b);
+        if constexpr (PackedSequenceWithComplementType<Seq>) {
+            auto const r = kmers_at.template operator()<complement_buffer_layout<L>>(rc_codes, b);
+            emit_(b, validity_at, v, r);
+        } else {
+            emit_(b, validity_at, v);
+        }
+
+        // GCC only: with a callback without stores, such as one that keeps its state in registers,
+        // GCC loads the codes of all steps of an unrolled block up front, and spills them. The
+        // barrier keeps the loads of each step in it, as the stores of a callback would.
+        #if defined(__GNUC__) && !defined(__clang__)
+        clobber_memory(codes + b);
+        #endif
+    };
+
+    run_packed_bytewise_blocks<1>(seq, K, step_);
 }
 
 // k <= 29 fits in a single 8-byte load, independently of which of the four nucleotides within
@@ -69,79 +166,48 @@ inline void invoke_kmer_callback_if_valid(
 // dispatch.
 //
 // For a sequence with validity bits, see run_packed_bytewise_blocks(), only the valid k-mers are
-// emitted.
+// emitted. For a sequence with a complement buffer, the k-mers of both strands are, see
+// run_packed_bytewise_scalar_steps().
 template <unsigned K, PackedSequenceType Seq, typename Func>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_kmer_packed_bytewise_scalar_narrow_width(Seq const& seq, Func&& func)
 {
     static_assert(K >= 1 && K <= 29, "K must be in [1, 29]");
-    constexpr Encoding E = Seq::encoding;
-    constexpr Layout L = Seq::layout;
 
     // The 2k bits of a k-mer in the codes.
     std::uint64_t const mask = width_mask(K);
 
-    // The codes, read up into their padding, see run_packed_bytewise_blocks().
-    std::uint8_t const* const codes = seq.codes().data();
-
-    // One step: the 4 k-mers that start in byte `b`, from one 8-byte load, each shifted to the low
-    // bits and masked. `validity_at` gives their validity, see run_packed_bytewise_blocks().
-    auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
-        std::uint64_t word = load_packed_word<L>(codes + b);
-        if constexpr (L == Layout::kMSB) {
+    // The 4 k-mers that start in byte `b` of the codes `p` of Layout `X`, from one 8-byte load,
+    // each shifted to the low bits and masked.
+    auto const kmers_at_ = [&]<Layout X>(
+        std::uint8_t const* p, std::size_t b
+    ) FISK_ALWAYS_INLINE_LAMBDA {
+        std::uint64_t word = load_packed_word<X>(p + b);
+        if constexpr (X == Layout::kMSB) {
             // 58-2K is in [0,56]; adding the local shift recovers 64-2K-2*local.
             word >>= 58 - 2 * K;
         }
-        std::uint64_t v0, v1, v2, v3;
-        if constexpr (L == Layout::kMSB) {
-            v0 = (word >> 6) & mask;
-            v1 = (word >> 4) & mask;
-            v2 = (word >> 2) & mask;
-            v3 = (word >> 0) & mask;
-        } else if constexpr (L == Layout::kLSB) {
-            v0 = (word >> 0) & mask;
-            v1 = (word >> 2) & mask;
-            v2 = (word >> 4) & mask;
-            v3 = (word >> 6) & mask;
+        std::array<std::uint64_t, 4> v;
+        if constexpr (X == Layout::kMSB) {
+            v[0] = (word >> 6) & mask;
+            v[1] = (word >> 4) & mask;
+            v[2] = (word >> 2) & mask;
+            v[3] = (word >> 0) & mask;
+        } else if constexpr (X == Layout::kLSB) {
+            v[0] = (word >> 0) & mask;
+            v[1] = (word >> 2) & mask;
+            v[2] = (word >> 4) & mask;
+            v[3] = (word >> 6) & mask;
         } else {
             static_assert(
-                dependent_false_v<L>,
+                dependent_false_v<X>,
                 "Unhandled Layout in for_each_kmer_packed_bytewise_scalar_narrow_width()"
             );
         }
-
-        // Prevent the compiler from optimizing away the values in the benchmarks,
-        // as otherwise the compiler can reduce the sum sink computation too much,
-        // leaving us with no true measurement. We need the barriers here instead
-        // of in the benchmark itself, so that the compiler can reorder instructions
-        // within the function; otherwise, we'd nuke benchmark performance too much,
-        // leaving us with an unrealistically bad measurement.
-        #if defined(FISK_BENCHMARK_SINK_MODE)
-        do_not_optimize(v0);
-        do_not_optimize(v1);
-        do_not_optimize(v2);
-        do_not_optimize(v3);
-        #endif
-
-        assert_fits_width(v0, K);
-        invoke_kmer_callback_if_valid<E, L>(func, 4 * b + 0, v0, validity_at(4 * b + 0));
-        assert_fits_width(v1, K);
-        invoke_kmer_callback_if_valid<E, L>(func, 4 * b + 1, v1, validity_at(4 * b + 1));
-        assert_fits_width(v2, K);
-        invoke_kmer_callback_if_valid<E, L>(func, 4 * b + 2, v2, validity_at(4 * b + 2));
-        assert_fits_width(v3, K);
-        invoke_kmer_callback_if_valid<E, L>(func, 4 * b + 3, v3, validity_at(4 * b + 3));
-
-        // GCC only: with a callback without stores, such as one that keeps its state in registers,
-        // GCC loads the codes of all steps of an unrolled block up front, and spills them. The
-        // barrier keeps the loads of each step in it, as the stores of a callback would.
-        #if defined(__GNUC__) && !defined(__clang__)
-        clobber_memory(codes + b);
-        #endif
+        return v;
     };
 
-    // The steps over all bytes in which a k-mer starts, see run_packed_bytewise_blocks().
-    run_packed_bytewise_blocks<1>(seq, K, step_);
+    run_packed_bytewise_scalar_steps<K>(seq, func, kmers_at_);
 }
 
 // k in [30, 32] needs a 9th margin byte beyond the main 8-byte word, which breaks the narrow-width
@@ -179,65 +245,41 @@ FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_kmer_packed_bytewise_scalar_full_width(Seq const& seq, Func&& func)
 {
     static_assert(K >= 30 && K <= 32, "K must be in [30, 32]");
-    constexpr Encoding E = Seq::encoding;
-    constexpr Layout L = Seq::layout;
 
     // As in the narrow-width loop.
     std::uint64_t const mask = width_mask(K);
-    std::uint8_t const* const codes = seq.codes().data();
 
-    // One step: the 4 k-mers that start in byte `b`, from an 8-byte load and the byte after it,
-    // combined by kmer_packed_bytewise_boundary_window(). `validity_at` as in the narrow-width
-    // loop.
-    auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
-        std::uint64_t const word = load_packed_word<L>(codes + b);
-        std::uint64_t const ninth = codes[b + 8];
+    // The 4 k-mers that start in byte `b` of the codes `p` of Layout `X`, from an 8-byte load and
+    // the byte after it, combined by kmer_packed_bytewise_boundary_window().
+    auto const kmers_at_ = [&]<Layout X>(
+        std::uint8_t const* p, std::size_t b
+    ) FISK_ALWAYS_INLINE_LAMBDA {
+        std::uint64_t const word = load_packed_word<X>(p + b);
+        std::uint64_t const ninth = p[b + 8];
         std::uint64_t hi;
         std::uint64_t lo;
-        if constexpr (L == Layout::kMSB) {
+        if constexpr (X == Layout::kMSB) {
             hi = word;
             lo = ninth << 56;
-        } else if constexpr (L == Layout::kLSB) {
+        } else if constexpr (X == Layout::kLSB) {
             hi = ninth;
             lo = word;
         } else {
             static_assert(
-                dependent_false_v<L>,
+                dependent_false_v<X>,
                 "Unhandled Layout in for_each_kmer_packed_bytewise_scalar_full_width()"
             );
         }
-
-        auto const v0 = kmer_packed_bytewise_boundary_window<L, K>(hi, lo, 0, mask);
-        auto const v1 = kmer_packed_bytewise_boundary_window<L, K>(hi, lo, 1, mask);
-        auto const v2 = kmer_packed_bytewise_boundary_window<L, K>(hi, lo, 2, mask);
-        auto const v3 = kmer_packed_bytewise_boundary_window<L, K>(hi, lo, 3, mask);
-
-        #if defined(FISK_BENCHMARK_SINK_MODE)
-        do_not_optimize(v0);
-        do_not_optimize(v1);
-        do_not_optimize(v2);
-        do_not_optimize(v3);
-        #endif
-
-        assert_fits_width(v0, K);
-        invoke_kmer_callback_if_valid<E, L>(func, 4 * b + 0, v0, validity_at(4 * b + 0));
-        assert_fits_width(v1, K);
-        invoke_kmer_callback_if_valid<E, L>(func, 4 * b + 1, v1, validity_at(4 * b + 1));
-        assert_fits_width(v2, K);
-        invoke_kmer_callback_if_valid<E, L>(func, 4 * b + 2, v2, validity_at(4 * b + 2));
-        assert_fits_width(v3, K);
-        invoke_kmer_callback_if_valid<E, L>(func, 4 * b + 3, v3, validity_at(4 * b + 3));
-
-        // GCC only: with a callback without stores, such as one that keeps its state in registers,
-        // GCC loads the codes of all steps of an unrolled block up front, and spills them. The
-        // barrier keeps the loads of each step in it, as the stores of a callback would.
-        #if defined(__GNUC__) && !defined(__clang__)
-        clobber_memory(codes + b);
-        #endif
+        return std::array<std::uint64_t, 4>{
+            kmer_packed_bytewise_boundary_window<X, K>(hi, lo, 0, mask),
+            kmer_packed_bytewise_boundary_window<X, K>(hi, lo, 1, mask),
+            kmer_packed_bytewise_boundary_window<X, K>(hi, lo, 2, mask),
+            kmer_packed_bytewise_boundary_window<X, K>(hi, lo, 3, mask)
+        };
     };
 
     // As in the narrow-width loop.
-    run_packed_bytewise_blocks<1>(seq, K, step_);
+    run_packed_bytewise_scalar_steps<K>(seq, func, kmers_at_);
 }
 
 // The dispatch of for_each_kmer_packed_unchecked_bytewise_scalar() and

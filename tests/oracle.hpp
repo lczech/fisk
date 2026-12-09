@@ -9,6 +9,7 @@
 // which are part of the contracts being tested, not of their implementations.
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -167,6 +168,35 @@ template <fisk::Encoding E, fisk::Layout L>
 inline std::vector<ExpectedKmer> oracle_kmers_skipping_invalid(std::string_view seq, std::size_t k)
 {
     auto out = oracle_kmers_all_windows<E, L>(seq, k);
+    std::erase_if(out, [](ExpectedKmer const& e) { return !e.value.has_value(); });
+    return out;
+}
+
+// The reverse complement of every window of length k in `seq`, in order, valid or not: the window
+// read backwards, with each nucleotide complemented, in upper case, character by character, and
+// encoded as oracle_kmers_all_windows() does. The value is nullopt for the windows that overlap a
+// character that is not a nucleotide, as there.
+template <fisk::Encoding E, fisk::Layout L>
+inline std::vector<ExpectedKmer> oracle_rc_kmers_all_windows(std::string_view seq, std::size_t k)
+{
+    std::vector<ExpectedKmer> out;
+    for (std::size_t pos = 0; pos + k <= seq.size(); ++pos) {
+        std::string rc;
+        for (std::size_t i = pos + k; i > pos; --i) {
+            unsigned char const c = static_cast<unsigned char>(seq[i - 1]);
+            rc += oracle_complement_char(static_cast<char>(std::toupper(c)));
+        }
+        out.push_back({pos, oracle_encode<E, L>(rc)});
+    }
+    return out;
+}
+
+// Only the windows of oracle_rc_kmers_all_windows() that consist of nucleotides only, in order.
+template <fisk::Encoding E, fisk::Layout L>
+inline std::vector<ExpectedKmer> oracle_rc_kmers_skipping_invalid(
+    std::string_view seq, std::size_t k
+) {
+    auto out = oracle_rc_kmers_all_windows<E, L>(seq, k);
     std::erase_if(out, [](ExpectedKmer const& e) { return !e.value.has_value(); });
     return out;
 }

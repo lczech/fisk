@@ -15,6 +15,7 @@
 #include "fisk/simd/avx2.hpp"
 #include "fisk/core/types.hpp"
 #include "fisk/kmer_extract/internal.hpp"
+#include "fisk/sequence_pack/complement.hpp"
 
 namespace fisk {
 
@@ -34,6 +35,11 @@ namespace fisk {
 //
 // The loops below work on the raw vectors of the arch, which the dispatchers at the end hand on as
 // a KmerVector with the conventions of the PackedSequence.
+//
+// The loops also extract the k-mers of both strands, the forward k-mers and their reverse
+// complements, from a sequence with a complement buffer, see PackedSequenceWithComplementType
+// (sequence_pack/complement.hpp), which detail::for_each_kmer_fw_rc_packed_bytewise_simd() hands
+// on as pairs of vectors.
 
 // -------------------------------------------------------------------------------------------------
 //     Helpers
@@ -271,6 +277,12 @@ namespace detail {
  * for_each_kmer_packed_unchecked_bytewise_simd(). For a sequence with validity bits, see
  * PackedSequenceWithValidityType (core/types.hpp), they are emitted as `emit(pos, vec,
  * valid_lanes)` instead, as for for_each_kmer_packed_checked_bytewise_simd().
+ *
+ * For a sequence with a complement buffer, see PackedSequenceWithComplementType
+ * (sequence_pack/complement.hpp), the loop extracts the k-mers of both strands: the k-mers at the
+ * same positions of the complement buffer, read in its Layout, are the reverse complements of the
+ * forward ones. `vec` is then a SimdVectorSet of two vectors, the forward k-mers and their reverse
+ * complements, which cover the same nucleotides, and hence share their count or valid lanes.
  */
 template <SimdArch Simd, PackedSequenceType Seq, typename Emit>
 FISK_ALWAYS_INLINE_FOR_EACH
@@ -297,31 +309,67 @@ inline void for_each_kmer_packed_bytewise_simd_narrow_width(
     std::uint8_t const* const codes = seq.codes().data();
     auto const emit_ = packed_bytewise_simd_emit<Simd>(seq, k, emit);
 
-    // Right shift that moves the k-mer at position `local` of a starting byte to the low bits.
+    // Right shift that moves the k-mer at position `local` of a starting byte to the low bits, for
+    // the codes of Layout `X`.
     simd_vector const mask_v = Simd::broadcast(mask);
-    auto const counts = make_packed_bytewise_simd_counts<Simd>(
-        [&](std::size_t local) -> std::uint64_t {
-            if constexpr (L == Layout::kMSB) {
-                return (64u - 2u * k32) - 2u * local;
-            } else if constexpr (L == Layout::kLSB) {
-                return 2u * local;
-            } else {
-                static_assert(
-                    dependent_false_v<L>,
-                    "Unhandled Layout in for_each_kmer_packed_bytewise_simd_narrow_width()"
-                );
+    auto const counts_of_ = [&]<Layout X>() FISK_ALWAYS_INLINE_LAMBDA {
+        // A conditional expression rather than `if constexpr`, for which GCC warns of a missing
+        // return in a lambda within a generic lambda.
+        static_assert(
+            X == Layout::kMSB || X == Layout::kLSB,
+            "Unhandled Layout in for_each_kmer_packed_bytewise_simd_narrow_width()"
+        );
+        return make_packed_bytewise_simd_counts<Simd>(
+            [&](std::size_t local) -> std::uint64_t {
+                return X == Layout::kMSB ? (64u - 2u * k32) - 2u * local : 2u * local;
             }
+        );
+    };
+    auto const counts = counts_of_.template operator()<L>();
+
+    // For the k-mers of both strands, the codes of the complement buffer, and the counts of its
+    // Layout. The counts are not computed otherwise: even unused, they change how the compilers lay
+    // out the loop.
+    constexpr Layout Lc = complement_buffer_layout<L>;
+    [[maybe_unused]] auto const rc_counts = [&] {
+        if constexpr (PackedSequenceWithComplementType<Seq>) {
+            return counts_of_.template operator()<Lc>();
+        } else {
+            return 0;
         }
-    );
+    }();
+    [[maybe_unused]] std::uint8_t const* rc_codes = nullptr;
+    if constexpr (PackedSequenceWithComplementType<Seq>) {
+        rc_codes = seq.complement_codes().data();
+    }
+
+    // Vector `i` of a step, from the `words` of its starting bytes, with the counts `counts_x` of
+    // their Layout.
+    auto const kmers_ = [&](
+        simd_vector words, auto const& counts_x, std::size_t i
+    ) FISK_ALWAYS_INLINE_LAMBDA {
+        return Simd::bitwise_and(
+            packed_bytewise_simd_shift_right<Simd>(words, counts_x.at[i]), mask_v
+        );
+    };
 
     // One step: the k-mers that start in the `step_bytes` bytes from `b`, as vectors of consecutive
-    // k-mers, each with the validity of its k-mer in lane 0, see packed_bytewise_simd_emit().
+    // k-mers, each with the validity of its k-mer in lane 0, see packed_bytewise_simd_emit(). For
+    // the k-mers of both strands, also those of the complement buffer, in its Layout.
     auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
         simd_vector const words = load_packed_words<Simd, L>(codes + b);
+        [[maybe_unused]] simd_vector rc_words;
+        if constexpr (PackedSequenceWithComplementType<Seq>) {
+            rc_words = load_packed_words<Simd, Lc>(rc_codes + b);
+        }
         emit_packed_bytewise_simd_step<Simd>(4 * b, [&](std::size_t i) FISK_ALWAYS_INLINE_LAMBDA {
-            return Simd::bitwise_and(
-                packed_bytewise_simd_shift_right<Simd>(words, counts.at[i]), mask_v
-            );
+            if constexpr (PackedSequenceWithComplementType<Seq>) {
+                return SimdVectorSet<Simd, 2>{{
+                    kmers_(words, counts, i), kmers_(rc_words, rc_counts, i)
+                }};
+            } else {
+                return kmers_(words, counts, i);
+            }
         }, validity_at, emit_);
     };
 
@@ -345,11 +393,14 @@ namespace detail {
  * @brief Extracts k in [1, 32] as vectors of k-mers.
  *
  * A k-mer of more than 29 nucleotides can reach into a ninth byte, so that this combines two words.
- * `emit` is as for for_each_kmer_packed_bytewise_simd_narrow_width().
+ * `emit` is as for for_each_kmer_packed_bytewise_simd_narrow_width(), also for the k-mers of both
+ * strands.
  *
  * For kMSB, `K` is k for k in [30, 32], known at compile time, so that the k-mers are moved down
  * by a shift by a constant: per-lane variable shifts are slow on some CPUs. Otherwise, `K` is 0,
  * and the loop hands these k on to its copy for their `K`, and runs the others with k at runtime.
+ * The complement buffer has the opposite Layout, so that for the k-mers of both strands, one of
+ * the two is always kMSB, and these k always go to the copy for their `K`.
  */
 template <SimdArch Simd, unsigned K = 0, PackedSequenceType Seq, typename Emit>
 FISK_ALWAYS_INLINE_FOR_EACH
@@ -357,13 +408,14 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
     Seq const& seq, std::size_t k, Emit&& emit
 ) {
     constexpr Layout L = Seq::layout;
+    constexpr bool any_msb = L == Layout::kMSB || PackedSequenceWithComplementType<Seq>;
     static_assert(
-        K == 0 || (L == Layout::kMSB && K >= 30 && K <= 32), "K must be 0, or in [30, 32] for kMSB"
+        K == 0 || (any_msb && K >= 30 && K <= 32), "K must be 0, or in [30, 32] with kMSB"
     );
     if (k == 0 || k > 32) {
         throw_invalid_kmer_k(32);
     }
-    if constexpr (K == 0 && L == Layout::kMSB) {
+    if constexpr (K == 0 && any_msb) {
         // Tested before the switch, so that the compiler leaves out the loop of the other k where
         // the caller has excluded them, as the dispatch below does.
         if (k >= 30) {
@@ -419,39 +471,72 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
         [&](std::size_t) -> std::uint64_t { return 64u - 2u * k32; }
     );
 
+    // For the k-mers of both strands, the codes of the complement buffer, see the narrow-width
+    // loop.
+    constexpr Layout Lc = complement_buffer_layout<L>;
+    [[maybe_unused]] std::uint8_t const* rc_codes = nullptr;
+    if constexpr (PackedSequenceWithComplementType<Seq>) {
+        rc_codes = seq.complement_codes().data();
+    }
+
+    // Vector `i` of a step of Layout `X`, from the `words` of its starting bytes and the words
+    // `next_words` of the next step.
+    auto const kmers_ = [&]<Layout X>(
+        simd_vector words, simd_vector next_words, std::size_t i
+    ) FISK_ALWAYS_INLINE_LAMBDA {
+        // Without shifts per lane, the first vector has position 0 of the starting bytes
+        // in all lanes, where the words hold the whole k-mer already.
+        bool const whole = !SimdArchWithLaneShifts<Simd> && i == 0;
+        if constexpr (X == Layout::kMSB) {
+            simd_vector const kmers = whole ? words : Simd::bitwise_or(
+                packed_bytewise_simd_shift_left<Simd>(words, word_counts.at[i]),
+                packed_bytewise_simd_shift_right<Simd>(next_words, next_counts.at[i])
+            );
+            if constexpr (K == 0) {
+                return packed_bytewise_simd_shift_right<Simd>(kmers, down_counts.at[i]);
+            } else if constexpr (K < 32) {
+                return Simd::template shift_right<64 - 2 * K>(kmers);
+            } else {
+                return kmers;
+            }
+        } else if constexpr (X == Layout::kLSB) {
+            simd_vector const kmers = whole ? words : Simd::bitwise_or(
+                packed_bytewise_simd_shift_right<Simd>(words, word_counts.at[i]),
+                packed_bytewise_simd_shift_left<Simd>(next_words, next_counts.at[i])
+            );
+            return Simd::bitwise_and(kmers, mask_v);
+        } else {
+            static_assert(
+                dependent_false_v<X>,
+                "Unhandled Layout in for_each_kmer_packed_bytewise_simd_full_width()"
+            );
+        }
+    };
+
     // One step, as in the narrow-width loop. `next` holds the words of the next step, which
-    // the step loads for its ninth bytes, and which the next step then starts with.
+    // the step loads for its ninth bytes, and which the next step then starts with, and `rc_next`
+    // those of the complement buffer.
     simd_vector next = load_packed_words<Simd, L>(codes);
+    [[maybe_unused]] simd_vector rc_next;
+    if constexpr (PackedSequenceWithComplementType<Seq>) {
+        rc_next = load_packed_words<Simd, Lc>(rc_codes);
+    }
     auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
         simd_vector const words = next;
         next = load_packed_words<Simd, L>(codes + b + step_bytes);
+        [[maybe_unused]] simd_vector rc_words;
+        if constexpr (PackedSequenceWithComplementType<Seq>) {
+            rc_words = rc_next;
+            rc_next = load_packed_words<Simd, Lc>(rc_codes + b + step_bytes);
+        }
         emit_packed_bytewise_simd_step<Simd>(4 * b, [&](std::size_t i) FISK_ALWAYS_INLINE_LAMBDA {
-            // Without shifts per lane, the first vector has position 0 of the starting bytes
-            // in all lanes, where the words hold the whole k-mer already.
-            bool const whole = !SimdArchWithLaneShifts<Simd> && i == 0;
-            if constexpr (L == Layout::kMSB) {
-                simd_vector const kmers = whole ? words : Simd::bitwise_or(
-                    packed_bytewise_simd_shift_left<Simd>(words, word_counts.at[i]),
-                    packed_bytewise_simd_shift_right<Simd>(next, next_counts.at[i])
-                );
-                if constexpr (K == 0) {
-                    return packed_bytewise_simd_shift_right<Simd>(kmers, down_counts.at[i]);
-                } else if constexpr (K < 32) {
-                    return Simd::template shift_right<64 - 2 * K>(kmers);
-                } else {
-                    return kmers;
-                }
-            } else if constexpr (L == Layout::kLSB) {
-                simd_vector const kmers = whole ? words : Simd::bitwise_or(
-                    packed_bytewise_simd_shift_right<Simd>(words, word_counts.at[i]),
-                    packed_bytewise_simd_shift_left<Simd>(next, next_counts.at[i])
-                );
-                return Simd::bitwise_and(kmers, mask_v);
+            if constexpr (PackedSequenceWithComplementType<Seq>) {
+                return SimdVectorSet<Simd, 2>{{
+                    kmers_.template operator()<L>(words, next, i),
+                    kmers_.template operator()<Lc>(rc_words, rc_next, i)
+                }};
             } else {
-                static_assert(
-                    dependent_false_v<L>,
-                    "Unhandled Layout in for_each_kmer_packed_bytewise_simd_full_width()"
-                );
+                return kmers_.template operator()<L>(words, next, i);
             }
         }, validity_at, emit_);
     };
@@ -467,6 +552,47 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
 // -------------------------------------------------------------------------------------------------
 //     Dispatch
 // -------------------------------------------------------------------------------------------------
+
+namespace detail {
+
+// The dispatch of the extraction of the k-mers of both strands from a sequence with a complement
+// buffer, see PackedSequenceWithComplementType (sequence_pack/complement.hpp), to the loops above,
+// as the functions below do for the forward k-mers. `func` takes the vectors of the forward k-mers
+// and of their reverse complements: without validity bits with their count of k-mers, see
+// KmerFwRcVectorCallback, and with validity bits with their valid lanes, see
+// KmerFwRcVectorValidLanesCallback. A function of its own, so that the dispatch of the forward
+// k-mers below keeps its emit, with which the compilers lay out the loops as they are.
+template <SimdArch Simd, PackedSequenceWithComplementType Seq, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_packed_bytewise_simd(Seq const& seq, std::size_t k, Func&& func)
+{
+    constexpr Encoding E = Seq::encoding;
+    constexpr Layout L = Seq::layout;
+    if (k == 0 || k > 32) {
+        throw_invalid_kmer_k(32);
+    }
+    using Validity = std::conditional_t<
+        PackedSequenceWithValidityType<Seq>, SimdVectorValidLanes<Simd>, std::size_t
+    >;
+    auto const emit = [&](
+        std::size_t pos, SimdVectorSet<Simd, 2> const& vecs, Validity validity
+    ) FISK_ALWAYS_INLINE_LAMBDA {
+        auto const fw_kmers = kmer_vector_cast_unchecked<E, L, Simd>(vecs.at[0]);
+        auto const rc_kmers = kmer_vector_cast_unchecked<E, L, Simd>(vecs.at[1]);
+        if constexpr (PackedSequenceWithValidityType<Seq>) {
+            invoke_kmer_fw_rc_vector_valid_lanes_callback(func, pos, fw_kmers, rc_kmers, validity);
+        } else {
+            invoke_kmer_fw_rc_vector_callback(func, pos, fw_kmers, rc_kmers, validity);
+        }
+    };
+    if (k <= 29) {
+        for_each_kmer_packed_bytewise_simd_narrow_width<Simd>(seq, k, emit);
+    } else {
+        for_each_kmer_packed_bytewise_simd_full_width<Simd>(seq, k, emit);
+    }
+}
+
+} // namespace detail
 
 /**
  * @brief Extracts all k-mers for k in [1, 32] from a PackedSequence with the given SIMD arch,

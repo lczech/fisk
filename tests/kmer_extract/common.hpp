@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -11,8 +12,10 @@
 
 #include "fisk/core/cast.hpp"
 #include "fisk/util/random.hpp"
+#include "fisk/simd/scalar.hpp"
 #include "fisk/core/types.hpp"
 #include "fisk/kmer_extract/packed_bytewise_scalar.hpp"
+#include "fisk/sequence_pack/complement.hpp"
 #include "fisk/sequence_pack/pack_sequence.hpp"
 #include "fisk/sequence_pack/word_encoder.hpp"
 #include "corpus.hpp"
@@ -745,4 +748,326 @@ inline auto ascii_chunked_as_ascii_extractor(Extract const& extract)
         fisk::WordEncoderButterfly<E, L> const encoder;
         extract.template operator()<7>(seq, k, encoder, &scratch, callback);
     };
+}
+
+// =================================================================================================
+//     Extraction of Both Strands from a PackedSequence
+// =================================================================================================
+
+// The fw_rc loops extract the k-mers of both strands, the forward k-mers and their reverse
+// complements, from a forward sequence with its complement buffer, see
+// fisk::detail::PackedSequenceWithComplement (sequence_pack/complement.hpp). The checks take the
+// loop under test as a callable `collect`, called as `collect(seq, k)` with such a sequence, which
+// runs the loop once for each of its callback forms, and returns the output of each run. The
+// expected reverse complements come from the oracle, which builds them character by character,
+// see oracle_rc_kmers_all_windows(), independent of the complement buffer.
+
+// -------------------------------------------------------------------------------------------------
+//     Helpers
+// -------------------------------------------------------------------------------------------------
+
+// The output of one run of a fw_rc loop, in the order of the calls: the positions, if the callback
+// form has them, and the values of the k-mers of both strands.
+struct FwRcKmers
+{
+    bool with_positions = true;
+    std::vector<std::size_t> positions;
+    std::vector<std::uint64_t> fw_values;
+    std::vector<std::uint64_t> rc_values;
+};
+
+// The callbacks for single k-mers of both strands, in both forms, as named types, so that a loop
+// is compiled once per form.
+template <fisk::Encoding E, fisk::Layout L>
+struct FwRcKmerCollector
+{
+    FwRcKmers* out;
+
+    void operator()(std::size_t pos, fisk::Kmer<E, L> fw_kmer, fisk::Kmer<E, L> rc_kmer) const
+    {
+        out->positions.push_back(pos);
+        out->fw_values.push_back(fisk::kmer_value(fw_kmer));
+        out->rc_values.push_back(fisk::kmer_value(rc_kmer));
+    }
+};
+
+template <fisk::Encoding E, fisk::Layout L>
+struct FwRcKmerValueCollector
+{
+    FwRcKmers* out;
+
+    void operator()(fisk::Kmer<E, L> fw_kmer, fisk::Kmer<E, L> rc_kmer) const
+    {
+        out->fw_values.push_back(fisk::kmer_value(fw_kmer));
+        out->rc_values.push_back(fisk::kmer_value(rc_kmer));
+    }
+};
+
+// Checks the `runs` of a fw_rc loop for one k against the expected forward k-mers `fw` and their
+// expected reverse complements `rc`.
+inline void check_fw_rc_runs(
+    std::vector<ExpectedKmer> const& fw, std::vector<ExpectedKmer> const& rc, std::size_t k,
+    std::vector<FwRcKmers> const& runs
+) {
+    for (auto const& run : runs) {
+        auto const* const positions = run.with_positions ? &run.positions : nullptr;
+        check_emitted_kmers(fw, k, run.fw_values, positions);
+        check_emitted_kmers(rc, k, run.rc_values, positions);
+    }
+}
+
+// Sets every bit of the codes of `packed` after its length to one: the unused bits of its last
+// byte, and its padding. The fw_rc loops then read codes there that are not zero, as they do in
+// the chunks of a longer sequence.
+template <fisk::PackedSequenceType Seq>
+inline void fill_codes_beyond_length(Seq& packed)
+{
+    std::size_t const length = packed.length();
+    if (length == 0) {
+        return;
+    }
+    auto const codes = packed.codes();
+    unsigned const used = static_cast<unsigned>(length % 4);
+    if (used != 0) {
+        unsigned const unused_bits = Seq::layout == fisk::Layout::kMSB
+            ? 0xFFu >> (2 * used)
+            : (0xFFu << (2 * used)) & 0xFFu;
+        codes.back() = static_cast<std::uint8_t>(codes.back() | unused_bits);
+    }
+    for (std::size_t i = 0; i < Seq::codes_padding; ++i) {
+        codes.data()[codes.size() + i] = 0xFF;
+    }
+}
+
+// `seq` packed with its validity if `Checked`, and without otherwise.
+template <fisk::Encoding E, fisk::Layout L, bool Checked>
+inline auto pack_for_fw_rc(std::string const& seq)
+{
+    fisk::WordEncoderButterfly<E, L> const encoder;
+    if constexpr (Checked) {
+        return fisk::pack_sequence_checked(seq, encoder);
+    } else {
+        return fisk::pack_sequence_unchecked(seq, encoder);
+    }
+}
+
+// Runs `check(view, packed)` with `seq` packed, see pack_for_fw_rc(), and its complement buffer as
+// a PackedSequenceWithComplement `view`. The complement buffer is built from the codes of `seq`
+// after a random prefix of `start` nucleotides, a multiple of 4, so that it is a range of a longer
+// sequence whose positions line up with those of `seq`. With `fill_beyond_length`, the codes after
+// the length of both are set, see fill_codes_beyond_length(). Once the test has a failure, this
+// runs nothing, and the checks below stop at the first k that fails, so that a broken loop reports
+// the k-mers of one sequence and one k, not those of all of them.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Check>
+inline void with_fw_rc_view(
+    std::string const& seq, std::size_t start, bool fill_beyond_length, Check&& check
+) {
+    if (fisk_testing::detail::current_test_failed()) {
+        return;
+    }
+    auto packed = pack_for_fw_rc<E, L, Checked>(seq);
+    fisk::Splitmix64 rng(1 + start + 1000 * seq.size());
+    auto const source = pack_for_fw_rc<E, L, Checked>(random_sequence(rng, start) + seq);
+    fisk::PackedSequence<E, fisk::detail::complement_buffer_layout<L>> complement;
+    fisk::detail::build_complement_buffer<fisk::SimdScalar>(
+        source, start, seq.size(), complement
+    );
+    if (fill_beyond_length) {
+        fill_codes_beyond_length(packed);
+        fill_codes_beyond_length(complement);
+    }
+    using Seq = std::remove_cvref_t<decltype(packed)>;
+    fisk::detail::PackedSequenceWithComplement<Seq> const view(packed, complement);
+    check(view, packed);
+}
+
+// -------------------------------------------------------------------------------------------------
+//     Checks
+// -------------------------------------------------------------------------------------------------
+
+// Checks `collect` on `seq` for every k against the oracle: unchecked, every window, and checked,
+// the windows of nucleotides only. See with_fw_rc_view() for `start` and `fill_beyond_length`.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Collect>
+inline void check_fw_rc_sequence(
+    std::string const& seq, Collect const& collect, std::size_t start = 0,
+    bool fill_beyond_length = false
+) {
+    with_fw_rc_view<E, L, Checked>(seq, start, fill_beyond_length, [&](auto const& view, auto&) {
+        for (std::size_t k = 1; k <= 32 && !fisk_testing::detail::current_test_failed(); ++k) {
+            if constexpr (Checked) {
+                check_fw_rc_runs(
+                    oracle_kmers_skipping_invalid<E, L>(seq, k),
+                    oracle_rc_kmers_skipping_invalid<E, L>(seq, k), k, collect(view, k)
+                );
+            } else {
+                check_fw_rc_runs(
+                    oracle_kmers_all_windows<E, L>(seq, k),
+                    oracle_rc_kmers_all_windows<E, L>(seq, k), k, collect(view, k)
+                );
+            }
+        }
+    });
+}
+
+// The sequences of the unchecked checks: random ones of the lengths 0..512, which cover the edges
+// of the blocks of 32 positions and of the steps and vectors of every arch, as for the forward
+// loops, plus sequences of all A and all T, and of one T in A at each position.
+inline std::vector<std::string> const& fw_rc_unchecked_sequences()
+{
+    static std::vector<std::string> const seqs = [] {
+        std::vector<std::string> out = packed_test_sequences();
+        out.push_back(std::string(129, 'A'));
+        out.push_back(std::string(129, 'T'));
+        for (std::size_t p = 0; p < 40; ++p) {
+            std::string seq(40, 'A');
+            seq[p] = 'T';
+            out.push_back(std::move(seq));
+        }
+        return out;
+    }();
+    return seqs;
+}
+
+// The sequences of the checked checks: those of the forward checks, see checked_test_sequences(),
+// plus one N at each position of lengths that span two blocks of 32 and the k - 1 nucleotides
+// after them, a run of valid nucleotides of each length up to 40 between two Ns at offsets around
+// the edges of the first block, and runs of N at the start, at the end, and across a block edge.
+inline std::vector<std::string> const& fw_rc_checked_sequences()
+{
+    static std::vector<std::string> const seqs = [] {
+        std::vector<std::string> out = checked_test_sequences();
+        fisk::Splitmix64 rng(14014);
+        for (std::size_t const len : std::initializer_list<std::size_t>{64, 97, 130}) {
+            std::string const original = random_sequence(rng, len);
+            for (std::size_t at = 0; at < len; ++at) {
+                std::string seq = original;
+                seq[at] = 'N';
+                out.push_back(std::move(seq));
+            }
+        }
+        for (std::size_t run = 0; run <= 40; ++run) {
+            for (std::size_t const offset : std::initializer_list<std::size_t>{
+                0, 1, 20, 30, 31, 32, 33
+            }) {
+                out.push_back(
+                    random_sequence(rng, offset) + "N" + random_sequence(rng, run) + "N"
+                    + random_sequence(rng, 40)
+                );
+            }
+        }
+        for (std::size_t const run : std::initializer_list<std::size_t>{1, 5, 33}) {
+            out.push_back(std::string(run, 'N') + random_sequence(rng, 70));
+            out.push_back(random_sequence(rng, 70) + std::string(run, 'N'));
+            out.push_back(
+                random_sequence(rng, 30) + std::string(run, 'N') + random_sequence(rng, 70)
+            );
+        }
+        return out;
+    }();
+    return seqs;
+}
+
+// Checks `collect` on the sequences above against the oracle, unchecked or checked.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Collect>
+inline void check_fw_rc_oracle(Collect const& collect)
+{
+    auto const& seqs = Checked ? fw_rc_checked_sequences() : fw_rc_unchecked_sequences();
+    for (auto const& seq : seqs) {
+        check_fw_rc_sequence<E, L, Checked>(seq, collect);
+    }
+}
+
+// The same for fewer sequences, for the other Encoding: the lengths 0..100 and some longer ones.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Collect>
+inline void check_fw_rc_oracle_short(Collect const& collect)
+{
+    auto const& seqs = Checked ? fw_rc_checked_sequences() : fw_rc_unchecked_sequences();
+    for (std::size_t i = 0; i < seqs.size(); i += seqs[i].size() <= 100 ? 1u : 7u) {
+        check_fw_rc_sequence<E, L, Checked>(seqs[i], collect);
+    }
+}
+
+// Checks `collect` with the complement buffer built from a range of a longer sequence, see
+// with_fw_rc_view(), at starts that move the range across bytes, words, and vectors, and with the
+// codes after the length of both buffers set, which the loops have to leave out as they do zeros.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Collect>
+inline void check_fw_rc_ranges(Collect const& collect)
+{
+    auto const& seqs = Checked ? fw_rc_checked_sequences() : fw_rc_unchecked_sequences();
+    for (std::size_t i = 0; i < seqs.size(); i += 5) {
+        for (std::size_t const start : std::initializer_list<std::size_t>{
+            0, 4, 8, 32, 36, 64, 68, 128, 132
+        }) {
+            check_fw_rc_sequence<E, L, Checked>(seqs[i], collect, start, start % 8 == 4);
+        }
+    }
+}
+
+// Checks the symmetry of the strands: the reverse complement `rc_seq` of a sequence `seq`, with
+// each window at the mirrored position `n - k - pos`, has the forward k-mers of `seq` as its
+// reverse complements, and the other way round, in reverse order. Both from `collect`, from the
+// first run, which has the positions.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Collect>
+inline void check_fw_rc_symmetry(Collect const& collect)
+{
+    auto const& seqs = Checked ? fw_rc_checked_sequences() : fw_rc_unchecked_sequences();
+    for (std::size_t i = 0; i < seqs.size(); i += 3) {
+        std::string const& seq = seqs[i];
+        std::string upper = seq;
+        for (char& c : upper) {
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        std::string const rc_seq = oracle_reverse_complement_string(upper);
+        std::size_t const n = seq.size();
+        for (std::size_t k = 1; k <= 32 && k <= n; ++k) {
+            FwRcKmers a;
+            FwRcKmers b;
+            with_fw_rc_view<E, L, Checked>(seq, 0, false, [&](auto const& view, auto&) {
+                a = collect(view, k).front();
+            });
+            with_fw_rc_view<E, L, Checked>(rc_seq, 0, false, [&](auto const& view, auto&) {
+                b = collect(view, k).front();
+            });
+            EXPECT_EQ(a.positions.size(), b.positions.size());
+            std::size_t const m = std::min(a.positions.size(), b.positions.size());
+            for (std::size_t j = 0; j < m && a.positions.size() == b.positions.size(); ++j) {
+                EXPECT_EQ(b.positions[j], n - k - a.positions[m - 1 - j]);
+                EXPECT_EQ(b.rc_values[j], a.fw_values[m - 1 - j]);
+                EXPECT_EQ(b.fw_values[j], a.rc_values[m - 1 - j]);
+            }
+        }
+    }
+}
+
+// Checks that the forward k-mers of `collect` are those of the forward loop `forward`, called as
+// `forward(packed, k)` on the forward sequence alone, which returns them as the forward values of
+// a FwRcKmers with their positions.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Collect, typename Forward>
+inline void check_fw_rc_forward_unchanged(Collect const& collect, Forward const& forward)
+{
+    auto const& seqs = Checked ? fw_rc_checked_sequences() : fw_rc_unchecked_sequences();
+    for (std::size_t i = 0; i < seqs.size(); i += 3) {
+        with_fw_rc_view<E, L, Checked>(seqs[i], 0, false, [&](auto const& view, auto& packed) {
+            for (std::size_t k = 1; k <= 32 && !fisk_testing::detail::current_test_failed(); ++k) {
+                FwRcKmers const expected = forward(packed, k);
+                for (auto const& run : collect(view, k)) {
+                    EXPECT_EQ(run.fw_values, expected.fw_values);
+                    if (run.with_positions) {
+                        EXPECT_EQ(run.positions, expected.positions);
+                    }
+                }
+            }
+        });
+    }
+}
+
+// An invalid k throws, for `collect` called on a sequence with its complement buffer.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Collect>
+inline void check_fw_rc_throws(Collect const& collect)
+{
+    check_invalid_k_throws(32, [&](std::string const& seq, std::size_t k) {
+        with_fw_rc_view<E, L, Checked>(seq, 0, false, [&](auto const& view, auto&) {
+            collect(view, k);
+        });
+    });
 }
