@@ -411,6 +411,10 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
     Seq const& seq, std::size_t k, Emit&& emit
 ) {
     constexpr Layout L = Seq::layout;
+    static_assert(
+        L == Layout::kMSB || L == Layout::kLSB,
+        "Unhandled Layout in for_each_kmer_packed_bytewise_simd_full_width()"
+    );
     constexpr bool any_msb = L == Layout::kMSB || PackedSequenceWithComplementType<Seq>;
     static_assert(
         K == 0 || (any_msb && K >= 30 && K <= 32), "K must be 0, or in [30, 32] with kMSB"

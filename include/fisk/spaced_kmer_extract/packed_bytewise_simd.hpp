@@ -358,9 +358,14 @@ inline void for_each_spaced_kmer_packed_bytewise_simd(
                     break;
                 }
             }
-        } else {
+        } else if constexpr (Seq::layout == Layout::kLSB) {
             for_each_spaced_kmer_packed_bytewise_simd_loop<1, true, 0>(
                 seq, span_k, kernels, callback
+            );
+        } else {
+            static_assert(
+                dependent_false_v<Seq::layout>,
+                "Unhandled Layout in for_each_spaced_kmer_packed_bytewise_simd()"
             );
         }
         return;

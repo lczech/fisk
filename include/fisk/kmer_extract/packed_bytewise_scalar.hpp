@@ -187,12 +187,10 @@ inline void for_each_kmer_packed_bytewise_scalar_narrow_width(Seq const& seq, Fu
         std::uint8_t const* p, std::size_t b
     ) FISK_ALWAYS_INLINE_LAMBDA {
         std::uint64_t word = load_packed_word<X>(p + b);
+        std::array<std::uint64_t, 4> v;
         if constexpr (X == Layout::kMSB) {
             // 58-2K is in [0,56]; adding the local shift recovers 64-2K-2*local.
             word >>= 58 - 2 * K;
-        }
-        std::array<std::uint64_t, 4> v;
-        if constexpr (X == Layout::kMSB) {
             v[0] = (word >> 6) & mask;
             v[1] = (word >> 4) & mask;
             v[2] = (word >> 2) & mask;
