@@ -695,21 +695,21 @@ inline void for_each_kmer_packed_checked_bytewise_simd(
 
 /**
  * @brief Extracts all k-mers for k in [1, 32] from a PackedSequence with the given SIMD arch, with
- * their reverse complements, yielding consecutive k-mers in the vectors of that arch.
+ * their reverse complements, yielding consecutive k-mers in the vectors of that arch, using
+ * caller-provided temporary storage.
  *
  * As for_each_kmer_packed_unchecked_bytewise_simd(), with the k-mers of both strands, from the
- * complement buffer of each chunk of `ChunkSize` nucleotides, as for
- * for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar(). Func is called as `func(pos, fw_kmers,
- * rc_kmers, valid_count)`, see KmerFwRcVectorCallback, with two KmerVector<E, L, Simd>: lane `j`
- * of `fw_kmers` holds the k-mer starting at `pos + j`, and lane `j` of `rc_kmers` its reverse
- * complement, for `j < valid_count`. The single pairs can be taken out with
+ * complement buffer of each chunk of `ChunkSize` nucleotides, built into `complement_scratch`, as
+ * for for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar(). Func is called as `func(pos,
+ * fw_kmers, rc_kmers, valid_count)`, see KmerFwRcVectorCallback, with two KmerVector<E, L, Simd>:
+ * lane `j` of `fw_kmers` holds the k-mer starting at `pos + j`, and lane `j` of `rc_kmers` its
+ * reverse complement, for `j < valid_count`. The single pairs can be taken out with
  * for_each_valid_lane_fw_rc().
  *
  * As each chunk ends a run of the loop, the last vector of every chunk can have fewer valid lanes
  * than the arch has lanes. As `ChunkSize` is a multiple of 32, each chunk ends on a whole vector,
  * so that the vectors are those of the loop on the whole sequence: in order, and full except the
- * last. The buffers and the rules for the callback are as for
- * for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar().
+ * last. `complement_scratch` is as for for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar().
  *
  * @tparam Simd      SIMD arch, such as SimdAVX2, to be given explicitly.
  * @tparam ChunkSize Number of nucleotides per complement buffer; a multiple of 32.
@@ -720,15 +720,15 @@ template <
 >
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_kmer_fw_rc_packed_unchecked_bytewise_simd(
-    Seq const& seq, std::size_t k, Func&& func
+    Seq const& seq, std::size_t k,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch, Func&& func
 ) {
     if (k == 0 || k > 32) {
         detail::throw_invalid_kmer_k(32);
     }
     // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
     detail::for_each_packed_chunk_with_complement<ChunkSize>(
-        detail::without_validity(seq), k,
-        detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(), func,
+        detail::without_validity(seq), k, complement_scratch, func,
         [k](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
             detail::for_each_kmer_fw_rc_packed_bytewise_simd<Simd>(chunk, k, chunk_func);
         }
@@ -736,9 +736,31 @@ inline void for_each_kmer_fw_rc_packed_unchecked_bytewise_simd(
 }
 
 /**
+ * @brief Same as above, using a thread-local buffer.
+ *
+ * The complement buffers are built into the one shared by all functions for the k-mers of both
+ * strands on the same thread with the same Encoding and Layout, see complement_chunk_buffer(). The
+ * callback hence must not call any of them again with the thread-local buffer. Use the overload
+ * taking `complement_scratch` for nested calls.
+ */
+template <
+    SimdArch Simd, std::size_t ChunkSize = kDefaultPackedChunkSize, PackedSequenceType Seq,
+    typename Func
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_packed_unchecked_bytewise_simd(
+    Seq const& seq, std::size_t k, Func&& func
+) {
+    for_each_kmer_fw_rc_packed_unchecked_bytewise_simd<Simd, ChunkSize>(
+        seq, k, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Func>(func)
+    );
+}
+
+/**
  * @brief Extracts the valid k-mers for k in [1, 32] from a PackedSequenceWithValidity with the
  * given SIMD arch, with their reverse complements, yielding consecutive k-mers in the vectors of
- * that arch, with their valid lanes.
+ * that arch, with their valid lanes, using caller-provided temporary storage.
  *
  * As for_each_kmer_fw_rc_packed_unchecked_bytewise_simd(), checking the validity of the
  * nucleotides as for_each_kmer_packed_checked_bytewise_simd() does. Func is called as `func(pos,
@@ -753,17 +775,36 @@ template <
 >
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_kmer_fw_rc_packed_checked_bytewise_simd(
-    Seq const& seq, std::size_t k, Func&& func
+    Seq const& seq, std::size_t k,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch, Func&& func
 ) {
     if (k == 0 || k > 32) {
         detail::throw_invalid_kmer_k(32);
     }
     // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
     detail::for_each_packed_chunk_with_complement<ChunkSize>(
-        seq, k, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(), func,
+        seq, k, complement_scratch, func,
         [k](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
             detail::for_each_kmer_fw_rc_packed_bytewise_simd<Simd>(chunk, k, chunk_func);
         }
+    );
+}
+
+/**
+ * @brief Same as above, using a thread-local buffer, see the thread-local overload of
+ * for_each_kmer_fw_rc_packed_unchecked_bytewise_simd().
+ */
+template <
+    SimdArch Simd, std::size_t ChunkSize = kDefaultPackedChunkSize,
+    PackedSequenceWithValidityType Seq, typename Func
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_packed_checked_bytewise_simd(
+    Seq const& seq, std::size_t k, Func&& func
+) {
+    for_each_kmer_fw_rc_packed_checked_bytewise_simd<Simd, ChunkSize>(
+        seq, k, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Func>(func)
     );
 }
 

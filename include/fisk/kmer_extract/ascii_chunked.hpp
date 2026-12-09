@@ -200,8 +200,7 @@ namespace detail {
 template <std::size_t ChunkSize, PackedSequenceType Seq, typename Func, typename Run>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_packed_chunk_with_complement(
-    Seq const& seq, std::size_t span,
-    PackedSequence<Seq::encoding, complement_buffer_layout<Seq::layout>>& complement,
+    Seq const& seq, std::size_t span, ComplementScratch<Seq::encoding, Seq::layout>& complement,
     Func& func, Run&& run
 ) {
     static_assert(ChunkSize > 0 && ChunkSize % 32 == 0, "The chunk size must be a multiple of 32.");

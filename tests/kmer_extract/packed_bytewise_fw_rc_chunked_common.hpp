@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "fisk/simd/simd.hpp"
@@ -31,32 +32,45 @@
 //     Scalar
 // -------------------------------------------------------------------------------------------------
 
+// The function for unchecked or checked input, `Checked`, called as `run(input, k, callback,
+// complement_scratch...)`: the overload with the thread-local buffer without `complement_scratch`,
+// and the one that takes it otherwise.
+template <bool Checked, std::size_t ChunkSize>
+inline constexpr auto fw_rc_packed_scalar_run = [](
+    auto const& input, std::size_t k, auto const& callback, auto&... complement_scratch
+) {
+    if constexpr (Checked) {
+        fisk::for_each_kmer_fw_rc_packed_checked_bytewise_scalar<ChunkSize>(
+            input, k, complement_scratch..., callback
+        );
+    } else {
+        fisk::for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar<ChunkSize>(
+            input, k, complement_scratch..., callback
+        );
+    }
+};
+
 // The function for unchecked or checked input, `Checked`, as a `collect` for the checks of
 // kmer_extract/common.hpp, in both callback forms, on `seq` packed with its validity if `Checked`,
-// and without otherwise. The function for unchecked input also runs on `seq` packed with its
-// validity, which it ignores.
+// and without otherwise. It also runs with a complement buffer of its own, which all calls share,
+// so that it is reused for sequences of every length and every k, and gives the k-mers of the
+// thread-local one. The function for unchecked input also runs on `seq` packed with its validity,
+// which it ignores.
 template <bool Checked>
 inline constexpr auto fw_rc_packed_scalar = []<
     fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize
 >(std::string const& seq, std::size_t k) {
+    static fisk::ComplementScratch<E, L> complement_scratch;
     auto const packed = pack_for_fw_rc<E, L, Checked>(seq);
-    auto const run_ = [&](auto const& input, auto const& callback) {
-        if constexpr (Checked) {
-            fisk::for_each_kmer_fw_rc_packed_checked_bytewise_scalar<ChunkSize>(
-                input, k, callback
-            );
-        } else {
-            fisk::for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar<ChunkSize>(
-                input, k, callback
-            );
-        }
-    };
-    std::vector<FwRcKmers> runs(Checked ? 2 : 3);
-    run_(packed, FwRcKmerCollector<E, L>{&runs[0]});
+    auto const& run = fw_rc_packed_scalar_run<Checked, ChunkSize>;
+    std::vector<FwRcKmers> runs(Checked ? 3 : 4);
+    run(packed, k, FwRcKmerCollector<E, L>{&runs[0]});
     runs[1].with_positions = false;
-    run_(packed, FwRcKmerValueCollector<E, L>{&runs[1]});
+    run(packed, k, FwRcKmerValueCollector<E, L>{&runs[1]});
+    run(packed, k, FwRcKmerCollector<E, L>{&runs[2]}, complement_scratch);
+    EXPECT_TRUE(runs[2] == runs[0]);
     if constexpr (!Checked) {
-        run_(pack_for_fw_rc<E, L, true>(seq), FwRcKmerCollector<E, L>{&runs[2]});
+        run(pack_for_fw_rc<E, L, true>(seq), k, FwRcKmerCollector<E, L>{&runs[3]});
     }
     return runs;
 };
@@ -81,40 +95,55 @@ inline constexpr auto forward_packed_scalar = []<fisk::Encoding E, fisk::Layout 
 //     SIMD
 // -------------------------------------------------------------------------------------------------
 
+// The function of the arch `Simd` for unchecked or checked input, `Checked`, called as for
+// fw_rc_packed_scalar_run.
+template <fisk::SimdArch Simd, bool Checked, std::size_t ChunkSize>
+inline constexpr auto fw_rc_packed_simd_run = [](
+    auto const& input, std::size_t k, auto const& callback, auto&... complement_scratch
+) {
+    if constexpr (Checked) {
+        fisk::for_each_kmer_fw_rc_packed_checked_bytewise_simd<Simd, ChunkSize>(
+            input, k, complement_scratch..., callback
+        );
+    } else {
+        fisk::for_each_kmer_fw_rc_packed_unchecked_bytewise_simd<Simd, ChunkSize>(
+            input, k, complement_scratch..., callback
+        );
+    }
+};
+
 // The function of the arch `Simd` for unchecked or checked input, `Checked`, as a `collect` for the
 // checks of kmer_extract/common.hpp, on `seq` packed as for fw_rc_packed_scalar: with the vectors
 // as they come, which follow each other without gaps, as the chunks are multiples of 32, and with
-// the pairs of single k-mers of their valid lanes, in both callback forms. The function for
-// unchecked input also runs on `seq` packed with its validity, which it ignores.
+// the pairs of single k-mers of their valid lanes, in both callback forms. It also runs with a
+// complement buffer of its own, as fw_rc_packed_scalar does. The function for unchecked input also
+// runs on `seq` packed with its validity, which it ignores.
 template <fisk::SimdArch Simd, bool Checked>
 inline constexpr auto fw_rc_packed_simd = []<
     fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize
 >(std::string const& seq, std::size_t k) {
+    static fisk::ComplementScratch<E, L> complement_scratch;
     auto const packed = pack_for_fw_rc<E, L, Checked>(seq);
-    auto const run_ = [&](auto const& input, auto const& callback) {
-        if constexpr (Checked) {
-            fisk::for_each_kmer_fw_rc_packed_checked_bytewise_simd<Simd, ChunkSize>(
-                input, k, callback
-            );
-        } else {
-            fisk::for_each_kmer_fw_rc_packed_unchecked_bytewise_simd<Simd, ChunkSize>(
-                input, k, callback
-            );
-        }
-    };
+    auto const& run = fw_rc_packed_simd_run<Simd, Checked, ChunkSize>;
     std::size_t const num_kmers = seq.size() >= k ? seq.size() - k + 1 : 0;
     std::size_t next_pos = 0;
-    std::vector<FwRcKmers> runs(Checked ? 3 : 4);
-    run_(packed, FwRcVectorCollector<Simd>{&runs[0], &next_pos, num_kmers, true});
+    std::vector<FwRcKmers> runs(Checked ? 4 : 5);
+    run(packed, k, FwRcVectorCollector<Simd>{&runs[0], &next_pos, num_kmers, true});
     EXPECT_TRUE(next_pos >= num_kmers);
-    run_(packed, FwRcLaneCallback<FwRcKmerCollector<E, L>>{{&runs[1]}});
+    run(packed, k, FwRcLaneCallback<FwRcKmerCollector<E, L>>{{&runs[1]}});
     runs[2].with_positions = false;
-    run_(packed, FwRcLaneCallback<FwRcKmerValueCollector<E, L>>{{&runs[2]}});
+    run(packed, k, FwRcLaneCallback<FwRcKmerValueCollector<E, L>>{{&runs[2]}});
+    next_pos = 0;
+    run(
+        packed, k, FwRcVectorCollector<Simd>{&runs[3], &next_pos, num_kmers, true},
+        complement_scratch
+    );
+    EXPECT_TRUE(runs[3] == runs[0]);
     if constexpr (!Checked) {
         next_pos = 0;
-        run_(
-            pack_for_fw_rc<E, L, true>(seq),
-            FwRcVectorCollector<Simd>{&runs[3], &next_pos, num_kmers, true}
+        run(
+            pack_for_fw_rc<E, L, true>(seq), k,
+            FwRcVectorCollector<Simd>{&runs[4], &next_pos, num_kmers, true}
         );
     }
     return runs;
@@ -159,17 +188,43 @@ inline void check_fw_rc_packed(Collect const& collect, Forward const& forward)
     );
 }
 
-// The checks above for the scalar function and for the function of the arch `Simd`.
+// The checks above for the scalar function and for the function of the arch `Simd`, and a nested
+// call of each, with a complement buffer of its own, see check_fw_rc_chunked_nested().
 template <bool Checked>
 inline void check_fw_rc_packed_scalar()
 {
+    using fisk::Encoding;
+    using fisk::Layout;
     check_fw_rc_packed<Checked>(fw_rc_packed_scalar<Checked>, forward_packed_scalar<Checked>);
+
+    fisk::ComplementScratch<Encoding::kACGT, Layout::kMSB> complement_scratch;
+    check_fw_rc_chunked_nested<Encoding::kACGT, Layout::kMSB, Checked>(
+        [](std::string const& seq, std::size_t k, auto const& callback, auto&... scratch) {
+            auto const packed = pack_for_fw_rc<Encoding::kACGT, Layout::kMSB, Checked>(seq);
+            fw_rc_packed_scalar_run<Checked, 32>(packed, k, callback, scratch...);
+        },
+        complement_scratch
+    );
 }
 
 template <fisk::SimdArch Simd, bool Checked>
 inline void check_fw_rc_packed_simd()
 {
+    using fisk::Encoding;
+    using fisk::Layout;
     check_fw_rc_packed<Checked>(
         fw_rc_packed_simd<Simd, Checked>, forward_packed_simd<Simd, Checked>
+    );
+
+    fisk::ComplementScratch<Encoding::kACGT, Layout::kMSB> complement_scratch;
+    check_fw_rc_chunked_nested<Encoding::kACGT, Layout::kMSB, Checked>(
+        [](std::string const& seq, std::size_t k, auto const& callback, auto&... scratch) {
+            auto const packed = pack_for_fw_rc<Encoding::kACGT, Layout::kMSB, Checked>(seq);
+            fw_rc_packed_simd_run<Simd, Checked, 32>(
+                packed, k, FwRcLaneCallback<std::remove_cvref_t<decltype(callback)>>{callback},
+                scratch...
+            );
+        },
+        complement_scratch
     );
 }

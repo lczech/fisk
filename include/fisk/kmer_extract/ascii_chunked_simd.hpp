@@ -197,7 +197,7 @@ inline void for_each_kmer_ascii_checked_chunked_simd(
 /**
  * @brief Extract all k-mers for k in [1, 32] from an ASCII sequence that is known to contain only
  * valid nucleotides with the given SIMD arch, with their reverse complements, yielding consecutive
- * k-mers in the vectors of that arch.
+ * k-mers in the vectors of that arch, using caller-provided temporary storage.
  *
  * As for_each_kmer_ascii_unchecked_chunked_simd(), with the k-mers of both strands, as for
  * for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(). Func is called as `func(pos, fw_kmers,
@@ -206,19 +206,48 @@ inline void for_each_kmer_ascii_checked_chunked_simd(
  * and lane `j` of `rc_kmers` its reverse complement, for `j < valid_count`. The single pairs can be
  * taken out with for_each_valid_lane_fw_rc().
  *
- * The vectors are as for for_each_kmer_ascii_unchecked_chunked_simd(), and so are the buffers and
- * the rules for the callback as for for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ * The vectors are as for for_each_kmer_ascii_unchecked_chunked_simd(), and `scratch` and
+ * `complement_scratch` as for for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar().
  *
- * @tparam Simd      SIMD arch, such as SimdAVX2, to be given explicitly.
- * @tparam ChunkSize Number of nucleotides processed per chunk; must be > 0. A multiple of 32, such
- *                   as a power of two, keeps each chunk in whole blocks of the packed loops, see
- *                   run_packed_bytewise_blocks().
+ * @tparam Simd              SIMD arch, such as SimdAVX2, to be given explicitly.
+ * @tparam ChunkSize         Number of nucleotides processed per chunk; must be > 0. A multiple of
+ *                           32, such as a power of two, keeps each chunk in whole blocks of the
+ *                           packed loops, see run_packed_bytewise_blocks().
  *
- * @param seq        Input sequence.
- * @param k          K-mer size, in [1, 32].
- * @param encoder    Word encoder selecting the Encoding and Layout, e.g. WordEncoderDirect
- *                   or WordEncoderPext (sequence_pack/word_encoder.hpp).
- * @param func       Callback function to be called for each pair of vectors of k-mers.
+ * @param seq                Input sequence.
+ * @param k                  K-mer size, in [1, 32].
+ * @param encoder            Word encoder selecting the Encoding and Layout, e.g. WordEncoderDirect
+ *                           or WordEncoderPext (sequence_pack/word_encoder.hpp).
+ * @param scratch            Reusable temporary packed storage for this call.
+ * @param complement_scratch Reusable temporary storage for the complement buffers of this call.
+ * @param func               Callback function to be called for each pair of vectors of k-mers.
+ */
+template <
+    SimdArch Simd, std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder,
+    typename Func
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_ascii_unchecked_chunked_simd(
+    std::string_view seq, std::size_t k, Encoder const& encoder,
+    PackedSequence<Encoder::encoding, Encoder::layout>& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch,
+    Func&& func
+) {
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_kmer_ascii_chunked_simd<Simd, ChunkSize>(
+        seq, k, encoder, scratch, func, complement_scratch
+    );
+}
+
+/**
+ * @brief Same as above, using thread-local buffers.
+ *
+ * The chunks are packed into the buffer shared by all chunked functions on the same thread that
+ * use the same type of scratch, see ascii_chunked_buffer(), and the complement buffers are built
+ * into the one shared by all functions for the k-mers of both strands on the same thread with the
+ * same Encoding and Layout, see complement_chunk_buffer(). The callback hence must not call any of
+ * them again with the thread-local buffers. Use the overload taking `scratch` and
+ * `complement_scratch` for nested calls.
  */
 template <
     SimdArch Simd, std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder,
@@ -228,11 +257,11 @@ FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_kmer_fw_rc_ascii_unchecked_chunked_simd(
     std::string_view seq, std::size_t k, Encoder const& encoder, Func&& func
 ) {
-    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
-    detail::for_each_kmer_ascii_chunked_simd<Simd, ChunkSize>(
+    for_each_kmer_fw_rc_ascii_unchecked_chunked_simd<Simd, ChunkSize>(
         seq, k, encoder,
-        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(), func,
-        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>()
+        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(),
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
+        std::forward<Func>(func)
     );
 }
 
@@ -243,13 +272,36 @@ inline void for_each_kmer_fw_rc_ascii_unchecked_chunked_simd(
 /**
  * @brief Extract the valid k-mers for k in [1, 32] from an ASCII sequence with the given SIMD arch,
  * with their reverse complements, yielding consecutive k-mers in the vectors of that arch, with
- * their valid lanes.
+ * their valid lanes, using caller-provided temporary storage.
  *
  * As for_each_kmer_fw_rc_ascii_unchecked_chunked_simd(), packing each chunk with its validity, as
  * for_each_kmer_ascii_checked_chunked_simd() does. Func is called as `func(pos, fw_kmers,
  * rc_kmers, valid_lanes)`, see KmerFwRcVectorValidLanesCallback: lane `j` of both vectors is valid
  * if it is set in `valid_lanes`, as for for_each_kmer_ascii_checked_chunked_simd(). A k-mer and its
- * reverse complement cover the same nucleotides, so that both are valid or neither.
+ * reverse complement cover the same nucleotides, so that both are valid or neither. `scratch` and
+ * `complement_scratch` are as for for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(), with a
+ * PackedSequenceWithValidity as `scratch`.
+ */
+template <
+    SimdArch Simd, std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder,
+    typename Func
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_ascii_checked_chunked_simd(
+    std::string_view seq, std::size_t k, Encoder const& encoder,
+    PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch,
+    Func&& func
+) {
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_kmer_ascii_chunked_simd<Simd, ChunkSize>(
+        seq, k, encoder, scratch, func, complement_scratch
+    );
+}
+
+/**
+ * @brief Same as above, using thread-local buffers, see the thread-local overload of
+ * for_each_kmer_fw_rc_ascii_unchecked_chunked_simd().
  */
 template <
     SimdArch Simd, std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder,
@@ -259,13 +311,13 @@ FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_kmer_fw_rc_ascii_checked_chunked_simd(
     std::string_view seq, std::size_t k, Encoder const& encoder, Func&& func
 ) {
-    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
-    detail::for_each_kmer_ascii_chunked_simd<Simd, ChunkSize>(
+    for_each_kmer_fw_rc_ascii_checked_chunked_simd<Simd, ChunkSize>(
         seq, k, encoder,
         detail::ascii_chunked_buffer<
             PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
         >(),
-        func, detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>()
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
+        std::forward<Func>(func)
     );
 }
 

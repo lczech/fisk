@@ -793,6 +793,8 @@ struct FwRcKmers
     std::vector<std::size_t> positions;
     std::vector<std::uint64_t> fw_values;
     std::vector<std::uint64_t> rc_values;
+
+    bool operator==(FwRcKmers const&) const = default;
 };
 
 // The callbacks for single k-mers of both strands, in both forms, as named types, so that a loop
@@ -1379,6 +1381,22 @@ struct FwRcLaneCallback
     }
 };
 
+// A callback of single k-mers of both strands that collects them, as FwRcKmerCollector, and calls
+// `nested()` after each, for check_fw_rc_chunked_nested(). A named type, for the reason given for
+// ChunkedKmerCollector.
+template <fisk::Encoding E, fisk::Layout L, typename Nested>
+struct FwRcNestingCollector
+{
+    FwRcKmers* out;
+    Nested const* nested;
+
+    void operator()(std::size_t pos, fisk::Kmer<E, L> fw_kmer, fisk::Kmer<E, L> rc_kmer) const
+    {
+        FwRcKmerCollector<E, L>{out}(pos, fw_kmer, rc_kmer);
+        (*nested)();
+    }
+};
+
 // -------------------------------------------------------------------------------------------------
 //     Checks
 // -------------------------------------------------------------------------------------------------
@@ -1516,6 +1534,54 @@ inline void check_fw_rc_chunked_forward_unchanged(Collect const& collect, Forwar
                 }
             });
         }
+    }
+}
+
+// Checks a nested call under the conventions of `E` and `L`: `run(seq, k, callback, scratch...)`
+// runs the function under test on `seq` with a callback of single pairs of k-mers, with its
+// thread-local buffers when called without `scratch`, and with the given buffers otherwise. A run
+// with the thread-local buffers on one sequence has a callback that runs the function with
+// `scratch` on another sequence at each call, as the overloads that take them allow. Both runs
+// have to give the k-mers of the oracle: a nested run that wrote into the thread-local buffers
+// would change those of the outer run, as it reads them. With `Checked`, the sequences have
+// invalid characters.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Run, typename... Scratch>
+inline void check_fw_rc_chunked_nested(Run const& run, Scratch&... scratch)
+{
+    fisk::Splitmix64 rng(14023);
+    std::string outer_seq = random_sequence(rng, 150);
+    std::string inner_seq = random_sequence(rng, 100);
+    if constexpr (Checked) {
+        inject_invalid(outer_seq, rng, 0.05, kHandPickedInvalid);
+        inject_invalid(inner_seq, rng, 0.05, kHandPickedInvalid);
+    }
+    auto const fw_ = [](std::string const& seq, std::size_t k) {
+        return Checked
+            ? oracle_kmers_skipping_invalid<E, L>(seq, k)
+            : oracle_kmers_all_windows<E, L>(seq, k);
+    };
+    auto const rc_ = [](std::string const& seq, std::size_t k) {
+        return Checked
+            ? oracle_rc_kmers_skipping_invalid<E, L>(seq, k)
+            : oracle_rc_kmers_all_windows<E, L>(seq, k);
+    };
+    for (std::size_t const k : {std::size_t{5}, std::size_t{31}}) {
+        auto const inner_fw = fw_(inner_seq, k);
+        auto const inner_rc = rc_(inner_seq, k);
+        std::size_t inner_runs = 0;
+        auto const nested = [&] {
+            if (fisk_testing::detail::current_test_failed()) {
+                return;
+            }
+            FwRcKmers inner;
+            run(inner_seq, k, FwRcKmerCollector<E, L>{&inner}, scratch...);
+            check_fw_rc_runs(inner_fw, inner_rc, k, {inner});
+            ++inner_runs;
+        };
+        FwRcKmers outer;
+        run(outer_seq, k, FwRcNestingCollector<E, L, decltype(nested)>{&outer, &nested});
+        check_fw_rc_runs(fw_(outer_seq, k), rc_(outer_seq, k), k, {outer});
+        EXPECT_EQ(inner_runs, outer.positions.size());
     }
 }
 

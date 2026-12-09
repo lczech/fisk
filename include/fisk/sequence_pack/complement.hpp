@@ -193,6 +193,20 @@ using ComplementBufferSimd = SimdScalar;
 } // namespace detail
 
 // -----------------------------------------------------------------------------
+//     Complement Scratch
+// -----------------------------------------------------------------------------
+
+/**
+ * @brief The complement buffer of a forward sequence of Encoding `E` and Layout `L`.
+ *
+ * The functions for the k-mers of both strands build the complement buffers of their chunks into
+ * it: into the one that the caller gives them as `complement_scratch`, or into a thread-local one,
+ * see complement_chunk_buffer().
+ */
+template <Encoding E, Layout L>
+using ComplementScratch = PackedSequence<E, detail::complement_buffer_layout<L>>;
+
+// -----------------------------------------------------------------------------
 //     Thread-Local Complement Buffer
 // -----------------------------------------------------------------------------
 
@@ -204,9 +218,9 @@ namespace detail {
 // buffer of ascii_chunked_buffer() (kmer_extract/ascii_chunked.hpp) of the same type, so that a
 // callback may run the chunked extraction from ASCII in the opposite Layout with that one.
 template <Encoding E, Layout L>
-inline PackedSequence<E, complement_buffer_layout<L>>& complement_chunk_buffer()
+inline ComplementScratch<E, L>& complement_chunk_buffer()
 {
-    thread_local PackedSequence<E, complement_buffer_layout<L>> buffer;
+    thread_local ComplementScratch<E, L> buffer;
     return buffer;
 }
 

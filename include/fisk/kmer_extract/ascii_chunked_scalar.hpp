@@ -217,44 +217,69 @@ inline void for_each_kmer_ascii_checked_chunked_scalar(
 
 /**
  * @brief Extract all k-mers for k in [1, 32] from an ASCII sequence that is known to contain only
- * valid nucleotides, each with its reverse complement, and call a callback on each pair.
+ * valid nucleotides, each with its reverse complement, and call a callback on each pair, using
+ * caller-provided temporary storage.
  *
  * As for_each_kmer_ascii_unchecked_chunked_scalar(), with the k-mers of both strands: each chunk is
- * packed, and the complement buffer of the packed chunk is built, see
- * sequence_pack/complement.hpp, whose k-mers at the positions of the forward ones are their reverse
- * complements.
+ * packed into `scratch`, and the complement buffer of the packed chunk is built into
+ * `complement_scratch`, see sequence_pack/complement.hpp, whose k-mers at the positions of the
+ * forward ones are their reverse complements.
  *
  * The callback receives two `Kmer<Encoder::encoding, Encoder::layout>`, the forward k-mer and its
  * reverse complement, in the order of the forward k-mers. It may be called either as
  * `func(pos, fw_kmer, rc_kmer)` or as `func(fw_kmer, rc_kmer)`, where `pos` is the start position
- * of the forward k-mer in `seq`; see KmerFwRcCallback.
+ * of the forward k-mer in `seq`; see KmerFwRcCallback. `scratch` and `complement_scratch` are
+ * reusable temporary storage; their contents after the call are unspecified. Overlapping, nested,
+ * or concurrent calls must use distinct scratch buffers.
  *
- * The chunks are packed into the thread-local buffer of the chunked functions, see
- * ascii_chunked_buffer(), and the complement buffers are built into one per thread as well, see
- * complement_chunk_buffer(). The callback hence must not call any of the chunked functions with the
- * thread-local buffer of the same type, nor any function for the k-mers of both strands of the
- * same Encoding and Layout.
+ * @tparam ChunkSize         Number of nucleotides processed per chunk; must be > 0. A multiple of
+ *                           32, such as a power of two, keeps each chunk in whole blocks of the
+ *                           packed loops, see run_packed_bytewise_blocks().
  *
- * @tparam ChunkSize Number of nucleotides processed per chunk; must be > 0. A multiple of 32, such
- *                   as a power of two, keeps each chunk in whole blocks of the packed loops, see
- *                   run_packed_bytewise_blocks().
+ * @param seq                Input sequence.
+ * @param k                  K-mer size, in [1, 32].
+ * @param encoder            Word encoder selecting the Encoding and Layout, e.g.
+ *                           WordEncoderButterfly or WordEncoderPext
+ *                           (sequence_pack/word_encoder.hpp).
+ * @param scratch            Reusable temporary packed storage for this call.
+ * @param complement_scratch Reusable temporary storage for the complement buffers of this call.
+ * @param func               Callback function to be called for each k-mer and its reverse
+ *                           complement.
+ */
+template <std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(
+    std::string_view seq, std::size_t k, Encoder const& encoder,
+    PackedSequence<Encoder::encoding, Encoder::layout>& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch,
+    Func&& func
+) {
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_kmer_ascii_chunked_scalar<ChunkSize>(
+        seq, k, encoder, scratch, func, complement_scratch
+    );
+}
+
+/**
+ * @brief Same as above, using thread-local buffers.
  *
- * @param seq        Input sequence.
- * @param k          K-mer size, in [1, 32].
- * @param encoder    Word encoder selecting the Encoding and Layout, e.g. WordEncoderButterfly
- *                   or WordEncoderPext (sequence_pack/word_encoder.hpp).
- * @param func       Callback function to be called for each k-mer and its reverse complement.
+ * The chunks are packed into the buffer shared by all chunked functions on the same thread that
+ * use the same type of scratch, see ascii_chunked_buffer(), and the complement buffers are built
+ * into the one shared by all functions for the k-mers of both strands on the same thread with the
+ * same Encoding and Layout, see complement_chunk_buffer(). The callback hence must not call any of
+ * them again with the thread-local buffers. Use the overload taking `scratch` and
+ * `complement_scratch` for nested calls.
  */
 template <std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder, typename Func>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(
     std::string_view seq, std::size_t k, Encoder const& encoder, Func&& func
 ) {
-    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
-    detail::for_each_kmer_ascii_chunked_scalar<ChunkSize>(
+    for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar<ChunkSize>(
         seq, k, encoder,
-        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(), func,
-        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>()
+        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(),
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
+        std::forward<Func>(func)
     );
 }
 
@@ -264,14 +289,33 @@ inline void for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(
 
 /**
  * @brief Extract the valid k-mers for k in [1, 32] from an ASCII sequence, each with its reverse
- * complement, and call a callback on each pair.
+ * complement, and call a callback on each pair, using caller-provided temporary storage.
  *
  * As for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(), packing each chunk with its validity,
  * and emitting only the k-mers that consist of valid nucleotides, as
  * for_each_kmer_ascii_checked_chunked_scalar() does. A k-mer and its reverse complement cover the
  * same nucleotides, so that both are valid or neither.
  *
- * The buffers and the rules for the callback are as for
+ * The callback, `scratch`, and `complement_scratch` are as for
+ * for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(), with a PackedSequenceWithValidity as
+ * `scratch`.
+ */
+template <std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_fw_rc_ascii_checked_chunked_scalar(
+    std::string_view seq, std::size_t k, Encoder const& encoder,
+    PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch,
+    Func&& func
+) {
+    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_kmer_ascii_chunked_scalar<ChunkSize>(
+        seq, k, encoder, scratch, func, complement_scratch
+    );
+}
+
+/**
+ * @brief Same as above, using thread-local buffers, see the thread-local overload of
  * for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar().
  */
 template <std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder, typename Func>
@@ -279,13 +323,13 @@ FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_kmer_fw_rc_ascii_checked_chunked_scalar(
     std::string_view seq, std::size_t k, Encoder const& encoder, Func&& func
 ) {
-    // `func` is called from every chunk, so it is passed on as an lvalue, never forwarded.
-    detail::for_each_kmer_ascii_chunked_scalar<ChunkSize>(
+    for_each_kmer_fw_rc_ascii_checked_chunked_scalar<ChunkSize>(
         seq, k, encoder,
         detail::ascii_chunked_buffer<
             PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
         >(),
-        func, detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>()
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
+        std::forward<Func>(func)
     );
 }
 
