@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -430,6 +431,73 @@ static void check_simd_lane_mask(typename Simd::lane_mask mask, std::uint64_t ex
     }
 }
 
+// The lanes of `a` and of `b`, as picked by each lane mask.
+template <SimdArch Simd>
+static void check_simd_select_lanes(Lanes<Simd> const& a, Lanes<Simd> const& b)
+{
+    auto const va = from_lanes<Simd>(a);
+    auto const vb = from_lanes<Simd>(b);
+    for (std::uint64_t bits = 0; bits < (std::uint64_t{1} << Simd::lanes); ++bits) {
+        auto const out = to_lanes<Simd>(
+            Simd::select_lanes(Simd::lane_mask_from_bits(bits), va, vb)
+        );
+        for (std::size_t i = 0; i < Simd::lanes; ++i) {
+            EXPECT_EQ(out[i], ((bits >> i) & 1) ? a[i] : b[i]);
+        }
+    }
+}
+
+// The unsigned minimum of each lane, with the inputs in both orders.
+template <SimdArch Simd>
+static void check_simd_min_lanes(Lanes<Simd> const& a, Lanes<Simd> const& b)
+{
+    auto const out_ab = to_lanes<Simd>(Simd::min_lanes(from_lanes<Simd>(a), from_lanes<Simd>(b)));
+    auto const out_ba = to_lanes<Simd>(Simd::min_lanes(from_lanes<Simd>(b), from_lanes<Simd>(a)));
+    for (std::size_t i = 0; i < Simd::lanes; ++i) {
+        EXPECT_EQ(out_ab[i], std::min(a[i], b[i]));
+        EXPECT_EQ(out_ba[i], std::min(a[i], b[i]));
+    }
+}
+
+// The unsigned minimum of all pairs of values at the borders of the unsigned and signed orders of
+// the lanes and of their 32-bit halves, equal ones included, and of values that differ in a single
+// bit, or in their low or high halves only. Each pair is in each lane once, next to other pairs.
+template <SimdArch Simd>
+static void check_simd_min_lanes_edges()
+{
+    static constexpr std::uint64_t edges[] = {
+        0, 1, 0x7FFFFFFFULL, 0x80000000ULL, 0xFFFFFFFFULL, 0x100000000ULL,
+        0x7FFFFFFFFFFFFFFFULL, 0x8000000000000000ULL, 0x8000000000000001ULL,
+        0xFFFFFFFF00000000ULL, 0xFFFFFFFFFFFFFFFEULL, 0xFFFFFFFFFFFFFFFFULL
+    };
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> pairs;
+    for (std::uint64_t const x : edges) {
+        for (std::uint64_t const y : edges) {
+            pairs.emplace_back(x, y);
+        }
+    }
+    Splitmix64 rng(13);
+    constexpr std::uint64_t low = 0xFFFFFFFFULL;
+    for (std::size_t r = 0; r < 16; ++r) {
+        std::uint64_t const x = rng.get_uint64();
+        for (std::size_t bit = 0; bit < 64; ++bit) {
+            pairs.emplace_back(x, x ^ (std::uint64_t{1} << bit));
+        }
+        pairs.emplace_back(x, (x & ~low) | (rng.get_uint64() & low));
+        pairs.emplace_back(x, (x & low) | (rng.get_uint64() & ~low));
+    }
+
+    for (std::size_t p = 0; p < pairs.size(); ++p) {
+        Lanes<Simd> a;
+        Lanes<Simd> b;
+        for (std::size_t i = 0; i < Simd::lanes; ++i) {
+            a[i] = pairs[(p + i) % pairs.size()].first;
+            b[i] = pairs[(p + i) % pairs.size()].second;
+        }
+        check_simd_min_lanes<Simd>(a, b);
+    }
+}
+
 // Differ from `a` by each byte value at each byte, alone or next to unequal bytes.
 template <SimdArch Simd>
 static void check_simd_compare_eq_bytes(Lanes<Simd> const& a)
@@ -503,6 +571,7 @@ static void check_simd_arch()
         check_simd_lane_mask<Simd>(Simd::lane_mask_from_bits(bits), bits);
         check_simd_lane_mask<Simd>(SimdVectorValidLanes<Simd>{bits}.lane_mask(), bits);
     }
+    check_simd_min_lanes_edges<Simd>();
 
     // A few random inputs, and the all-zero and all-one ones at the end.
     auto const byte_inputs = random_lanes<Simd>(7);
@@ -522,6 +591,8 @@ static void check_simd_arch()
 
         check_simd_memory<Simd>(in);
         check_simd_bitwise<Simd>(in, lanes[(r + 1) % lanes.size()]);
+        check_simd_select_lanes<Simd>(in, lanes[(r + 1) % lanes.size()]);
+        check_simd_min_lanes<Simd>(in, lanes[(r + 1) % lanes.size()]);
         check_simd_shifts<Simd>(in);
         if constexpr (SimdArchWithLaneShifts<Simd>) {
             check_simd_lane_shifts<Simd>(in);

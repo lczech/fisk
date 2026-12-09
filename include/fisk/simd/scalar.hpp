@@ -124,6 +124,18 @@ struct SimdScalar
         return std::uint64_t{0} - (bits & 1);
     }
 
+    // The lanes of `a` that `mask` selects, and the lanes of `b` elsewhere.
+    static simd_vector select_lanes(lane_mask mask, simd_vector a, simd_vector b) noexcept
+    {
+        return (a & mask) | (b & ~mask);
+    }
+
+    // The minimum of each lane, as unsigned 64-bit values.
+    static simd_vector min_lanes(simd_vector a, simd_vector b) noexcept
+    {
+        return a < b ? a : b;
+    }
+
     // Bit j set iff byte j of a and b are equal. The test of each byte for zero adds within its
     // low seven bits only, so that no carry crosses into the next byte, which keeps it exact. The
     // multiplication then gathers the eight high bits into the lowest byte.

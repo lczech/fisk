@@ -132,6 +132,16 @@ struct SimdAVX512
         return static_cast<lane_mask>(bits);
     }
 
+    static simd_vector select_lanes(lane_mask mask, simd_vector a, simd_vector b) noexcept
+    {
+        return _mm512_mask_blend_epi64(mask, b, a);
+    }
+
+    static simd_vector min_lanes(simd_vector a, simd_vector b) noexcept
+    {
+        return _mm512_min_epu64(a, b);
+    }
+
     static std::uint64_t compare_eq_bytes_to_bits(simd_vector a, simd_vector b) noexcept
     {
         return _mm512_cmpeq_epi8_mask(a, b);

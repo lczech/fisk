@@ -145,6 +145,25 @@ struct SimdSSE2
         return _mm_cmpeq_epi32(kept, select);
     }
 
+    static simd_vector select_lanes(lane_mask mask, simd_vector a, simd_vector b) noexcept
+    {
+        return _mm_or_si128(_mm_and_si128(mask, a), _mm_andnot_si128(mask, b));
+    }
+
+    // SSE2 has no 64-bit compare. `a` is below `b` if `a - b` borrows, which is the top bit of
+    // `(~a & b) | (~(a ^ b) & (a - b))`. The arithmetic shift of the 32-bit halves and the
+    // shuffle copy that bit to the whole lane.
+    static simd_vector min_lanes(simd_vector a, simd_vector b) noexcept
+    {
+        __m128i const borrow = _mm_or_si128(
+            _mm_andnot_si128(a, b), _mm_andnot_si128(_mm_xor_si128(a, b), _mm_sub_epi64(a, b))
+        );
+        __m128i const below = _mm_shuffle_epi32(
+            _mm_srai_epi32(borrow, 31), _MM_SHUFFLE(3, 3, 1, 1)
+        );
+        return select_lanes(below, a, b);
+    }
+
     static std::uint64_t compare_eq_bytes_to_bits(simd_vector a, simd_vector b) noexcept
     {
         return static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(a, b)));

@@ -133,6 +133,22 @@ struct SimdAVX2
         return _mm256_cmpeq_epi64(kept, select);
     }
 
+    static simd_vector select_lanes(lane_mask mask, simd_vector a, simd_vector b) noexcept
+    {
+        return _mm256_blendv_epi8(b, a, mask);
+    }
+
+    // AVX2 has a signed 64-bit compare only. Flipping the top bit of both values maps the
+    // unsigned order to the signed one.
+    static simd_vector min_lanes(simd_vector a, simd_vector b) noexcept
+    {
+        __m256i const flip = broadcast(std::uint64_t{1} << 63);
+        __m256i const above = _mm256_cmpgt_epi64(
+            _mm256_xor_si256(a, flip), _mm256_xor_si256(b, flip)
+        );
+        return select_lanes(above, b, a);
+    }
+
     static std::uint64_t compare_eq_bytes_to_bits(simd_vector a, simd_vector b) noexcept
     {
         return static_cast<std::uint32_t>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(a, b)));

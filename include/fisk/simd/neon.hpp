@@ -133,6 +133,17 @@ struct SimdNEON
         return vceqq_u64(vandq_u64(vdupq_n_u64(bits), select), select);
     }
 
+    static simd_vector select_lanes(lane_mask mask, simd_vector a, simd_vector b) noexcept
+    {
+        return vbslq_u64(mask, a, b);
+    }
+
+    // Neon has no 64-bit minimum, but an unsigned 64-bit compare.
+    static simd_vector min_lanes(simd_vector a, simd_vector b) noexcept
+    {
+        return select_lanes(vcltq_u64(a, b), a, b);
+    }
+
     // Bit j is set if byte j of `a` equals byte j of `b`. The forms for two and four vectors take
     // as many vectors `a`, followed by as many vectors `b`, and compare them at once, with the
     // bytes numbered through the vectors in order, as if they were one vector of 32 or 64 bytes,

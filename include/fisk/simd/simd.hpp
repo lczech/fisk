@@ -39,7 +39,9 @@ namespace fisk {
 // A `lane_mask` selects lanes in the form native to the arch: a vector with all bits set in the
 // selected lanes and zero in the others, or the mask register of AVX512. lane_mask_from_bits()
 // makes one from bit `j` for lane `j`, the form of compare_eq_bytes_to_bits() for the bytes of two
-// vectors, see SimdVectorValidLanes::lane_mask() (core/types.hpp).
+// vectors, see SimdVectorValidLanes::lane_mask() (core/types.hpp). select_lanes() takes the
+// selected lanes from one vector and the others from a second one. min_lanes() takes the minimum
+// of each lane of two vectors, as unsigned 64-bit values.
 
 /**
  * @brief Concept for a SIMD arch, such as SimdAVX2.
@@ -75,6 +77,8 @@ concept SimdArch = requires(
     Simd::template store_two_bit_codes<false>(v, bytes);
     Simd::template store_two_bit_codes<true>(v, bytes);
     { Simd::lane_mask_from_bits(value) } -> std::same_as<typename Simd::lane_mask>;
+    Simd::select_lanes(mask, v, v);
+    Simd::min_lanes(v, v);
     { Simd::compare_eq_bytes_to_bits(v, v) } -> std::same_as<std::uint64_t>;
 };
 
