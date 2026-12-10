@@ -762,16 +762,18 @@ namespace detail {
  * @brief Shared implementation behind the overloads of
  * for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_simd() and
  * for_each_spaced_kmer_fw_rc_packed_checked_bytewise_simd() below, as
- * for_each_spaced_kmer_fw_rc_packed_bytewise_scalar() (packed_bytewise_scalar.hpp).
+ * for_each_spaced_kmer_fw_rc_packed_bytewise_scalar() (packed_bytewise_scalar.hpp), also for the
+ * `precomputed` SpacedKmerRcValidity.
  */
 template <
     std::size_t ChunkSize, std::size_t MaxCompiledPieces, PackedSequenceType Seq,
-    typename KernelMask, std::size_t N, typename Callback
+    typename KernelMask, std::size_t N, typename Callback, typename... RcValidity
 >
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_fw_rc_packed_bytewise_simd(
     Seq const& seq, std::span<KernelMask, N> kernels,
-    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch, Callback& callback
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch, Callback& callback,
+    RcValidity const&... precomputed
 ) {
     static_assert(N > 0, "Need at least one kernel.");
     std::size_t const span_k
@@ -786,7 +788,8 @@ inline void for_each_spaced_kmer_fw_rc_packed_bytewise_simd(
                     );
                 }
             );
-        }
+        },
+        precomputed...
     );
 }
 

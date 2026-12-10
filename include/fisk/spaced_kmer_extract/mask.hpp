@@ -330,12 +330,21 @@ namespace detail {
  * std::span of masks of fixed size, as a std::span in the order of the masks, for checked input,
  * and `f()` otherwise, as the loops of the spaced k-mers of both strands take them, see
  * for_each_spaced_kmer_packed_bytewise_scalar() (packed_bytewise_scalar.hpp).
+ *
+ * The SpacedKmerRcValidity of the masks is computed here, unless it is given as `precomputed`, a
+ * std::span of the size of the set of masks, such as that of SpacedKmerMaskForms::rc_validity(),
+ * which `f` then gets for checked input instead.
  */
-template <bool Checked, typename MaskOrMasks, typename F>
+template <bool Checked, typename MaskOrMasks, typename F, typename... RcValidity>
 FISK_ALWAYS_INLINE_FOR_EACH
-inline void with_spaced_kmer_rc_validity(MaskOrMasks const& masks, F&& f)
-{
-    if constexpr (Checked) {
+inline void with_spaced_kmer_rc_validity(
+    MaskOrMasks const& masks, F&& f, RcValidity const&... precomputed
+) {
+    static_assert(sizeof...(RcValidity) <= 1, "At most one precomputed rc validity.");
+    if constexpr (Checked && sizeof...(RcValidity) == 1) {
+        (void) masks;
+        f(precomputed...);
+    } else if constexpr (Checked) {
         using Mask = spaced_kmer_mask_of_t<MaskOrMasks>;
         std::array<SpacedKmerRcValidity<Mask::max_span>, spaced_kmer_mask_of<MaskOrMasks>::count>
             rc_validity;
@@ -347,6 +356,7 @@ inline void with_spaced_kmer_rc_validity(MaskOrMasks const& masks, F&& f)
         f(std::span{std::as_const(rc_validity)});
     } else {
         (void) masks;
+        ((void) precomputed, ...);
         f();
     }
 }

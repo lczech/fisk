@@ -781,16 +781,18 @@ namespace detail {
  * for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp), with `span_k` the
  * common span of the masks, so that the chunks overlap by `span_k - 1` nucleotides, and with
  * validity bits, with the SpacedKmerRcValidity of each mask, see with_spaced_kmer_rc_validity()
- * (mask.hpp).
+ * (mask.hpp), computed here, or given as `precomputed`, as for_each_spaced_kmer_fw_rc()
+ * (extraction/for_each.hpp) gives it.
  */
 template <
     std::size_t ChunkSize, std::size_t MaxCompiledPieces, bool SingleMask, PackedSequenceType Seq,
-    typename MaskOrMasks, typename BitExtract, typename Callback
+    typename MaskOrMasks, typename BitExtract, typename Callback, typename... RcValidity
 >
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_fw_rc_packed_bytewise_scalar(
     Seq const& seq, std::size_t span_k, MaskOrMasks const& masks, BitExtract& bit_ext,
-    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch, Callback& callback
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch, Callback& callback,
+    RcValidity const&... precomputed
 ) {
     with_spaced_kmer_rc_validity<PackedSequenceWithValidityType<Seq>>(
         masks, [&](auto const&... rc_validity) FISK_ALWAYS_INLINE_LAMBDA {
@@ -802,7 +804,8 @@ inline void for_each_spaced_kmer_fw_rc_packed_bytewise_scalar(
                     );
                 }
             );
-        }
+        },
+        precomputed...
     );
 }
 

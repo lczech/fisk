@@ -61,51 +61,63 @@ namespace detail {
 
 // The shared implementation of the functions below, for a single mask or a span of masks: with a
 // PackedSequenceWithValidity as `scratch`, the chunks are packed with their validity, and only
-// their valid spaced k-mers are emitted, see for_each_ascii_chunk(). With a `complement` buffer,
-// the spaced k-mers of both strands are emitted, from each chunk with its complement buffer, and
-// with validity, with the SpacedKmerRcValidity of each mask, see with_spaced_kmer_rc_validity()
-// (mask.hpp).
+// their valid spaced k-mers are emitted, see for_each_ascii_chunk().
 template <
     std::size_t ChunkSize, std::size_t MaxCompiledPieces, WordEncoder Encoder,
     PackedSequenceType PackedSequenceChunk, typename MaskOrMasks, typename BitExtract,
-    typename Callback, typename... Complement
+    typename Callback
 >
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_ascii_chunked_scalar(
     std::string_view seq, std::size_t span_k, MaskOrMasks const& masks, Encoder const& encoder,
-    BitExtract& bit_ext, PackedSequenceChunk& scratch, Callback& callback,
-    Complement&... complement
+    BitExtract& bit_ext, PackedSequenceChunk& scratch, Callback& callback
 ) {
-    if constexpr (sizeof...(Complement) == 0) {
-        for_each_ascii_chunk<ChunkSize>(
-            seq, span_k, encoder, scratch, callback,
-            [&](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
-                if constexpr (PackedSequenceWithValidityType<PackedSequenceChunk>) {
-                    for_each_spaced_kmer_packed_checked_bytewise_scalar<MaxCompiledPieces>(
-                        chunk, masks, bit_ext, chunk_func
-                    );
-                } else {
-                    for_each_spaced_kmer_packed_unchecked_bytewise_scalar<MaxCompiledPieces>(
-                        chunk, masks, bit_ext, chunk_func
-                    );
-                }
-            }
-        );
-    } else {
-        with_spaced_kmer_rc_validity<PackedSequenceWithValidityType<PackedSequenceChunk>>(
-            masks, [&](auto const&... rc_validity) FISK_ALWAYS_INLINE_LAMBDA {
-                for_each_ascii_chunk<ChunkSize>(
-                    seq, span_k, encoder, scratch, callback,
-                    [&](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
-                        for_each_spaced_kmer_packed_bytewise_scalar<
-                            MaxCompiledPieces, SpacedKmerMaskType<MaskOrMasks>
-                        >(chunk, span_k, masks, bit_ext, chunk_func, rc_validity...);
-                    },
-                    complement...
+    for_each_ascii_chunk<ChunkSize>(
+        seq, span_k, encoder, scratch, callback,
+        [&](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
+            if constexpr (PackedSequenceWithValidityType<PackedSequenceChunk>) {
+                for_each_spaced_kmer_packed_checked_bytewise_scalar<MaxCompiledPieces>(
+                    chunk, masks, bit_ext, chunk_func
+                );
+            } else {
+                for_each_spaced_kmer_packed_unchecked_bytewise_scalar<MaxCompiledPieces>(
+                    chunk, masks, bit_ext, chunk_func
                 );
             }
-        );
-    }
+        }
+    );
+}
+
+// The same for the spaced k-mers of both strands, from each chunk with its complement buffer, built
+// into `complement_scratch`, and with validity, with the SpacedKmerRcValidity of each mask, see
+// with_spaced_kmer_rc_validity() (mask.hpp), computed here, or given as `precomputed`, as
+// for_each_spaced_kmer_fw_rc() (extraction/for_each.hpp) gives it.
+template <
+    std::size_t ChunkSize, std::size_t MaxCompiledPieces, WordEncoder Encoder,
+    PackedSequenceType PackedSequenceChunk, typename MaskOrMasks, typename BitExtract,
+    typename Callback, typename... RcValidity
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_fw_rc_ascii_chunked_scalar(
+    std::string_view seq, std::size_t span_k, MaskOrMasks const& masks, Encoder const& encoder,
+    BitExtract& bit_ext, PackedSequenceChunk& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback& callback,
+    RcValidity const&... precomputed
+) {
+    with_spaced_kmer_rc_validity<PackedSequenceWithValidityType<PackedSequenceChunk>>(
+        masks, [&](auto const&... rc_validity) FISK_ALWAYS_INLINE_LAMBDA {
+            for_each_ascii_chunk<ChunkSize>(
+                seq, span_k, encoder, scratch, callback,
+                [&](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
+                    for_each_spaced_kmer_packed_bytewise_scalar<
+                        MaxCompiledPieces, SpacedKmerMaskType<MaskOrMasks>
+                    >(chunk, span_k, masks, bit_ext, chunk_func, rc_validity...);
+                },
+                complement_scratch
+            );
+        },
+        precomputed...
+    );
 }
 
 } // namespace detail
@@ -367,9 +379,9 @@ inline void for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar(
     PackedSequence<Encoder::encoding, Encoder::layout>& scratch,
     ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
 ) {
-    detail::for_each_spaced_kmer_ascii_chunked_scalar<ChunkSize, MaxCompiledPieces>(
+    detail::for_each_spaced_kmer_fw_rc_ascii_chunked_scalar<ChunkSize, MaxCompiledPieces>(
         seq, detail::check_spaced_kmer_span<Mask::max_span>(mask.span_k), mask, encoder, bit_ext,
-        scratch, callback, complement_scratch
+        scratch, complement_scratch, callback
     );
 }
 
@@ -393,9 +405,9 @@ inline void for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar(
     ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
 ) {
     static_assert(N > 0, "Need at least one mask.");
-    detail::for_each_spaced_kmer_ascii_chunked_scalar<ChunkSize, MaxCompiledPieces>(
+    detail::for_each_spaced_kmer_fw_rc_ascii_chunked_scalar<ChunkSize, MaxCompiledPieces>(
         seq, detail::common_spaced_kmer_span<Mask::max_span>(masks), masks, encoder, bit_ext,
-        scratch, callback, complement_scratch
+        scratch, complement_scratch, callback
     );
 }
 
@@ -477,9 +489,9 @@ inline void for_each_spaced_kmer_fw_rc_ascii_checked_chunked_scalar(
     PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>& scratch,
     ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
 ) {
-    detail::for_each_spaced_kmer_ascii_chunked_scalar<ChunkSize, MaxCompiledPieces>(
+    detail::for_each_spaced_kmer_fw_rc_ascii_chunked_scalar<ChunkSize, MaxCompiledPieces>(
         seq, detail::check_spaced_kmer_span<Mask::max_span>(mask.span_k), mask, encoder, bit_ext,
-        scratch, callback, complement_scratch
+        scratch, complement_scratch, callback
     );
 }
 
@@ -503,9 +515,9 @@ inline void for_each_spaced_kmer_fw_rc_ascii_checked_chunked_scalar(
     ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
 ) {
     static_assert(N > 0, "Need at least one mask.");
-    detail::for_each_spaced_kmer_ascii_chunked_scalar<ChunkSize, MaxCompiledPieces>(
+    detail::for_each_spaced_kmer_fw_rc_ascii_chunked_scalar<ChunkSize, MaxCompiledPieces>(
         seq, detail::common_spaced_kmer_span<Mask::max_span>(masks), masks, encoder, bit_ext,
-        scratch, callback, complement_scratch
+        scratch, complement_scratch, callback
     );
 }
 

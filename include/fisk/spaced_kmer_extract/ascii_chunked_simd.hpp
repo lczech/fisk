@@ -49,52 +49,66 @@ namespace fisk {
 namespace detail {
 
 // The shared implementation of the functions below, see
-// for_each_spaced_kmer_ascii_chunked_scalar() (ascii_chunked_scalar.hpp), also for the
-// `complement` buffer of the spaced k-mers of both strands.
+// for_each_spaced_kmer_ascii_chunked_scalar() (ascii_chunked_scalar.hpp).
 template <
     std::size_t ChunkSize, std::size_t MaxCompiledPieces, WordEncoder Encoder,
-    PackedSequenceType PackedSequenceChunk, typename KernelMask, std::size_t N, typename Callback,
-    typename... Complement
+    PackedSequenceType PackedSequenceChunk, typename KernelMask, std::size_t N, typename Callback
 >
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_ascii_chunked_simd(
     std::string_view seq, std::span<KernelMask, N> kernels, Encoder const& encoder,
-    PackedSequenceChunk& scratch, Callback& callback, Complement&... complement
+    PackedSequenceChunk& scratch, Callback& callback
 ) {
     static_assert(N > 0, "Need at least one kernel.");
-    if constexpr (sizeof...(Complement) == 0) {
-        for_each_ascii_chunk<ChunkSize>(
-            seq, common_spaced_kmer_span<std::remove_const_t<KernelMask>::max_span>(kernels),
-            encoder, scratch, callback,
-            [&](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
-                if constexpr (PackedSequenceWithValidityType<PackedSequenceChunk>) {
-                    for_each_spaced_kmer_packed_checked_bytewise_simd<MaxCompiledPieces>(
-                        chunk, kernels, chunk_func
-                    );
-                } else {
-                    for_each_spaced_kmer_packed_unchecked_bytewise_simd<MaxCompiledPieces>(
-                        chunk, kernels, chunk_func
-                    );
-                }
-            }
-        );
-    } else {
-        std::size_t const span_k
-            = common_spaced_kmer_span<std::remove_const_t<KernelMask>::max_span>(kernels);
-        with_spaced_kmer_rc_validity<PackedSequenceWithValidityType<PackedSequenceChunk>>(
-            kernels, [&](auto const&... rc_validity) FISK_ALWAYS_INLINE_LAMBDA {
-                for_each_ascii_chunk<ChunkSize>(
-                    seq, span_k, encoder, scratch, callback,
-                    [&](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
-                        for_each_spaced_kmer_packed_bytewise_simd<MaxCompiledPieces>(
-                            chunk, span_k, kernels, chunk_func, rc_validity...
-                        );
-                    },
-                    complement...
+    for_each_ascii_chunk<ChunkSize>(
+        seq, common_spaced_kmer_span<std::remove_const_t<KernelMask>::max_span>(kernels),
+        encoder, scratch, callback,
+        [&](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
+            if constexpr (PackedSequenceWithValidityType<PackedSequenceChunk>) {
+                for_each_spaced_kmer_packed_checked_bytewise_simd<MaxCompiledPieces>(
+                    chunk, kernels, chunk_func
+                );
+            } else {
+                for_each_spaced_kmer_packed_unchecked_bytewise_simd<MaxCompiledPieces>(
+                    chunk, kernels, chunk_func
                 );
             }
-        );
-    }
+        }
+    );
+}
+
+// The same for the spaced k-mers of both strands, see
+// for_each_spaced_kmer_fw_rc_ascii_chunked_scalar() (ascii_chunked_scalar.hpp), also for the
+// `precomputed` SpacedKmerRcValidity.
+template <
+    std::size_t ChunkSize, std::size_t MaxCompiledPieces, WordEncoder Encoder,
+    PackedSequenceType PackedSequenceChunk, typename KernelMask, std::size_t N, typename Callback,
+    typename... RcValidity
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_fw_rc_ascii_chunked_simd(
+    std::string_view seq, std::span<KernelMask, N> kernels, Encoder const& encoder,
+    PackedSequenceChunk& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback& callback,
+    RcValidity const&... precomputed
+) {
+    static_assert(N > 0, "Need at least one kernel.");
+    std::size_t const span_k
+        = common_spaced_kmer_span<std::remove_const_t<KernelMask>::max_span>(kernels);
+    with_spaced_kmer_rc_validity<PackedSequenceWithValidityType<PackedSequenceChunk>>(
+        kernels, [&](auto const&... rc_validity) FISK_ALWAYS_INLINE_LAMBDA {
+            for_each_ascii_chunk<ChunkSize>(
+                seq, span_k, encoder, scratch, callback,
+                [&](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
+                    for_each_spaced_kmer_packed_bytewise_simd<MaxCompiledPieces>(
+                        chunk, span_k, kernels, chunk_func, rc_validity...
+                    );
+                },
+                complement_scratch
+            );
+        },
+        precomputed...
+    );
 }
 
 } // namespace detail
@@ -347,8 +361,8 @@ inline void for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd(
     PackedSequence<Encoder::encoding, Encoder::layout>& scratch,
     ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
 ) {
-    detail::for_each_spaced_kmer_ascii_chunked_simd<ChunkSize, MaxCompiledPieces>(
-        seq, kernels, encoder, scratch, callback, complement_scratch
+    detail::for_each_spaced_kmer_fw_rc_ascii_chunked_simd<ChunkSize, MaxCompiledPieces>(
+        seq, kernels, encoder, scratch, complement_scratch, callback
     );
 }
 
@@ -371,8 +385,8 @@ inline void for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd(
     // A copy of the kernel of the caller, so that the loop can keep its values in registers: with
     // a reference, it would have to reload them after each store, which might change them.
     std::array<SpacedKmerMask<L, Kernel, MaxSpan>, 1> const kernels{{kernel}};
-    detail::for_each_spaced_kmer_ascii_chunked_simd<ChunkSize, MaxCompiledPieces>(
-        seq, std::span{kernels}, encoder, scratch, callback, complement_scratch
+    detail::for_each_spaced_kmer_fw_rc_ascii_chunked_simd<ChunkSize, MaxCompiledPieces>(
+        seq, std::span{kernels}, encoder, scratch, complement_scratch, callback
     );
 }
 
@@ -455,8 +469,8 @@ inline void for_each_spaced_kmer_fw_rc_ascii_checked_chunked_simd(
     PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>& scratch,
     ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
 ) {
-    detail::for_each_spaced_kmer_ascii_chunked_simd<ChunkSize, MaxCompiledPieces>(
-        seq, kernels, encoder, scratch, callback, complement_scratch
+    detail::for_each_spaced_kmer_fw_rc_ascii_chunked_simd<ChunkSize, MaxCompiledPieces>(
+        seq, kernels, encoder, scratch, complement_scratch, callback
     );
 }
 
@@ -479,8 +493,8 @@ inline void for_each_spaced_kmer_fw_rc_ascii_checked_chunked_simd(
     // A copy of the kernel of the caller, so that the loop can keep its values in registers: with
     // a reference, it would have to reload them after each store, which might change them.
     std::array<SpacedKmerMask<L, Kernel, MaxSpan>, 1> const kernels{{kernel}};
-    detail::for_each_spaced_kmer_ascii_chunked_simd<ChunkSize, MaxCompiledPieces>(
-        seq, std::span{kernels}, encoder, scratch, callback, complement_scratch
+    detail::for_each_spaced_kmer_fw_rc_ascii_chunked_simd<ChunkSize, MaxCompiledPieces>(
+        seq, std::span{kernels}, encoder, scratch, complement_scratch, callback
     );
 }
 
