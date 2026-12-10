@@ -19,8 +19,8 @@ using namespace fisk;
 // The extraction of the spaced k-mers of both strands from checked input by the loop of
 // packed_bytewise_simd.hpp, for spans up to 32, see test_packed_bytewise_simd_checked.cpp for the
 // forward spaced k-mers. The tests of both strands are split into this file, _unchecked.cpp,
-// _ranges.cpp, _wide_checked.cpp, _wide_unchecked.cpp and _wide_pieces.cpp, so that each compiles
-// with less memory.
+// _actg.cpp, _kernels.cpp, _ranges.cpp, _wide_checked.cpp, _wide_unchecked.cpp, _wide_actg.cpp,
+// _wide_block_shift.cpp and _wide_pieces.cpp, so that each compiles with less memory.
 
 // =================================================================================================
 //     Helpers

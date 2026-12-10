@@ -146,8 +146,9 @@ inline std::vector<SpacedEvent> forward_spaced_events(std::vector<SpacedFwRcEven
 //     Masks
 // -------------------------------------------------------------------------------------------------
 
-// A random mask of the given span, which keeps the first and the last position, and with `weight`,
-// at most that many positions in all, else each position with probability one half.
+// A random mask of the given span, which keeps the first and the last position, and the others
+// with probability one half, or with a `weight` of at least 2, at most `weight - 2` others at
+// random positions, so that it keeps at most `weight` positions in all.
 inline std::string random_fw_rc_mask(
     fisk::Splitmix64& rng, std::size_t span_k, std::size_t weight = 0
 ) {
@@ -157,7 +158,7 @@ inline std::string random_fw_rc_mask(
             c = (rng.get_uint64() & 1u) ? '1' : '0';
         }
     } else {
-        for (std::size_t i = 0; i < weight; ++i) {
+        for (std::size_t i = 2; i < weight; ++i) {
             mask[rng.get_uint64() % span_k] = '1';
         }
     }
@@ -232,7 +233,7 @@ inline std::vector<std::vector<std::string>> const& fw_rc_mask_sets()
 // with at most 32 kept positions, alone and in sets of three; masks that keep the first and the
 // last position, and next to them a second one at one end only; and masks that keep the positions
 // at the ends of the pieces of 28, from the start, or from the end, which the rc strand reads in
-// the opposite order.
+// the opposite order. The spans of the last two kinds cover each residue modulo 4.
 inline std::vector<std::vector<std::string>> const& fw_rc_wide_mask_sets()
 {
     static std::vector<std::vector<std::string>> const sets = [] {
@@ -250,7 +251,9 @@ inline std::vector<std::vector<std::string>> const& fw_rc_wide_mask_sets()
                 random_fw_rc_mask(rng, span_k, 2 + rng.get_uint64() % 31)
             });
         }
-        for (std::size_t const span_k : std::initializer_list<std::size_t>{33, 57, 61, 86, 128}) {
+        for (std::size_t const span_k : std::initializer_list<std::size_t>{
+            33, 57, 59, 61, 63, 86, 115, 128
+        }) {
             std::string const ends = std::string("1").append(span_k - 2, '0').append("1");
             std::string head = ends;
             head[1] = '1';
@@ -259,7 +262,9 @@ inline std::vector<std::vector<std::string>> const& fw_rc_wide_mask_sets()
             out.push_back({head});
             out.push_back({tail, head, ends});
         }
-        for (std::size_t const span_k : std::initializer_list<std::size_t>{60, 86, 113}) {
+        for (std::size_t const span_k : std::initializer_list<std::size_t>{
+            59, 60, 63, 86, 113, 115
+        }) {
             std::string from_start(span_k, '0');
             std::string from_end(span_k, '0');
             for (std::size_t const i : std::initializer_list<std::size_t>{
@@ -278,6 +283,48 @@ inline std::vector<std::vector<std::string>> const& fw_rc_wide_mask_sets()
         return out;
     }();
     return sets;
+}
+
+// Sets of 5 and 6 masks of spans up to 32, more than the at most 4 masks of the other checks:
+// random ones, and masks with their mirror images.
+inline std::vector<std::vector<std::string>> const& fw_rc_many_mask_sets()
+{
+    static std::vector<std::vector<std::string>> const sets = [] {
+        std::vector<std::vector<std::string>> out;
+        fisk::Splitmix64 rng(14107);
+        for (std::size_t const span_k : std::initializer_list<std::size_t>{4, 11, 29, 31, 32}) {
+            for (std::size_t const n : std::initializer_list<std::size_t>{5, 6}) {
+                std::vector<std::string> masks;
+                for (std::size_t i = 0; i < n; ++i) {
+                    masks.push_back(random_fw_rc_mask(rng, span_k));
+                }
+                out.push_back(std::move(masks));
+            }
+        }
+        out.push_back({"1100101", "1010011", "1110111", "1101011", "1100001", "1000011"});
+        out.push_back({
+            std::string("11").append(27, '0').append("1"),
+            std::string("1").append(27, '0').append("11"),
+            std::string(30, '1'), std::string("1").append(28, '0').append("1"),
+            std::string("111").append(26, '0').append("1")
+        });
+        return out;
+    }();
+    return sets;
+}
+
+// The single masks of a set of mask sets, for the checks of the masks alone and with their mirror
+// image.
+inline std::vector<std::string> fw_rc_single_masks(
+    std::vector<std::vector<std::string>> const& mask_sets
+) {
+    std::vector<std::string> out;
+    for (auto const& mask_strings : mask_sets) {
+        if (mask_strings.size() == 1) {
+            out.push_back(mask_strings.front());
+        }
+    }
+    return out;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -866,6 +913,71 @@ inline void check_spaced_fw_rc_ranges(
                     });
                 }
             }
+        }
+    }
+}
+
+// Checks the loops with the sets of 5 and 6 masks of fw_rc_many_mask_sets() against the oracle,
+// unchecked or checked, under the conventions of `E` and `L`, through a std::span of fixed size
+// with `mask_idx`: the SIMD loop with the kernel `Kernel`, or the scalar loop with the bit loop for
+// `Kernel` void. The other checks hand on at most 4 masks, see collect_spaced_fw_rc_scalar().
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Kernel = void>
+inline void check_spaced_fw_rc_many_masks()
+{
+    auto const seqs = Checked
+        ? fw_rc_checked_spaced_sequences(false)
+        : fw_rc_unchecked_spaced_sequences(false);
+    auto const with_span = [](auto const& range, auto const& f) {
+        using T = typename std::remove_cvref_t<decltype(range)>::value_type;
+        if (range.size() == 5) {
+            f(std::span<T const, 5>(range.data(), 5));
+        } else if (range.size() == 6) {
+            f(std::span<T const, 6>(range.data(), 6));
+        } else {
+            EXPECT_TRUE(false);
+        }
+    };
+    for (auto const& mask_strings : fw_rc_many_mask_sets()) {
+        auto const masks = fisk::make_spaced_kmer_masks<L, kNarrowMaxSpan>(mask_strings);
+        std::size_t const span_k = mask_strings.front().size();
+        for (std::size_t i = 0; i < seqs.size(); ++i) {
+            auto const expected = oracle_spaced_fw_rc_events<E, L>(seqs[i], mask_strings, Checked);
+            with_fw_rc_view<E, L, Checked>(
+                seqs[i], 32 * (i % 3) + 4 * (i % 2), i % 2 == 1, [&](auto const& view, auto&) {
+                    if constexpr (std::is_void_v<Kernel>) {
+                        with_span(masks, [&](auto mask_span) {
+                            check_spaced_fw_rc_events(
+                                collect_spaced_fw_rc_forms<E, L, Checked, false>(
+                                    [&](auto const& callback) {
+                                        run_spaced_fw_rc_scalar<
+                                            fisk::kDefaultMaxCompiledPieces, false
+                                        >(view, mask_span, fisk::bit_extract_bit_loop, callback);
+                                    }
+                                ).front(),
+                                expected
+                            );
+                        });
+                    } else {
+                        using Simd = typename Kernel::simd_arch;
+                        auto const kernels = fisk::make_spaced_kmer_kernels<Kernel>(masks);
+                        std::size_t const positions = seqs[i].size() < span_k
+                            ? 0 : seqs[i].size() - span_k + 1;
+                        with_span(kernels, [&](auto kernel_span) {
+                            constexpr std::size_t N = decltype(kernel_span)::extent;
+                            check_spaced_fw_rc_events(
+                                collect_spaced_fw_rc_vector_events<Simd, E, L, Checked>(
+                                    N, positions, [&](auto const& callback) {
+                                        run_spaced_fw_rc_simd<fisk::kDefaultMaxCompiledPieces>(
+                                            view, kernel_span, callback
+                                        );
+                                    }
+                                ),
+                                expected
+                            );
+                        });
+                    }
+                }
+            );
         }
     }
 }

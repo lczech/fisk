@@ -287,6 +287,20 @@ static void check_rc_validity()
             ).validity_pieces,
             expected
         );
+        EXPECT_EQ(
+            make_spaced_kmer_rc_validity(
+                make_spaced_kmer_kernel<BitExtractKernelBlockShift<SimdScalar>>(mask)
+            ).validity_pieces,
+            expected
+        );
+#if defined(FISK_HAS_BMI2)
+        EXPECT_EQ(
+            make_spaced_kmer_rc_validity(
+                make_spaced_kmer_kernel<BitExtractKernelPext>(mask)
+            ).validity_pieces,
+            expected
+        );
+#endif
     }
 }
 

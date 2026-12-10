@@ -16,8 +16,8 @@ using namespace fisk;
 // The extraction of the spaced k-mers of both strands from checked input by the loop of
 // packed_bytewise_scalar.hpp, for spans up to 32, see test_packed_bytewise_scalar_checked.cpp for
 // the forward spaced k-mers. The tests of both strands are split into this file, _unchecked.cpp,
-// _actg.cpp, _extractors.cpp, _wide_checked.cpp and _wide_unchecked.cpp, so that each compiles
-// with less memory.
+// _actg.cpp, _extractors.cpp, _wide_checked.cpp, _wide_checked_ranges.cpp and _wide_unchecked.cpp,
+// so that each compiles with less memory.
 
 // =================================================================================================
 //     Helpers
@@ -94,4 +94,10 @@ TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, CheckedRanges)
     std::vector<std::size_t> const spans = {1, 5, 16, 29, 31, 32};
     check_spaced_fw_rc_ranges<Encoding::kACGT, Layout::kMSB, true>(fw_rc, seqs, spans);
     check_spaced_fw_rc_ranges<Encoding::kACGT, Layout::kLSB, true>(fw_rc, seqs, spans);
+}
+
+TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, CheckedManyMasks)
+{
+    check_spaced_fw_rc_many_masks<Encoding::kACGT, Layout::kMSB, true>();
+    check_spaced_fw_rc_many_masks<Encoding::kACGT, Layout::kLSB, true>();
 }

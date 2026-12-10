@@ -717,20 +717,6 @@ inline std::vector<std::vector<std::string>> const& fw_rc_chunked_wide_mask_sets
     return sets;
 }
 
-// The single masks of a set of mask sets, for the checks of the masks alone and with their mirror
-// image.
-inline std::vector<std::string> fw_rc_single_masks(
-    std::vector<std::vector<std::string>> const& mask_sets
-) {
-    std::vector<std::string> out;
-    for (auto const& mask_strings : mask_sets) {
-        if (mask_strings.size() == 1) {
-            out.push_back(mask_strings.front());
-        }
-    }
-    return out;
-}
-
 // The chunk sizes of the checks: for packed input, the multiples of 32 of one, two, and three
 // blocks of the loops, and the default; for ASCII input also chunks of fewer nucleotides than the
 // span, and of sizes that are not a multiple of 32. The sequences of the checks span several chunks

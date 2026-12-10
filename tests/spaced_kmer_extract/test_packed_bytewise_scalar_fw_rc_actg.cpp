@@ -14,8 +14,8 @@
 using namespace fisk;
 
 // The extraction of the spaced k-mers of both strands by the loop of packed_bytewise_scalar.hpp
-// with the ACTG encoding, for spans up to 32, see test_packed_bytewise_scalar_fw_rc_checked.cpp:
-// checked in one layout and unchecked in the other.
+// with the ACTG encoding, see test_packed_bytewise_scalar_fw_rc_checked.cpp and _wide_checked.cpp:
+// checked in one layout and unchecked in the other, for spans up to 32 and above.
 
 // =================================================================================================
 //     Helpers
@@ -29,6 +29,13 @@ static constexpr auto fw_rc = [](auto const& view, std::vector<std::string> cons
     return collect_spaced_fw_rc_scalar<kNarrowMaxSpan>(
         view, mask_strings, as_is, bit_extract_bit_loop
     );
+};
+
+// The same for spans above 32.
+static constexpr auto fw_rc_wide = [](
+    auto const& view, std::vector<std::string> const& mask_strings
+) {
+    return collect_spaced_fw_rc_scalar<128>(view, mask_strings, as_is, bit_extract_bit_loop);
 };
 
 // =================================================================================================
@@ -46,5 +53,19 @@ TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, UncheckedActgLsb)
 {
     check_spaced_fw_rc_oracle<Encoding::kACTG, Layout::kLSB, false>(
         fw_rc, fw_rc_mask_sets(), fw_rc_unchecked_spaced_sequences(false)
+    );
+}
+
+TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, CheckedWideActgLsb)
+{
+    check_spaced_fw_rc_oracle<Encoding::kACTG, Layout::kLSB, true>(
+        fw_rc_wide, fw_rc_wide_mask_sets(), fw_rc_checked_spaced_sequences(true)
+    );
+}
+
+TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, UncheckedWideActgMsb)
+{
+    check_spaced_fw_rc_oracle<Encoding::kACTG, Layout::kMSB, false>(
+        fw_rc_wide, fw_rc_wide_mask_sets(), fw_rc_unchecked_spaced_sequences(true)
     );
 }

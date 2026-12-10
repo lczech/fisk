@@ -83,3 +83,9 @@ TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, UncheckedRanges)
     check_spaced_fw_rc_ranges<Encoding::kACGT, Layout::kMSB, false>(fw_rc, seqs, spans);
     check_spaced_fw_rc_ranges<Encoding::kACGT, Layout::kLSB, false>(fw_rc, seqs, spans);
 }
+
+TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, UncheckedManyMasks)
+{
+    check_spaced_fw_rc_many_masks<Encoding::kACGT, Layout::kMSB, false>();
+    check_spaced_fw_rc_many_masks<Encoding::kACGT, Layout::kLSB, false>();
+}

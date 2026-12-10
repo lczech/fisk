@@ -15,7 +15,8 @@ using namespace fisk;
 
 // The extraction of the spaced k-mers of both strands from checked input by the loop of
 // packed_bytewise_scalar.hpp, for spans above 32, see
-// test_packed_bytewise_scalar_fw_rc_checked.cpp.
+// test_packed_bytewise_scalar_fw_rc_checked.cpp, and _wide_checked_ranges.cpp for the comparison
+// with the forward loop and the ranges.
 
 // =================================================================================================
 //     Helpers
@@ -47,18 +48,6 @@ static constexpr auto fw_rc_five_pieces = [](
     );
 };
 
-// The single masks of fw_rc_wide_mask_sets(), for the checks of the invalid characters.
-static std::vector<std::string> wide_single_masks()
-{
-    std::vector<std::string> out;
-    for (auto const& mask_strings : fw_rc_wide_mask_sets()) {
-        if (mask_strings.size() == 1) {
-            out.push_back(mask_strings.front());
-        }
-    }
-    return out;
-}
-
 // =================================================================================================
 //     Tests
 // =================================================================================================
@@ -89,17 +78,25 @@ TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, CheckedWideCompiledPieces)
 
 TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, CheckedWideNStressMsb)
 {
-    check_spaced_fw_rc_n_stress<Encoding::kACGT, Layout::kMSB>(fw_rc, wide_single_masks());
+    check_spaced_fw_rc_n_stress<Encoding::kACGT, Layout::kMSB>(
+        fw_rc, fw_rc_single_masks(fw_rc_wide_mask_sets())
+    );
 }
 
 TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, CheckedWideNStressLsb)
 {
-    check_spaced_fw_rc_n_stress<Encoding::kACGT, Layout::kLSB>(fw_rc, wide_single_masks());
+    check_spaced_fw_rc_n_stress<Encoding::kACGT, Layout::kLSB>(
+        fw_rc, fw_rc_single_masks(fw_rc_wide_mask_sets())
+    );
 }
 
 TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, CheckedWideSymmetry)
 {
+    auto const seqs = fw_rc_checked_spaced_sequences(true);
     check_spaced_fw_rc_symmetry<Encoding::kACGT, Layout::kMSB, true>(
-        fw_rc, fw_rc_wide_mask_sets(), fw_rc_checked_spaced_sequences(true)
+        fw_rc, fw_rc_wide_mask_sets(), seqs
+    );
+    check_spaced_fw_rc_symmetry<Encoding::kACGT, Layout::kLSB, true>(
+        fw_rc, fw_rc_wide_mask_sets(), seqs
     );
 }
