@@ -28,6 +28,7 @@
 #include "fisk/core/kmer_hash.hpp"
 #include "fisk/core/char_encoder.hpp"
 #include "fisk/core/types.hpp"
+#include "fisk/core/kmer_callback.hpp"
 
 // Bit extraction
 #include "fisk/bit_extract/bit_extract.hpp"
@@ -43,6 +44,8 @@
 #include "fisk/kmer_extract/ascii_rolling_simd.hpp"
 #include "fisk/kmer_extract/ascii_reextract_scalar.hpp"
 #include "fisk/kmer_extract/ascii_chunked_scalar.hpp"
+#include "fisk/kmer_extract/ascii_chunked_simd.hpp"
+#include "fisk/kmer_extract/ascii_chunked.hpp"
 #include "fisk/kmer_extract/packed_bytewise_scalar.hpp"
 #include "fisk/kmer_extract/packed_bytewise_simd.hpp"
 #include "fisk/kmer_extract/packed_rolling_scalar.hpp"
@@ -51,9 +54,14 @@
 #include "fisk/spaced_kmer_extract/mask.hpp"
 #include "fisk/spaced_kmer_extract/ascii_rolling_scalar.hpp"
 #include "fisk/spaced_kmer_extract/ascii_rolling_simd.hpp"
+#include "fisk/spaced_kmer_extract/ascii_chunked_scalar.hpp"
+#include "fisk/spaced_kmer_extract/ascii_chunked_simd.hpp"
 #include "fisk/spaced_kmer_extract/packed_bytewise_scalar.hpp"
 #include "fisk/spaced_kmer_extract/packed_bytewise_simd.hpp"
 
 // Extraction with the estimate
+#include "fisk/extraction/estimate.hpp"
+#include "fisk/extraction/kmer_estimate.hpp"
+#include "fisk/extraction/spaced_kmer_estimate.hpp"
 #include "fisk/extraction/spaced_kmer_mask_forms.hpp"
 #include "fisk/extraction/for_each.hpp"
