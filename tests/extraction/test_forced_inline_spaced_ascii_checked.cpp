@@ -4,13 +4,13 @@
 #include "extraction/forced_inline_common.hpp"
 
 // =================================================================================================
-//     Spaced K-mers from ASCII
+//     Spaced K-mers from ASCII, Checked
 // =================================================================================================
 
-TEST(ForcedInline, SpacedKmerCandidatesAscii)
+// The candidates for unchecked input are in test_forced_inline_spaced_ascii_unchecked.cpp.
+TEST(ForcedInline, SpacedKmerCandidatesAsciiChecked)
 {
     check_spaced_kmer_candidates<kAscii, kChecked, kAcgt, kMsb>();
-    check_spaced_kmer_candidates<kAscii, kUnchecked, kAcgt, kMsb>();
 }
 
 TEST(ForcedInline, SpacedKmerLoops)

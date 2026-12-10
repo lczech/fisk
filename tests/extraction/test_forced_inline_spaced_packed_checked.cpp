@@ -4,11 +4,11 @@
 #include "extraction/forced_inline_common.hpp"
 
 // =================================================================================================
-//     Spaced K-mers from Packed Sequences
+//     Spaced K-mers from Packed Sequences, Checked
 // =================================================================================================
 
-TEST(ForcedInline, SpacedKmerCandidatesPacked)
+// The candidates for unchecked input are in test_forced_inline_spaced_packed_unchecked.cpp.
+TEST(ForcedInline, SpacedKmerCandidatesPackedChecked)
 {
     check_spaced_kmer_candidates<kPacked, kChecked, kAcgt, kMsb>();
-    check_spaced_kmer_candidates<kPacked, kUnchecked, kAcgt, kMsb>();
 }
