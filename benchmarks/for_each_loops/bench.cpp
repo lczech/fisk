@@ -13,6 +13,7 @@
 #include "fisk/sequence_pack/pack_sequence.hpp"
 #include "for_each_loops/bench.hpp"
 #include "microbench.hpp"
+#include "rc_baselines.hpp"
 
 using namespace fisk;
 
@@ -109,6 +110,40 @@ static void bench_for_each_case_(
         bench(names[3], [&](std::size_t i) {
             return packed_unchecked(input.packed_unchecked[i], arg, sink_buffer);
         })
+    );
+    write_csv_rows(csv_os, suite_title, case_label, results, kSinkName);
+}
+
+// Time the loops of one case of the canonical suites, as bench_for_each_case_(): those from ASCII
+// and from packed input, checked, named `names`, and the `baselines`, made by bench() on the index
+// of the sequence. All of them hand the same values to the sink, which is compared.
+template <typename Arg, typename Ascii, typename Packed, typename... Baselines>
+static void bench_for_each_canonical_case_(
+    ForEachLoopsInput_ const& input,
+    SinkBuffer& sink_buffer,
+    std::string const& suite_title,
+    std::string const& case_label,
+    std::array<std::string, 2> const& names,
+    std::size_t span,
+    Arg const& arg,
+    Ascii ascii,
+    Packed packed,
+    std::ostream& csv_os,
+    Baselines const&... baselines
+) {
+    Microbench<std::size_t> suite(suite_title);
+    suite.units_fn([&input, span](std::size_t i) {
+        return static_cast<double>(input.ascii[i].size() - span + 1);
+    });
+    auto const results = suite.run(
+        input.indices,
+        bench(names[0], [&](std::size_t i) {
+            return ascii(input.ascii[i], arg, sink_buffer);
+        }),
+        bench(names[1], [&](std::size_t i) {
+            return packed(input.packed_checked[i], arg, sink_buffer);
+        }),
+        baselines...
     );
     write_csv_rows(csv_os, suite_title, case_label, results, kSinkName);
 }
@@ -237,4 +272,115 @@ void bench_for_each_spaced_kmer_multi(
         run_var_spaced_kmer_packed_checked_multi_vectors,
         run_var_spaced_kmer_packed_unchecked_multi_vectors, csv_os
     );
+}
+
+void bench_for_each_kmer_canonical(
+    std::vector<InputSequence> const& sequences,
+    std::ostream& csv_os
+) {
+    std::string const suite_title = "for_each_kmer_canonical";
+    std::cout << "\n=== for_each canonical k-mers ===\n";
+    write_csv_header(csv_os);
+
+    ForEachLoopsInput_ const input(sequences);
+
+    // The buffer of the Write sink, see sink.hpp; Sum and Barrier ignore it. The buffers of the
+    // two passes, for the longest sequence.
+    auto sink_buffer = make_sink_buffer();
+    TwoPassesBuffers two_passes_buffers(std::max_element(
+        sequences.begin(), sequences.end(), [](auto const& a, auto const& b) {
+            return a.size() < b.size();
+        }
+    )->size());
+
+    // The common sizes of k, as bench_for_each_kmer().
+    for (std::size_t const k : std::array<std::size_t, 2>{ 21, 31 }) {
+        std::string_view const none;
+        std::array<std::string, 2> const names = {
+            for_each_kmer_canonical_algorithm_name<
+                InputCheck::kChecked, Encoding::kACGT, Layout::kLSB
+            >(none, k),
+            for_each_kmer_canonical_algorithm_name(ForEachPackedChecked{}, k)
+        };
+        std::string const k_label = ";k=" + std::to_string(k);
+        bench_for_each_canonical_case_(
+            input, sink_buffer, suite_title, "callback=scalars" + k_label, names, k, k,
+            run_var_kmer_canonical_ascii_checked, run_var_kmer_canonical_packed_checked, csv_os,
+            bench("rolling_both_strands", [&](std::size_t i) {
+                return run_var_kmer_canonical_rolling_both_strands(input.ascii[i], k, sink_buffer);
+            }),
+            bench("rc_per_kmer", [&](std::size_t i) {
+                return run_var_kmer_canonical_rc_per_kmer(input.ascii[i], k, sink_buffer);
+            }),
+            bench("two_passes", [&](std::size_t i) {
+                return run_var_kmer_canonical_two_passes(
+                    input.ascii[i], k, two_passes_buffers, sink_buffer
+                );
+            })
+        );
+        bench_for_each_canonical_case_(
+            input, sink_buffer, suite_title, "callback=vectors" + k_label, names, k, k,
+            run_var_kmer_canonical_ascii_checked_vectors,
+            run_var_kmer_canonical_packed_checked_vectors, csv_os
+        );
+    }
+}
+
+void bench_for_each_spaced_kmer_canonical(
+    std::vector<InputSequence> const& sequences,
+    std::vector<std::string> const& single_masks,
+    std::ostream& csv_os
+) {
+    std::string const suite_title = "for_each_spaced_kmer_canonical";
+    std::cout << "\n=== for_each canonical spaced k-mers ===\n";
+    write_csv_header(csv_os);
+
+    ForEachLoopsInput_ const input(sequences);
+
+    // The buffer of the Write sink, see sink.hpp; Sum and Barrier ignore it. The buffers of the
+    // two passes, for the longest sequence.
+    auto sink_buffer = make_sink_buffer();
+    TwoPassesBuffers two_passes_buffers(std::max_element(
+        sequences.begin(), sequences.end(), [](auto const& a, auto const& b) {
+            return a.size() < b.size();
+        }
+    )->size());
+
+    for (std::size_t m = 0; m < single_masks.size(); ++m) {
+        ForEachCanonicalMask const mask(single_masks[m]);
+        std::string_view const none;
+        std::array<std::string, 2> const names = {
+            for_each_spaced_kmer_canonical_algorithm_name<
+                CanonicalValidity::kBothStrands, InputCheck::kChecked, Encoding::kACGT,
+                Layout::kLSB
+            >(none, mask.mask_forms),
+            for_each_spaced_kmer_canonical_algorithm_name<CanonicalValidity::kBothStrands>(
+                ForEachPackedChecked{}, mask.mask_forms
+            )
+        };
+        std::string const mask_label = ";mask=" + std::to_string(m);
+        bench_for_each_canonical_case_(
+            input, sink_buffer, suite_title, "callback=scalars" + mask_label, names, mask.span,
+            mask.mask_forms, run_var_spaced_kmer_canonical_ascii_checked,
+            run_var_spaced_kmer_canonical_packed_checked, csv_os,
+            bench("naive_both_strands", [&](std::size_t i) {
+                return run_var_spaced_kmer_canonical_naive_both_strands(
+                    input.ascii[i], mask, sink_buffer
+                );
+            }),
+            bench("by_hand", [&](std::size_t i) {
+                return run_var_spaced_kmer_canonical_by_hand(input.ascii[i], mask, sink_buffer);
+            }),
+            bench("two_passes", [&](std::size_t i) {
+                return run_var_spaced_kmer_canonical_two_passes(
+                    input.ascii[i], mask, two_passes_buffers, sink_buffer
+                );
+            })
+        );
+        bench_for_each_canonical_case_(
+            input, sink_buffer, suite_title, "callback=vectors" + mask_label, names, mask.span,
+            mask.mask_forms, run_var_spaced_kmer_canonical_ascii_checked_vectors,
+            run_var_spaced_kmer_canonical_packed_checked_vectors, csv_os
+        );
+    }
 }

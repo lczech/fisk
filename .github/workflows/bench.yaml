@@ -170,7 +170,8 @@ jobs:
       - name: Check the output files
         run: |
           for name in sys_info.txt log.txt for_each_kmer.csv for_each_spaced_kmer_single.csv \
-              for_each_spaced_kmer_multi.csv for_each_scaling.csv genome_sweep.csv \
+              for_each_spaced_kmer_multi.csv for_each_kmer_canonical.csv \
+              for_each_spaced_kmer_canonical.csv for_each_scaling.csv genome_sweep.csv \
               genome_sweep_log.txt human_genome.csv; do
             if [ -z "$(find "${OUTPUT_DIR}" -name "$name" -size +0)" ]; then
               echo "Missing or empty: $name" >&2

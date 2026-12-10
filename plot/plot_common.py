@@ -448,7 +448,8 @@ CALLBACK_FORMS = ("scalars", "vectors")
 CALLBACK_SUITE_PREFIXES = ("kmer_extract_", "spaced_kmer_extract_")
 CALLBACK_SUITES = {
     "kmer_clark", "genome_sweep", "for_each_scaling", "for_each_kmer",
-    "for_each_spaced_kmer_single", "for_each_spaced_kmer_multi",
+    "for_each_spaced_kmer_single", "for_each_spaced_kmer_multi", "for_each_kmer_canonical",
+    "for_each_spaced_kmer_canonical",
 }
 
 # The suites without a callback: the bit extraction, the character encoders, the packing, and the
@@ -646,6 +647,8 @@ CASE_FIELDS = {
     "for_each_kmer": {"callback": set(CALLBACK_FORMS), "k": int},
     "for_each_spaced_kmer_single": {"callback": set(CALLBACK_FORMS), "mask": int},
     "for_each_spaced_kmer_multi": {"callback": set(CALLBACK_FORMS), "mask_set": int},
+    "for_each_kmer_canonical": {"callback": set(CALLBACK_FORMS), "k": int},
+    "for_each_spaced_kmer_canonical": {"callback": set(CALLBACK_FORMS), "mask": int},
     "for_each_scaling": {"callback": set(CALLBACK_FORMS), "length": int},
     "genome_sweep": {
         "input": {"ascii", "packed"},
@@ -1720,6 +1723,8 @@ SUITE_UNIT_NOUN = {
     "for_each_kmer"      : "k-mers",
     "for_each_spaced_kmer_single": "spaced k-mers",
     "for_each_spaced_kmer_multi" : "positions",
+    "for_each_kmer_canonical"    : "k-mers",
+    "for_each_spaced_kmer_canonical": "spaced k-mers",
     "for_each_scaling"   : "k-mers",
     "kmer_clark"         : "positions",
     "duohash_single"     : "spaced k-mers",
@@ -1820,6 +1825,9 @@ SUITE_TITLES = {
     "for_each_kmer"      : "k-mers through for_each_kmer()",
     "for_each_spaced_kmer_single": "Spaced k-mers through for_each_spaced_kmer()",
     "for_each_spaced_kmer_multi" : "Spaced k-mers through for_each_spaced_kmer()",
+    "for_each_kmer_canonical"    : "Canonical k-mers through for_each_kmer_canonical()",
+    "for_each_spaced_kmer_canonical": "Canonical spaced k-mers through "
+                                      "for_each_spaced_kmer_canonical()",
     "for_each_scaling"   : "k-mers and spaced k-mers from ASCII over the input length, k = 31 and "
                            "one mask of W22L31",
     "genome_sweep"       : "k-mers and spaced k-mers of the human genome, checked, k = 31 and "

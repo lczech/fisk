@@ -464,6 +464,12 @@ int main(int argc, char **argv)
         { "for_each_spaced_kmer_multi", [&](std::ostream& os) {
             bench_for_each_spaced_kmer_multi(sequences, single_masks, multi_masks, os);
         } },
+        { "for_each_kmer_canonical", [&](std::ostream& os) {
+            bench_for_each_kmer_canonical(sequences, os);
+        } },
+        { "for_each_spaced_kmer_canonical", [&](std::ostream& os) {
+            bench_for_each_spaced_kmer_canonical(sequences, single_masks, os);
+        } },
         { "for_each_scaling", [&](std::ostream& os) {
             bench_for_each_scaling(
                 std::stoull(opts.scaling_max_length), std::stod(opts.n_prob),
