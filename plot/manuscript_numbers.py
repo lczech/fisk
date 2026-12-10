@@ -88,6 +88,7 @@ from plot_common import (
     unit_noun_for_suite,
     variant_label,
 )
+from plot_genome_sweep import check_estimate
 from plot_human_genome import load as load_human_genome
 
 # The SIMD archs of the variants of the wrappers, in order of their width, and Neon.
@@ -575,6 +576,9 @@ def genome_time(directory, kind, inp, form="scalars"):
               & (df["benchmark"] == name)]
     if len(rows) != 1:
         raise SystemExit(f"{directory}/genome_sweep.csv: not one {name} row of {kind} from {inp}")
+    if kind != "pack":
+        estimate = fields[rows.index[0]]["estimate"]
+        check_estimate(f"{directory}/genome_sweep.csv", kind, inp, estimate)
     return rows["ns_per_op"].iloc[0]
 
 
