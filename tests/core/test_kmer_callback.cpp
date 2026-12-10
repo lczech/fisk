@@ -474,7 +474,7 @@ static void check_spaced_fw_rc_strand_validity_dispatch()
         FwRcCall call;
         FwRcCall const full{7, 3, kFwWord, kRcWord, kNone, bits};
         auto const invoke = [&](auto&& callback) {
-            detail::invoke_spaced_kmer_fw_rc_strand_validity_callback<E, L, SingleMask>(
+            detail::invoke_spaced_kmer_fw_rc_callback<E, L, SingleMask>(
                 callback, 3, 7, kFwWord, kRcWord, StrandValidity{bits}
             );
         };

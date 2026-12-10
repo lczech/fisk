@@ -137,7 +137,7 @@ inline void emit_spaced_kmers_fw_rc_packed_bytewise_scalar(
                 | (rc_valid(mask_idx) ? StrandValidity::kRcStrandValid : 0)
             );
             if (bits != 0) {
-                invoke_spaced_kmer_fw_rc_strand_validity_callback<E, L, SingleMask>(
+                invoke_spaced_kmer_fw_rc_callback<E, L, SingleMask>(
                     callback, mask_idx, pos, fw_word, rc_word, StrandValidity{bits}
                 );
             }

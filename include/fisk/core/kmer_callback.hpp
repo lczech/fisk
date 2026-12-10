@@ -649,92 +649,52 @@ namespace detail {
 
 /**
  * @brief Invoke a fw_rc spaced k-mer extraction callback with the spaced k-mers of two raw words,
- * of the forward and the reverse complement strand, with optional shorthands for a single mask.
+ * of the forward and the reverse complement strand, followed by the strands that are valid for
+ * checked input, with optional shorthands for a single mask.
  *
  * Accepts `callback(pos, mask_idx, fw_spaced_kmer, rc_spaced_kmer)`, and, when `SingleMask` is
  * true, also the shorthands `callback(pos, fw_spaced_kmer, rc_spaced_kmer)` and
  * `callback(fw_spaced_kmer, rc_spaced_kmer)`, see SpacedKmerFwRcCallback, for the reasons given in
- * invoke_spaced_kmer_callback().
+ * invoke_spaced_kmer_callback(). For checked input, each form takes the StrandValidity
+ * `strand_validity` last, see SpacedKmerFwRcStrandValidityCallback; the word of an invalid strand
+ * can be any spaced k-mer.
  */
-template <Encoding E, Layout L, bool SingleMask, typename Callback>
+template <Encoding E, Layout L, bool SingleMask, typename Callback, typename... Validity>
 FISK_ALWAYS_INLINE
 inline void invoke_spaced_kmer_fw_rc_callback(
     Callback&& callback, std::size_t mask_idx, std::size_t pos, std::uint64_t fw_raw,
-    std::uint64_t rc_raw
+    std::uint64_t rc_raw, Validity... strand_validity
 ) {
     check_callback_parameters<Callback>();
     using Value = SpacedKmer<E, L>;
-    auto const fw_value = spaced_kmer_cast_unchecked<E, L>(fw_raw);
-    auto const rc_value = spaced_kmer_cast_unchecked<E, L>(rc_raw);
-    if constexpr (std::invocable<Callback, std::size_t, std::size_t, Value const&, Value const&>) {
-        callback(pos, mask_idx, fw_value, rc_value);
-    } else if constexpr (
-        SingleMask && std::invocable<Callback, std::size_t, Value const&, Value const&>
-    ) {
-        callback(pos, fw_value, rc_value);
-    } else if constexpr (SingleMask && std::invocable<Callback, Value const&, Value const&>) {
-        callback(fw_value, rc_value);
-    } else if constexpr (SingleMask) {
-        static_assert(
-            SpacedKmerFwRcCallback<Callback, E, L, SingleMask>,
-            "Callback must be callable as callback(pos, mask_idx, fw_value, rc_value), "
-            "callback(pos, fw_value, rc_value), or callback(fw_value, rc_value)."
-        );
-    } else {
-        static_assert(
-            SpacedKmerFwRcCallback<Callback, E, L, SingleMask>,
-            "Callback must be callable as callback(pos, mask_idx, fw_value, rc_value). The "
-            "shorthands callback(pos, fw_value, rc_value) and callback(fw_value, rc_value) are "
-            "only available for a single mask (known at compile time), since with multiple masks "
-            "the mask index must be explicit."
-        );
-    }
-}
-
-/**
- * @brief Invoke a fw_rc spaced k-mer extraction callback for checked input with the spaced k-mers
- * of two raw words, of the forward and the reverse complement strand, and the strands that are
- * valid, with optional shorthands for a single mask.
- *
- * Accepts `callback(pos, mask_idx, fw_spaced_kmer, rc_spaced_kmer, strand_validity)`, and, when
- * `SingleMask` is true, also the shorthands without `mask_idx`, and without `mask_idx` and `pos`,
- * see SpacedKmerFwRcStrandValidityCallback. The word of an invalid strand can be any spaced k-mer.
- */
-template <Encoding E, Layout L, bool SingleMask, typename Callback>
-FISK_ALWAYS_INLINE
-inline void invoke_spaced_kmer_fw_rc_strand_validity_callback(
-    Callback&& callback, std::size_t mask_idx, std::size_t pos, std::uint64_t fw_raw,
-    std::uint64_t rc_raw, StrandValidity strand_validity
-) {
-    check_callback_parameters<Callback>();
-    using Value = SpacedKmer<E, L>;
-    using SV = StrandValidity;
     auto const fw_value = spaced_kmer_cast_unchecked<E, L>(fw_raw);
     auto const rc_value = spaced_kmer_cast_unchecked<E, L>(rc_raw);
     if constexpr (
-        std::invocable<Callback, std::size_t, std::size_t, Value const&, Value const&, SV>
+        std::invocable<Callback, std::size_t, std::size_t, Value const&, Value const&, Validity...>
     ) {
-        callback(pos, mask_idx, fw_value, rc_value, strand_validity);
+        callback(pos, mask_idx, fw_value, rc_value, strand_validity...);
     } else if constexpr (
-        SingleMask && std::invocable<Callback, std::size_t, Value const&, Value const&, SV>
+        SingleMask && std::invocable<Callback, std::size_t, Value const&, Value const&, Validity...>
     ) {
-        callback(pos, fw_value, rc_value, strand_validity);
-    } else if constexpr (SingleMask && std::invocable<Callback, Value const&, Value const&, SV>) {
-        callback(fw_value, rc_value, strand_validity);
+        callback(pos, fw_value, rc_value, strand_validity...);
+    } else if constexpr (
+        SingleMask && std::invocable<Callback, Value const&, Value const&, Validity...>
+    ) {
+        callback(fw_value, rc_value, strand_validity...);
     } else if constexpr (SingleMask) {
         static_assert(
-            SpacedKmerFwRcStrandValidityCallback<Callback, E, L, SingleMask>,
-            "Callback must be callable as callback(pos, mask_idx, fw_value, rc_value, "
-            "strand_validity), callback(pos, fw_value, rc_value, strand_validity), or "
-            "callback(fw_value, rc_value, strand_validity)."
+            dependent_false_v<SingleMask>,
+            "Callback must be callable as callback(pos, mask_idx, fw_value, rc_value), "
+            "callback(pos, fw_value, rc_value), or callback(fw_value, rc_value), each followed by "
+            "strand_validity for checked input."
         );
     } else {
         static_assert(
-            SpacedKmerFwRcStrandValidityCallback<Callback, E, L, SingleMask>,
-            "Callback must be callable as callback(pos, mask_idx, fw_value, rc_value, "
-            "strand_validity). The shorthands without mask_idx are only available for a single "
-            "mask (known at compile time), since with multiple masks the mask index must be "
-            "explicit."
+            dependent_false_v<SingleMask>,
+            "Callback must be callable as callback(pos, mask_idx, fw_value, rc_value), followed by "
+            "strand_validity for checked input. The shorthands without mask_idx are only available "
+            "for a single mask (known at compile time), since with multiple masks the mask index "
+            "must be explicit."
         );
     }
 }
