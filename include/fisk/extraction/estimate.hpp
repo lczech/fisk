@@ -73,6 +73,13 @@ inline std::string input_check_name(InputCheck input_check)
     return (input_check == InputCheck::kChecked) ? "checked" : "unchecked";
 }
 
+// The strands in the names of the candidates of both strands, see KmerFwRcEstimate: those of the
+// canonical k-mers, or those of the k-mers of both strands.
+inline std::string candidate_strands_name(bool canonical)
+{
+    return canonical ? "canonical" : "fw_rc";
+}
+
 // The name of a SIMD arch in the names of the candidates.
 template <SimdArch Simd>
 inline std::string simd_arch_name()
