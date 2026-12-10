@@ -845,7 +845,7 @@ inline void for_each_spaced_kmer_fw_rc_packed_bytewise_scalar(
  *                  mask of each piece of `mask`, see
  *                  for_each_spaced_kmer_packed_unchecked_bytewise_scalar().
  * @param complement_scratch Reusable temporary storage for the complement buffers of this call.
- * @param callback  Callback functor, called with each spaced k-mer and its reverse complement.
+ * @param callback  Callback functor, called with each forward spaced k-mer and its rc spaced k-mer.
  */
 template <
     std::size_t ChunkSize = kDefaultPackedChunkSize,
@@ -959,9 +959,9 @@ inline void for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(
  * strand, see above: the forward spaced k-mer is valid if the positions that the mask keeps are
  * valid by the validity bits of `seq`, as for
  * for_each_spaced_kmer_packed_checked_bytewise_scalar(), and the rc spaced k-mer if the mirrored
- * positions are, see SpacedKmerRcValidity. The two can
- * differ for a mask that is not its own mirror image. The pairs where at least one strand is valid
- * are emitted, and the callback receives their StrandValidity as well. It may be called as
+ * positions are, see SpacedKmerRcValidity. The two can differ for a mask that is not its own
+ * mirror image. The pairs where at least one strand is valid are emitted, and the callback
+ * receives their StrandValidity as well. It may be called as
  * `callback(pos, mask_idx, fw_spaced_kmer, rc_spaced_kmer, strand_validity)`,
  * `callback(pos, fw_spaced_kmer, rc_spaced_kmer, strand_validity)`, or
  * `callback(fw_spaced_kmer, rc_spaced_kmer, strand_validity)`; see

@@ -76,7 +76,10 @@ inline std::string for_each_kmer_estimate_name()
  * algorithms that the estimate can choose.
  *
  * The k-mers are handed out in order of their positions. The function can run on several threads
- * at once; ASCII input is packed chunk by chunk into a buffer per thread.
+ * at once; ASCII input is packed chunk by chunk into a buffer per thread, see
+ * ascii_chunked_buffer(). For ASCII input, the callback hence must not call a function that uses
+ * this buffer, such as this one; the functions in kmer_extract/ take a buffer of the caller for
+ * nested calls.
  *
  * @tparam C InputCheck: kChecked skips the k-mers with invalid characters; kUnchecked trusts the
  *         input to be valid.
@@ -214,7 +217,8 @@ inline std::string for_each_kmer_fw_rc_estimate_name()
  * on several threads at once; ASCII input is packed chunk by chunk into a buffer per thread, see
  * ascii_chunked_buffer(), and the complement of each chunk is built into another, see
  * complement_chunk_buffer(). The callback hence must not call a function that uses these
- * buffers, such as this one.
+ * buffers, such as this one; the functions in kmer_extract/ take buffers of the caller for nested
+ * calls.
  *
  * @tparam C InputCheck: kChecked skips the k-mers with invalid characters; kUnchecked trusts the
  *         input to be valid.
@@ -487,6 +491,9 @@ inline std::string for_each_spaced_kmer_estimate_name()
  * masks differs between the algorithms: the scalar loops hand out the spaced k-mers of all masks
  * at one position before going on to the next position, while the SIMD loops hand out those of
  * one mask for a whole vector of positions, then those of the next mask for the same positions.
+ * As for for_each_kmer(), ASCII input is packed chunk by chunk into a buffer per thread, so that
+ * the callback must not call a function that uses this buffer, such as this one, for ASCII input;
+ * the functions in spaced_kmer_extract/ take a buffer of the caller for nested calls.
  * The callback is compiled for each algorithm that the estimate can choose, and each number of
  * masks up to the `MaxMasks` of the SpacedKmerMaskForms; a smaller `MaxMasks`, such as the number
  * of masks that are used, hence shortens the compile time.
@@ -690,7 +697,7 @@ concept SpacedKmerFwRcInputCheckCallback =
  * see SpacedKmerFwRcVectorCallback and SpacedKmerFwRcVectorValidLanesCallback. The SIMD algorithms
  * then hand it their vectors, and else their pairs one by one, see for_each_valid_lane_fw_rc().
  * The order of the pairs, and the compile time, are as for for_each_spaced_kmer(), and the buffers
- * as for for_each_kmer_fw_rc().
+ * as for for_each_kmer_fw_rc(), with the functions in spaced_kmer_extract/ for nested calls.
  *
  * @tparam C InputCheck: kChecked hands out the pairs of spaced k-mers where at least one strand
  *         has valid characters at the kept positions; kUnchecked trusts the input to be valid.

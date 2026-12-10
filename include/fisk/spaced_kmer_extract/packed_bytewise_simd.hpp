@@ -807,8 +807,9 @@ inline void for_each_spaced_kmer_fw_rc_packed_bytewise_simd(
  * `callback(pos, mask_idx, fw_spaced_kmers, rc_spaced_kmers, valid_count)`, or, for a single
  * kernel, also as `callback(pos, fw_spaced_kmers, rc_spaced_kmers, valid_count)`, see
  * SpacedKmerFwRcVectorCallback: lane `j` of `fw_spaced_kmers` holds the spaced k-mer of kernel
- * `mask_idx` at position `pos + j`, and lane `j` of `rc_spaced_kmers` its reverse complement, for
- * `j < valid_count`. The single pairs can be taken out with for_each_valid_lane_fw_rc().
+ * `mask_idx` at position `pos + j`, and lane `j` of `rc_spaced_kmers` the rc spaced k-mer of the
+ * same window, for `j < valid_count`. The single pairs can be taken out with
+ * for_each_valid_lane_fw_rc().
  *
  * As each chunk ends a run of the loop, the last vector of every chunk can have fewer valid lanes
  * than the arch has lanes. As `ChunkSize` is a multiple of 32, each chunk ends on a whole vector,
