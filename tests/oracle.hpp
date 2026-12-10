@@ -162,14 +162,19 @@ inline std::vector<ExpectedKmer> oracle_kmers_all_windows(std::string_view seq, 
     return out;
 }
 
+// The windows of `windows` that consist of nucleotides only, those with a value, in order.
+inline std::vector<ExpectedKmer> oracle_drop_invalid(std::vector<ExpectedKmer> windows)
+{
+    std::erase_if(windows, [](ExpectedKmer const& e) { return !e.value.has_value(); });
+    return windows;
+}
+
 // Only the windows of length k in `seq` that consist of nucleotides only, in order. This is what
 // the validating extractors emit: every window that overlaps an invalid character is skipped.
 template <fisk::Encoding E, fisk::Layout L>
 inline std::vector<ExpectedKmer> oracle_kmers_skipping_invalid(std::string_view seq, std::size_t k)
 {
-    auto out = oracle_kmers_all_windows<E, L>(seq, k);
-    std::erase_if(out, [](ExpectedKmer const& e) { return !e.value.has_value(); });
-    return out;
+    return oracle_drop_invalid(oracle_kmers_all_windows<E, L>(seq, k));
 }
 
 // The reverse complement of every window of length k in `seq`, in order, valid or not: the window
@@ -196,9 +201,7 @@ template <fisk::Encoding E, fisk::Layout L>
 inline std::vector<ExpectedKmer> oracle_rc_kmers_skipping_invalid(
     std::string_view seq, std::size_t k
 ) {
-    auto out = oracle_rc_kmers_all_windows<E, L>(seq, k);
-    std::erase_if(out, [](ExpectedKmer const& e) { return !e.value.has_value(); });
-    return out;
+    return oracle_drop_invalid(oracle_rc_kmers_all_windows<E, L>(seq, k));
 }
 
 // =================================================================================================

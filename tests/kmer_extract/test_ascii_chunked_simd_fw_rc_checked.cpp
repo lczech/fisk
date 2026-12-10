@@ -43,3 +43,12 @@ TEST(KmerExtractAsciiChunkedSimdFwRc, NeonChecked)
     check_fw_rc_ascii_simd<SimdNEON, true>();
 }
 #endif
+
+// The encoder is independent of the arch of the loop, see
+// check_fw_rc_ascii_simd_encoder_of_other_arch().
+#if defined(FISK_HAS_SSE2) && defined(FISK_HAS_AVX2)
+TEST(KmerExtractAsciiChunkedSimdFwRc, CheckedEncoderOfOtherArch)
+{
+    check_fw_rc_ascii_simd_encoder_of_other_arch<SimdAVX2, SimdSSE2, true>();
+}
+#endif

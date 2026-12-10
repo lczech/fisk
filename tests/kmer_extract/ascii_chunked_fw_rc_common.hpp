@@ -33,12 +33,6 @@
 //     Scalar
 // -------------------------------------------------------------------------------------------------
 
-// The scratch of the functions for unchecked or checked input, `Checked`.
-template <fisk::Encoding E, fisk::Layout L, bool Checked>
-using FwRcAsciiScratch = std::conditional_t<
-    Checked, fisk::PackedSequenceWithValidity<E, L>, fisk::PackedSequence<E, L>
->;
-
 // The function for unchecked or checked input, `Checked`, called as `run(seq, k, encoder,
 // callback, scratch...)`: the overload with the thread-local buffers without `scratch`, and the
 // one that takes the scratch and the complement buffer otherwise.
@@ -61,20 +55,23 @@ inline constexpr auto fw_rc_ascii_scalar_run = [](
 // The function for unchecked or checked input, `Checked`, as a `collect` for the checks of
 // kmer_extract/common.hpp, in both callback forms. It also runs with a scratch and a complement
 // buffer of its own, which all calls share, so that they are reused for sequences of every length
-// and every k, and gives the k-mers of the thread-local ones.
+// and every k, and gives the k-mers of the thread-local ones, and the buffers hold its last chunk
+// after, see FwRcChunkedBuffers (complement_views.hpp).
 template <bool Checked>
 inline constexpr auto fw_rc_ascii_scalar = []<
     fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize
 >(std::string const& seq, std::size_t k) {
-    static FwRcAsciiScratch<E, L, Checked> scratch;
-    static fisk::ComplementScratch<E, L> complement_scratch;
+    static FwRcChunkedBuffers<E, L, Checked, false> buffers;
     fisk::WordEncoderButterfly<E, L> const encoder;
     auto const& run = fw_rc_ascii_scalar_run<Checked, ChunkSize>;
     std::vector<FwRcKmers> runs(3);
     run(seq, k, encoder, FwRcKmerCollector<E, L>{&runs[0]});
     runs[1].with_positions = false;
     run(seq, k, encoder, FwRcKmerValueCollector<E, L>{&runs[1]});
-    run(seq, k, encoder, FwRcKmerCollector<E, L>{&runs[2]}, scratch, complement_scratch);
+    buffers.apply([&](auto&... b) {
+        run(seq, k, encoder, FwRcKmerCollector<E, L>{&runs[2]}, b...);
+    });
+    buffers.template check<ChunkSize>(seq, k);
     EXPECT_TRUE(runs[2] == runs[0]);
     return runs;
 };
@@ -125,29 +122,36 @@ inline constexpr auto fw_rc_ascii_simd_run = [](
 
 // The function of the arch `Simd` for unchecked or checked input, `Checked`, as a `collect` for the
 // checks of kmer_extract/common.hpp: with the vectors as they come, which follow each other without
-// gaps for chunk sizes that are multiples of 32, and with the pairs of single k-mers of their valid
+// gaps for chunk sizes that are multiples of 32, and start at a multiple of the lanes from the
+// start of each chunk for all chunk sizes, and with the pairs of single k-mers of their valid
 // lanes, in both callback forms. It also runs with buffers of its own, as fw_rc_ascii_scalar does.
 template <fisk::SimdArch Simd, bool Checked>
 inline constexpr auto fw_rc_ascii_simd = []<
     fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize
 >(std::string const& seq, std::size_t k) {
-    static FwRcAsciiScratch<E, L, Checked> scratch;
-    static fisk::ComplementScratch<E, L> complement_scratch;
+    static FwRcChunkedBuffers<E, L, Checked, false> buffers;
     fisk::WordEncoderButterfly<E, L> const encoder;
     auto const& run = fw_rc_ascii_simd_run<Simd, Checked, ChunkSize>;
     std::size_t const num_kmers = seq.size() >= k ? seq.size() - k + 1 : 0;
     bool const check_shape = ChunkSize % 32 == 0;
     std::size_t next_pos = 0;
     std::vector<FwRcKmers> runs(4);
-    run(seq, k, encoder, FwRcVectorCollector<Simd>{&runs[0], &next_pos, num_kmers, check_shape});
+    run(
+        seq, k, encoder,
+        FwRcVectorCollector<Simd>{&runs[0], &next_pos, num_kmers, check_shape, ChunkSize}
+    );
     run(seq, k, encoder, FwRcLaneCallback<FwRcKmerCollector<E, L>>{{&runs[1]}});
     runs[2].with_positions = false;
     run(seq, k, encoder, FwRcLaneCallback<FwRcKmerValueCollector<E, L>>{{&runs[2]}});
     next_pos = 0;
-    run(
-        seq, k, encoder, FwRcVectorCollector<Simd>{&runs[3], &next_pos, num_kmers, check_shape},
-        scratch, complement_scratch
-    );
+    buffers.apply([&](auto&... b) {
+        run(
+            seq, k, encoder,
+            FwRcVectorCollector<Simd>{&runs[3], &next_pos, num_kmers, check_shape, ChunkSize},
+            b...
+        );
+    });
+    buffers.template check<ChunkSize>(seq, k);
     EXPECT_TRUE(runs[3] == runs[0]);
     return runs;
 };
@@ -181,7 +185,9 @@ inline constexpr auto forward_ascii_simd = []<
 
 // All checks of kmer_extract/common.hpp for the function `collect` for unchecked or checked input,
 // `Checked`, and the forward function `forward`, see check_fw_rc_chunked_all() and
-// check_fw_rc_chunked_forward_unchanged().
+// check_fw_rc_chunked_forward_unchanged(), and the checks against the oracle also on the sequences
+// with invalid characters of the forward functions, see chunked_invalid_sequences(), with bytes
+// from the whole range.
 template <bool Checked, typename Collect, typename Forward>
 inline void check_fw_rc_ascii(Collect const& collect, Forward const& forward)
 {
@@ -189,6 +195,14 @@ inline void check_fw_rc_ascii(Collect const& collect, Forward const& forward)
     using fisk::Layout;
     using ChunkSizes = FwRcAsciiChunkSizes;
     check_fw_rc_chunked_all<Checked, ChunkSizes>(collect);
+    for (auto const& seq : chunked_invalid_sequences()) {
+        check_fw_rc_chunked_sequence<Encoding::kACGT, Layout::kMSB, Checked, ChunkSizes>(
+            seq, collect
+        );
+        check_fw_rc_chunked_sequence<Encoding::kACTG, Layout::kLSB, Checked, ChunkSizes>(
+            seq, collect
+        );
+    }
     check_fw_rc_chunked_forward_unchanged<Encoding::kACGT, Layout::kMSB, Checked, ChunkSizes>(
         collect, forward
     );
@@ -197,25 +211,69 @@ inline void check_fw_rc_ascii(Collect const& collect, Forward const& forward)
     );
 }
 
-// The checks above for the scalar function and for the function of the arch `Simd`, and a nested
-// call of each, with a scratch and a complement buffer of its own, see
-// check_fw_rc_chunked_nested().
+// The nested call and the buffers of the scalar function for unchecked or checked input,
+// `Checked`, under the conventions of `E` and `L`, with the chunk size `ChunkSize`, see
+// check_fw_rc_chunked_nested() and check_fw_rc_chunked_buffers().
+template <bool Checked, fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize>
+inline void check_fw_rc_ascii_scalar_buffers()
+{
+    auto const run = [](
+        std::string const& seq, std::size_t k, auto const& callback, auto&... buffers
+    ) {
+        fisk::WordEncoderButterfly<E, L> const encoder;
+        fw_rc_ascii_scalar_run<Checked, ChunkSize>(seq, k, encoder, callback, buffers...);
+    };
+    FwRcChunkedBuffers<E, L, Checked, false> buffers;
+    buffers.apply([&](auto&... b) {
+        check_fw_rc_chunked_nested<E, L, Checked>(run, b...);
+    });
+    check_fw_rc_chunked_buffers<E, L, Checked, false, ChunkSize>(run);
+}
+
+// The same for the function of the arch `Simd`.
+template <
+    fisk::SimdArch Simd, bool Checked, fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize
+>
+inline void check_fw_rc_ascii_simd_buffers()
+{
+    auto const run = [](
+        std::string const& seq, std::size_t k, auto const& callback, auto&... buffers
+    ) {
+        fisk::WordEncoderButterfly<E, L> const encoder;
+        fw_rc_ascii_simd_run<Simd, Checked, ChunkSize>(
+            seq, k, encoder, FwRcLaneCallback<std::remove_cvref_t<decltype(callback)>>{callback},
+            buffers...
+        );
+    };
+    FwRcChunkedBuffers<E, L, Checked, false> buffers;
+    buffers.apply([&](auto&... b) {
+        check_fw_rc_chunked_nested<E, L, Checked>(run, b...);
+    });
+    check_fw_rc_chunked_buffers<E, L, Checked, false, ChunkSize>(run);
+}
+
+// The checks above for the scalar function and for the function of the arch `Simd`: through
+// check_fw_rc_ascii(), the nested call and the buffers with ACGT in kMSB with chunks of 32
+// nucleotides, and with ACTG in kLSB with chunks of 7, and the call form without a chunk size,
+// see check_fw_rc_chunked_default_chunk_size().
 template <bool Checked>
 inline void check_fw_rc_ascii_scalar()
 {
     using fisk::Encoding;
     using fisk::Layout;
     check_fw_rc_ascii<Checked>(fw_rc_ascii_scalar<Checked>, forward_ascii_scalar<Checked>);
-
-    FwRcAsciiScratch<Encoding::kACGT, Layout::kMSB, Checked> scratch;
-    fisk::ComplementScratch<Encoding::kACGT, Layout::kMSB> complement_scratch;
-    check_fw_rc_chunked_nested<Encoding::kACGT, Layout::kMSB, Checked>(
-        [](std::string const& seq, std::size_t k, auto const& callback, auto&... buffers) {
-            fisk::WordEncoderButterfly<Encoding::kACGT, Layout::kMSB> const encoder;
-            fw_rc_ascii_scalar_run<Checked, 32>(seq, k, encoder, callback, buffers...);
-        },
-        scratch, complement_scratch
-    );
+    check_fw_rc_ascii_scalar_buffers<Checked, Encoding::kACGT, Layout::kMSB, 32>();
+    check_fw_rc_ascii_scalar_buffers<Checked, Encoding::kACTG, Layout::kLSB, 7>();
+    check_fw_rc_chunked_default_chunk_size<
+        Encoding::kACGT, Layout::kMSB, Checked, fisk::kDefaultAsciiChunkSize
+    >([](std::string const& seq, std::size_t k, auto const& callback) {
+        fisk::WordEncoderButterfly<Encoding::kACGT, Layout::kMSB> const encoder;
+        if constexpr (Checked) {
+            fisk::for_each_kmer_fw_rc_ascii_checked_chunked_scalar(seq, k, encoder, callback);
+        } else {
+            fisk::for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(seq, k, encoder, callback);
+        }
+    });
 }
 
 template <fisk::SimdArch Simd, bool Checked>
@@ -224,17 +282,40 @@ inline void check_fw_rc_ascii_simd()
     using fisk::Encoding;
     using fisk::Layout;
     check_fw_rc_ascii<Checked>(fw_rc_ascii_simd<Simd, Checked>, forward_ascii_simd<Simd, Checked>);
+    check_fw_rc_ascii_simd_buffers<Simd, Checked, Encoding::kACGT, Layout::kMSB, 32>();
+    check_fw_rc_ascii_simd_buffers<Simd, Checked, Encoding::kACTG, Layout::kLSB, 7>();
+    check_fw_rc_chunked_default_chunk_size<
+        Encoding::kACGT, Layout::kMSB, Checked, fisk::kDefaultAsciiChunkSize
+    >([](std::string const& seq, std::size_t k, auto const& callback) {
+        fisk::WordEncoderButterfly<Encoding::kACGT, Layout::kMSB> const encoder;
+        FwRcLaneCallback<std::remove_cvref_t<decltype(callback)>> const lanes{callback};
+        if constexpr (Checked) {
+            fisk::for_each_kmer_fw_rc_ascii_checked_chunked_simd<Simd>(seq, k, encoder, lanes);
+        } else {
+            fisk::for_each_kmer_fw_rc_ascii_unchecked_chunked_simd<Simd>(seq, k, encoder, lanes);
+        }
+    });
+}
 
-    FwRcAsciiScratch<Encoding::kACGT, Layout::kMSB, Checked> scratch;
-    fisk::ComplementScratch<Encoding::kACGT, Layout::kMSB> complement_scratch;
-    check_fw_rc_chunked_nested<Encoding::kACGT, Layout::kMSB, Checked>(
-        [](std::string const& seq, std::size_t k, auto const& callback, auto&... buffers) {
-            fisk::WordEncoderButterfly<Encoding::kACGT, Layout::kMSB> const encoder;
-            fw_rc_ascii_simd_run<Simd, Checked, 32>(
-                seq, k, encoder,
-                FwRcLaneCallback<std::remove_cvref_t<decltype(callback)>>{callback}, buffers...
-            );
-        },
-        scratch, complement_scratch
-    );
+// The encoder is independent of the arch of the loop: the word encoder of the arch `EncoderSimd`
+// packs the chunks for the function of the arch `Simd` for unchecked or checked input, `Checked`,
+// as in the forward test KmerExtractAsciiChunkedSimd.UncheckedEncoderOfOtherArch, on the sequences
+// of the forward checks, see chunked_test_sequences() and chunked_invalid_sequences().
+template <fisk::SimdArch Simd, fisk::SimdArch EncoderSimd, bool Checked>
+inline void check_fw_rc_ascii_simd_encoder_of_other_arch()
+{
+    constexpr fisk::Encoding E = fisk::Encoding::kACGT;
+    constexpr fisk::Layout L = fisk::Layout::kMSB;
+    fisk::WordEncoderDirect<E, L, EncoderSimd> const encoder;
+    for (auto const* seqs : {&chunked_test_sequences(), &chunked_invalid_sequences()}) {
+        for (auto const& seq : *seqs) {
+            for (std::size_t const k : {std::size_t{1}, std::size_t{15}, std::size_t{31}}) {
+                std::vector<FwRcKmers> runs(1);
+                fw_rc_ascii_simd_run<Simd, Checked, 32>(
+                    seq, k, encoder, FwRcLaneCallback<FwRcKmerCollector<E, L>>{{&runs[0]}}
+                );
+                check_fw_rc_oracle_for_k<E, L, Checked>(seq, k, runs);
+            }
+        }
+    }
 }

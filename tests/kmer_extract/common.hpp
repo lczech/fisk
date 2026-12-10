@@ -830,12 +830,14 @@ struct FwRcKmerValueCollector
 // that no lane beyond the last of the `num_kmers` k-mers is valid, and with `check_shape`, that
 // the vectors cover the positions in order, `Simd::lanes` at a time from `next_pos` on, and that
 // only the last one has fewer than all lanes for a count, as the vectors of the loops on a whole
-// sequence do.
+// sequence do. With a `chunk_size` other than 0, for the functions that run the loops chunk by
+// chunk, also that a vector with a valid lane starts within the chunk of the k-mer of that lane,
+// at a multiple of `Simd::lanes` from the start of the chunk, as the loops start each chunk anew.
 template <fisk::SimdArch Simd, typename Validity>
 inline void append_fw_rc_lanes(
     FwRcKmers& out, std::size_t& next_pos, std::size_t num_kmers, std::size_t pos,
     typename Simd::simd_vector fw, typename Simd::simd_vector rc, Validity validity,
-    bool check_shape = true
+    bool check_shape = true, std::size_t chunk_size = 0
 ) {
     constexpr std::size_t lanes = Simd::lanes;
     if (check_shape) {
@@ -863,6 +865,11 @@ inline void append_fw_rc_lanes(
     for (std::size_t j = 0; j < lanes; ++j) {
         if ((bits >> j) & 1u) {
             EXPECT_TRUE(pos + j < num_kmers);
+            if (chunk_size != 0) {
+                std::size_t const chunk_start = (pos + j) / chunk_size * chunk_size;
+                EXPECT_TRUE(pos >= chunk_start);
+                EXPECT_EQ((pos - chunk_start) % lanes, std::size_t{0});
+            }
             out.positions.push_back(pos + j);
             out.fw_values.push_back(fw_buf[j]);
             out.rc_values.push_back(rc_buf[j]);
@@ -887,25 +894,33 @@ inline void check_fw_rc_runs(
 //     Checks
 // -------------------------------------------------------------------------------------------------
 
-// Checks the runs that `collect_k(k)` returns for `seq` against the oracle, for every k from
-// `k_min` to 32: unchecked, every window, and checked, the windows of nucleotides only. Stops at
-// the first k that fails.
+// Checks the `runs` of a fw_rc loop on `seq` for one k against the oracle: unchecked, every
+// window, and checked, the windows of nucleotides only.
+template <fisk::Encoding E, fisk::Layout L, bool Checked>
+inline void check_fw_rc_oracle_for_k(
+    std::string const& seq, std::size_t k, std::vector<FwRcKmers> const& runs
+) {
+    if constexpr (Checked) {
+        check_fw_rc_runs(
+            oracle_kmers_skipping_invalid<E, L>(seq, k),
+            oracle_rc_kmers_skipping_invalid<E, L>(seq, k), k, runs
+        );
+    } else {
+        check_fw_rc_runs(
+            oracle_kmers_all_windows<E, L>(seq, k), oracle_rc_kmers_all_windows<E, L>(seq, k), k,
+            runs
+        );
+    }
+}
+
+// Checks the runs that `collect_k(k)` returns for `seq` against the oracle, see
+// check_fw_rc_oracle_for_k(), for every k from `k_min` to 32. Stops at the first k that fails.
 template <fisk::Encoding E, fisk::Layout L, bool Checked, typename CollectK>
 inline void check_fw_rc_oracle_runs(
     std::string const& seq, CollectK const& collect_k, std::size_t k_min = 1
 ) {
     for (std::size_t k = k_min; k <= 32 && !fisk_testing::detail::current_test_failed(); ++k) {
-        if constexpr (Checked) {
-            check_fw_rc_runs(
-                oracle_kmers_skipping_invalid<E, L>(seq, k),
-                oracle_rc_kmers_skipping_invalid<E, L>(seq, k), k, collect_k(k)
-            );
-        } else {
-            check_fw_rc_runs(
-                oracle_kmers_all_windows<E, L>(seq, k),
-                oracle_rc_kmers_all_windows<E, L>(seq, k), k, collect_k(k)
-            );
-        }
+        check_fw_rc_oracle_for_k<E, L, Checked>(seq, k, collect_k(k));
     }
 }
 
@@ -1187,10 +1202,13 @@ inline void check_fw_rc_throws(Collect const& collect)
 
 // The chunk sizes of the checks: for packed input, the multiples of 32 of one, two, and three
 // blocks of the loops, and the default; for ASCII input also chunks of fewer nucleotides than k,
-// and of sizes that are not a multiple of 32. The sequences of the checks span several chunks of
-// all but the default sizes.
+// and of sizes that are not a multiple of 32, one under and one over a block. The sequences of the
+// checks span several chunks of all but the default sizes, see
+// check_fw_rc_chunked_default_chunk_size() for that.
 using FwRcPackedChunkSizes = std::index_sequence<32, 64, 96, fisk::kDefaultPackedChunkSize>;
-using FwRcAsciiChunkSizes = std::index_sequence<1, 7, 32, 33, 96, fisk::kDefaultAsciiChunkSize>;
+using FwRcAsciiChunkSizes = std::index_sequence<
+    1, 7, 31, 32, 33, 96, fisk::kDefaultAsciiChunkSize
+>;
 
 // Calls `f(std::integral_constant<std::size_t, ChunkSize>{})` for each chunk size of `Sizes`, see
 // for_each_chunk_size().
@@ -1256,8 +1274,9 @@ inline std::string fw_rc_spelled_reverse_complement(
 
 // The vector callbacks of the functions for the k-mers of both strands of the arch `Simd`, as
 // named types, for the reason given for ChunkedKmerCollector. The first appends the lanes to `out`,
-// see append_fw_rc_lanes(), for the sequence of `num_kmers` k-mers. The second hands the pairs of
-// k-mers of the valid lanes on to a callback of single pairs, with for_each_valid_lane_fw_rc().
+// see append_fw_rc_lanes(), for the sequence of `num_kmers` k-mers, in chunks of `chunk_size`, if
+// not 0. The second hands the pairs of k-mers of the valid lanes on to a callback of single pairs,
+// with for_each_valid_lane_fw_rc().
 template <fisk::SimdArch Simd>
 struct FwRcVectorCollector
 {
@@ -1265,13 +1284,14 @@ struct FwRcVectorCollector
     std::size_t* next_pos;
     std::size_t num_kmers;
     bool check_shape;
+    std::size_t chunk_size = 0;
 
     template <typename Kmers, typename Validity>
     void operator()(std::size_t pos, Kmers fw_kmers, Kmers rc_kmers, Validity validity) const
     {
         append_fw_rc_lanes<Simd>(
             *out, *next_pos, num_kmers, pos, fisk::kmer_value(fw_kmers),
-            fisk::kmer_value(rc_kmers), validity, check_shape
+            fisk::kmer_value(rc_kmers), validity, check_shape, chunk_size
         );
     }
 };
@@ -1450,18 +1470,16 @@ inline void check_fw_rc_chunked_forward_unchanged(Collect const& collect, Forwar
 // with the thread-local buffers on one sequence has a callback that runs the function with
 // `scratch` on another sequence at each call, as the overloads that take them allow. Both runs
 // have to give the k-mers of the oracle: a nested run that wrote into the thread-local buffers
-// would change those of the outer run, as it reads them. With `Checked`, the sequences have
-// invalid characters.
+// would change those of the outer run, as it reads them. The sequences have invalid characters,
+// which the functions for unchecked input encode as some nucleotide.
 template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Run, typename... Scratch>
 inline void check_fw_rc_chunked_nested(Run const& run, Scratch&... scratch)
 {
     fisk::Splitmix64 rng(14023);
     std::string outer_seq = random_sequence(rng, 150);
     std::string inner_seq = random_sequence(rng, 100);
-    if constexpr (Checked) {
-        inject_invalid(outer_seq, rng, 0.05, kHandPickedInvalid);
-        inject_invalid(inner_seq, rng, 0.05, kHandPickedInvalid);
-    }
+    inject_invalid(outer_seq, rng, 0.05, kHandPickedInvalid);
+    inject_invalid(inner_seq, rng, 0.05, kHandPickedInvalid);
     auto const fw_ = [](std::string const& seq, std::size_t k) {
         return Checked
             ? oracle_kmers_skipping_invalid<E, L>(seq, k)
@@ -1489,6 +1507,104 @@ inline void check_fw_rc_chunked_nested(Run const& run, Scratch&... scratch)
         run(outer_seq, k, FwRcNestingCollector<E, L, decltype(nested)>{&outer, &nested});
         check_fw_rc_runs(fw_(outer_seq, k), rc_(outer_seq, k), k, {outer});
         EXPECT_EQ(inner_runs, outer.positions.size());
+    }
+}
+
+// Checks that the overloads that take buffers use them, under the conventions of `E` and `L`:
+// `run(seq, k, callback, buffers...)` runs the function under test as for
+// check_fw_rc_chunked_nested(), with the chunk size `ChunkSize`, and the buffers are those of
+// FwRcChunkedBuffers (complement_views.hpp), of the functions from packed input with `Packed`.
+// Filled with other sequences before each run with them, they have to hold its last chunk after
+// it, and still after a run with the thread-local buffers on another sequence. The runs with them
+// have to give the k-mers of the oracle, on sequences around one and two chunks long with invalid
+// characters, and an invalid k throws with them as well.
+template <
+    fisk::Encoding E, fisk::Layout L, bool Checked, bool Packed, std::size_t ChunkSize,
+    typename Run
+>
+inline void check_fw_rc_chunked_buffers(Run const& run)
+{
+    fisk::Splitmix64 rng(14024);
+    FwRcChunkedBuffers<E, L, Checked, Packed> buffers;
+    std::string const other = random_sequence(rng, 3 * ChunkSize + 40);
+    for (std::size_t const len : {
+        std::size_t{1}, ChunkSize - 1, ChunkSize, ChunkSize + 1, 2 * ChunkSize + 33,
+        std::size_t{150}
+    }) {
+        std::string seq = random_sequence(rng, len);
+        inject_invalid(seq, rng, 0.03, kHandPickedInvalid);
+        check_fw_rc_oracle_runs<E, L, Checked>(seq, [&](std::size_t k) {
+            buffers.fill(rng);
+            std::vector<FwRcKmers> runs(1);
+            buffers.apply([&](auto&... b) {
+                run(seq, k, FwRcKmerCollector<E, L>{&runs[0]}, b...);
+            });
+            buffers.template check<ChunkSize>(seq, k);
+            FwRcKmers ignored;
+            run(other, k, FwRcKmerCollector<E, L>{&ignored});
+            buffers.template check<ChunkSize>(seq, k);
+            return runs;
+        });
+    }
+    buffers.apply([&](auto&... b) {
+        check_invalid_k_throws(32, [&](std::string const& seq, std::size_t k) {
+            FwRcKmers ignored;
+            run(seq, k, FwRcKmerCollector<E, L>{&ignored}, b...);
+        });
+    });
+}
+
+// Checks the function under test in its call form without a chunk size, `run(seq, k, callback)`
+// with a callback of single pairs of k-mers, whose default chunk size is `DefaultChunkSize`, under
+// the conventions of `E` and `L`, against the oracle, for k 1, 17, and 32, on a sequence of two
+// chunks, the second of 100 nucleotides. Checked, with invalid characters around the end of the
+// first chunk.
+template <
+    fisk::Encoding E, fisk::Layout L, bool Checked, std::size_t DefaultChunkSize, typename Run
+>
+inline void check_fw_rc_chunked_default_chunk_size(Run const& run)
+{
+    fisk::Splitmix64 rng(14025);
+    std::string seq = random_sequence(rng, DefaultChunkSize + 100);
+    if constexpr (Checked) {
+        inject_invalid(seq, rng, 0.001, kHandPickedInvalid);
+        for (std::size_t const at : {
+            DefaultChunkSize - 40, DefaultChunkSize - 3, DefaultChunkSize - 1, DefaultChunkSize,
+            DefaultChunkSize + 2, DefaultChunkSize + 50
+        }) {
+            seq[at] = 'N';
+        }
+    }
+    for (std::size_t const k : {std::size_t{1}, std::size_t{17}, std::size_t{32}}) {
+        std::vector<FwRcKmers> runs(1);
+        run(seq, k, FwRcKmerCollector<E, L>{&runs[0]});
+        check_fw_rc_oracle_for_k<E, L, Checked>(seq, k, runs);
+    }
+}
+
+// A nucleotide that is invalid only by its validity bit is invalid for the function for checked
+// packed input, which never looks at the codes for validity, also next to the ends of its chunks;
+// the function for unchecked input takes the same sequence, and ignores its validity bits, see
+// check_checked_invalid_in_validity_only(). `run(packed, k, callback)` runs the function for
+// unchecked or checked input, `Checked`, with chunks of 32 nucleotides, on a sequence packed with
+// its validity, with a callback of single pairs of k-mers. One validity bit at a time is cleared,
+// at the last or the first nucleotide of one of the first chunks.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Run>
+inline void check_fw_rc_chunked_invalid_in_validity_only(Run const& run)
+{
+    fisk::Splitmix64 rng(14026);
+    std::string const seq = random_sequence(rng, 200);
+    for (std::size_t const at : std::initializer_list<std::size_t>{31, 32, 63, 64, 95, 96}) {
+        auto packed = fisk::pack_sequence_checked(seq, fisk::WordEncoderButterfly<E, L>{});
+        auto const validity = packed.validity();
+        validity[at / 8] = static_cast<std::uint8_t>(validity[at / 8] & ~(1u << (at % 8)));
+        std::string marked = seq;
+        marked[at] = 'N';
+        check_fw_rc_oracle_runs<E, L, Checked>(Checked ? marked : seq, [&](std::size_t k) {
+            std::vector<FwRcKmers> runs(1);
+            run(packed, k, FwRcKmerCollector<E, L>{&runs[0]});
+            return runs;
+        });
     }
 }
 
