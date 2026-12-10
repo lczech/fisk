@@ -389,7 +389,7 @@ public:
     static constexpr Encoding encoding = Seq::encoding;
     static constexpr Layout layout = Seq::layout;
 
-    using complement_type = PackedSequence<encoding, complement_buffer_layout<layout>>;
+    using complement_type = ComplementScratch<encoding, layout>;
 
     PackedSequenceWithComplement(Seq const& seq, complement_type const& complement) noexcept
         : PackedSequenceWithComplement(seq, complement.codes())
