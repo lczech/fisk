@@ -20,7 +20,8 @@ void bench_for_each_scaling(
     // The mask of the spaced k-mers, W22L31, the first of masks/default.txt. Its span is k, so that
     // both have the same number of k-mers per sequence.
     constexpr std::size_t k = kScalingK;
-    ScalingMaskForms const mask_forms(std::vector<std::string>{ "1111011101110010111001011011111" });
+    std::vector<std::string> const masks{ "1111011101110010111001011011111" };
+    ScalingMaskForms const mask_forms(masks);
     constexpr std::size_t min_length = 64;
 
     // User output
@@ -62,11 +63,21 @@ void bench_for_each_scaling(
     std::string const name_spaced_kmer_unchecked = fisk::for_each_spaced_kmer_algorithm_name<
         InputCheck::kUnchecked, Encoding::kACGT, Layout::kLSB
     >(none, mask_forms);
+    std::string const name_kmer_canonical = fisk::for_each_kmer_canonical_algorithm_name<
+        InputCheck::kChecked, Encoding::kACGT, Layout::kLSB
+    >(none, k);
+    std::string const name_spaced_kmer_canonical =
+        fisk::for_each_spaced_kmer_canonical_algorithm_name<
+            fisk::CanonicalValidity::kBothStrands, InputCheck::kChecked, Encoding::kACGT,
+            Layout::kLSB
+        >(none, mask_forms);
     std::cout << "Estimate:\n"
               << "  " << name_kmer_checked << "\n"
               << "  " << name_kmer_unchecked << "\n"
               << "  " << name_spaced_kmer_checked << "\n"
-              << "  " << name_spaced_kmer_unchecked << "\n";
+              << "  " << name_spaced_kmer_unchecked << "\n"
+              << "  " << name_kmer_canonical << "\n"
+              << "  " << name_spaced_kmer_canonical << "\n";
 
     // Time per k-mer, or per spaced k-mer of the one mask.
     auto const units = [](std::string_view const& seq) {
@@ -94,6 +105,12 @@ void bench_for_each_scaling(
             }),
             bench(name_spaced_kmer_unchecked, [&](std::string_view seq) {
                 return run_var_spaced_kmer_ascii_unchecked(seq, mask_forms, sink_buffer);
+            }),
+            bench(name_kmer_canonical, [&](std::string_view seq) {
+                return run_var_kmer_canonical_ascii_checked(seq, k, sink_buffer);
+            }),
+            bench(name_spaced_kmer_canonical, [&](std::string_view seq) {
+                return run_var_spaced_kmer_canonical_ascii_checked(seq, mask_forms, sink_buffer);
             })
         );
         write_csv_rows(
@@ -115,6 +132,14 @@ void bench_for_each_scaling(
             }),
             bench(name_spaced_kmer_unchecked, [&](std::string_view seq) {
                 return run_var_spaced_kmer_ascii_unchecked_vectors(seq, mask_forms, sink_buffer);
+            }),
+            bench(name_kmer_canonical, [&](std::string_view seq) {
+                return run_var_kmer_canonical_ascii_checked_vectors(seq, k, sink_buffer);
+            }),
+            bench(name_spaced_kmer_canonical, [&](std::string_view seq) {
+                return run_var_spaced_kmer_canonical_ascii_checked_vectors(
+                    seq, mask_forms, sink_buffer
+                );
             })
         );
         write_csv_rows(

@@ -21,9 +21,10 @@ using ScalingMaskForms = fisk::SpacedKmerMaskForms<fisk::Layout::kLSB, 1>;
  * set their speed, and what a call costs on short input.
  *
  * The k-mers have k = 31, and the spaced k-mers the mask W22L31, the common sizes, each checked and
- * unchecked, and each with a callback of one k-mer at a time and with one that also takes the
- * vectors of the SIMD algorithms, see variant.hpp. Each runs the algorithm of the estimate, which
- * names the benchmark. The input is a random sequence of `max_length` nucleotides, generated as the
+ * unchecked, and canonical, checked, with CanonicalValidity::kBothStrands for the spaced k-mers,
+ * and each with a callback of one k-mer at a time and with one that also takes the vectors of the
+ * SIMD algorithms, see variant.hpp. Each runs the algorithm of the estimate, which names the
+ * benchmark. The input is a random sequence of `max_length` nucleotides, generated as the
  * input of the other suites, see random_acgt(), and each length is a prefix of it, so that it is in
  * memory once.
  */
@@ -48,6 +49,12 @@ std::uint64_t run_var_kmer_ascii_unchecked(
 std::uint64_t run_var_kmer_ascii_unchecked_vectors(
     std::string_view seq, std::size_t k, SinkBuffer& sink_buffer
 );
+std::uint64_t run_var_kmer_canonical_ascii_checked(
+    std::string_view seq, std::size_t k, SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_kmer_canonical_ascii_checked_vectors(
+    std::string_view seq, std::size_t k, SinkBuffer& sink_buffer
+);
 std::uint64_t run_var_spaced_kmer_ascii_checked(
     std::string_view seq, ScalingMaskForms const& mask_forms, SinkBuffer& sink_buffer
 );
@@ -58,5 +65,11 @@ std::uint64_t run_var_spaced_kmer_ascii_unchecked(
     std::string_view seq, ScalingMaskForms const& mask_forms, SinkBuffer& sink_buffer
 );
 std::uint64_t run_var_spaced_kmer_ascii_unchecked_vectors(
+    std::string_view seq, ScalingMaskForms const& mask_forms, SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_spaced_kmer_canonical_ascii_checked(
+    std::string_view seq, ScalingMaskForms const& mask_forms, SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_spaced_kmer_canonical_ascii_checked_vectors(
     std::string_view seq, ScalingMaskForms const& mask_forms, SinkBuffer& sink_buffer
 );

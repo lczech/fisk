@@ -83,8 +83,10 @@ CALLBACKS = {
 
 
 def load(csv_path: str) -> pd.DataFrame:
-    """The rows of one CSV, with the series, algorithm, callback, and length of each."""
+    """The rows of one CSV, with the series, algorithm, callback, and length of each; without the
+    rows of the canonical k-mers and spaced k-mers, which are not drawn here."""
     df = read_results_csv(csv_path)
+    df = df[~df["benchmark"].str.contains("_canonical_")].copy()
     names = df["benchmark"].str.extract(
         r"^for_each_(spaced_kmer|kmer)_ascii_(checked|unchecked)_(.*)$"
     )

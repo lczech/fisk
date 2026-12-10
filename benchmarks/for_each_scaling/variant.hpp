@@ -19,7 +19,9 @@
 // also the vectors of the SIMD algorithms, with their valid lanes only, see consume_valid_lanes()
 // (sink.hpp), as the vector variants of the other suites. The run constructs its own local Sink
 // (see sink.hpp), so that Sum's accumulation can auto-vectorize with the extraction. The runs take
-// any k and mask set, as the for_each suites (for_each_loops/) run them as well.
+// any k and mask set, as the for_each suites (for_each_loops/) run them as well. With Canonical,
+// they run for_each_kmer_canonical() and for_each_spaced_kmer_canonical() instead, the latter with
+// CanonicalValidity::kBothStrands, which take the same callbacks; these are checked only.
 
 template <bool Spaced, bool Vectors, typename Sink>
 auto make_scaling_callback(Sink& sink)
@@ -59,25 +61,37 @@ auto make_scaling_callback(Sink& sink)
     }
 }
 
-template <bool Vectors, fisk::InputCheck C>
+template <bool Vectors, fisk::InputCheck C, bool Canonical = false>
 std::uint64_t run_scaling_kmer(std::string_view seq, std::size_t k, SinkBuffer& sink_buffer)
 {
     auto sink = make_sink(sink_buffer);
-    fisk::for_each_kmer<C, fisk::Encoding::kACGT, fisk::Layout::kLSB>(
-        seq, k, make_scaling_callback</*Spaced=*/false, Vectors>(sink)
-    );
+    if constexpr (Canonical) {
+        fisk::for_each_kmer_canonical<C, fisk::Encoding::kACGT, fisk::Layout::kLSB>(
+            seq, k, make_scaling_callback</*Spaced=*/false, Vectors>(sink)
+        );
+    } else {
+        fisk::for_each_kmer<C, fisk::Encoding::kACGT, fisk::Layout::kLSB>(
+            seq, k, make_scaling_callback</*Spaced=*/false, Vectors>(sink)
+        );
+    }
     return sink.finalize();
 }
 
-template <bool Vectors, fisk::InputCheck C, typename MaskForms>
+template <bool Vectors, fisk::InputCheck C, bool Canonical = false, typename MaskForms>
 std::uint64_t run_scaling_spaced_kmer(
     std::string_view seq,
     MaskForms const& mask_forms,
     SinkBuffer& sink_buffer
 ) {
     auto sink = make_sink(sink_buffer);
-    fisk::for_each_spaced_kmer<C, fisk::Encoding::kACGT, fisk::Layout::kLSB>(
-        seq, mask_forms, make_scaling_callback</*Spaced=*/true, Vectors>(sink)
-    );
+    if constexpr (Canonical) {
+        fisk::for_each_spaced_kmer_canonical<
+            fisk::CanonicalValidity::kBothStrands, C, fisk::Encoding::kACGT, fisk::Layout::kLSB
+        >(seq, mask_forms, make_scaling_callback</*Spaced=*/true, Vectors>(sink));
+    } else {
+        fisk::for_each_spaced_kmer<C, fisk::Encoding::kACGT, fisk::Layout::kLSB>(
+            seq, mask_forms, make_scaling_callback</*Spaced=*/true, Vectors>(sink)
+        );
+    }
     return sink.finalize();
 }

@@ -1778,8 +1778,10 @@ SCALING_SHARES = [64, 128, 256, 1024]
 
 
 def scaling_times(directory):
-    """The rows of for_each_scaling.csv of a run folder, with its callback form and length."""
+    """The rows of for_each_scaling.csv of a run folder, with its callback form and length; without
+    the rows of the canonical k-mers and spaced k-mers, which no number quotes."""
     df = table(directory, "for_each_scaling")
+    df = df[~df["benchmark"].str.contains("_canonical_")]
     fields = df["case"].map(lambda c: parse_case(str(c)))
     return df.assign(form=fields.map(lambda f: f["callback"]),
                      length=fields.map(lambda f: int(f["length"])))
