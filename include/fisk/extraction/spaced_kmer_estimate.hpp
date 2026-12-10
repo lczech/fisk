@@ -594,7 +594,7 @@ struct SpacedKmerFwRcCandidate<
             callback, [&](auto& strands_callback) FISK_ALWAYS_INLINE_LAMBDA {
                 dispatch_static_span<MaxMasks>(masks, [&](auto span) FISK_ALWAYS_INLINE_LAMBDA {
                     for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<
-                        kDefaultPackedChunkSize, kDefaultMaxCompiledPieces, false
+                        kDefaultPackedChunkSize, kDefaultMaxCompiledPieces
                     >(
                         seq, common_spaced_kmer_span<MaxSpan>(span), span, bit_extract,
                         complement_chunk_buffer<E, L>(), strands_callback,

@@ -785,7 +785,7 @@ namespace detail {
  * (extraction/for_each.hpp) gives it.
  */
 template <
-    std::size_t ChunkSize, std::size_t MaxCompiledPieces, bool SingleMask, PackedSequenceType Seq,
+    std::size_t ChunkSize, std::size_t MaxCompiledPieces, PackedSequenceType Seq,
     typename MaskOrMasks, typename BitExtract, typename Callback, typename... RcValidity
 >
 FISK_ALWAYS_INLINE_FOR_EACH
@@ -799,9 +799,9 @@ inline void for_each_spaced_kmer_fw_rc_packed_bytewise_scalar(
             for_each_packed_chunk_with_complement<ChunkSize>(
                 seq, span_k, complement_scratch, callback,
                 [&](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
-                    for_each_spaced_kmer_packed_bytewise_scalar<MaxCompiledPieces, SingleMask>(
-                        chunk, span_k, masks, bit_ext, chunk_func, rc_validity...
-                    );
+                    for_each_spaced_kmer_packed_bytewise_scalar<
+                        MaxCompiledPieces, SpacedKmerMaskType<MaskOrMasks>
+                    >(chunk, span_k, masks, bit_ext, chunk_func, rc_validity...);
                 }
             );
         },
@@ -862,7 +862,7 @@ inline void for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(
     Callback&& callback
 ) {
     // `callback` is called from every chunk, so it is passed on as an lvalue, never forwarded.
-    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces, true>(
+    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces>(
         detail::without_validity(seq), detail::check_spaced_kmer_span<Mask::max_span>(mask.span_k),
         mask, bit_ext, complement_scratch, callback
     );
@@ -891,7 +891,7 @@ inline void for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(
 ) {
     static_assert(N > 0, "Need at least one mask.");
     // `callback` is called from every chunk, so it is passed on as an lvalue, never forwarded.
-    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces, false>(
+    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces>(
         detail::without_validity(seq), detail::common_spaced_kmer_span<Mask::max_span>(masks),
         masks, bit_ext, complement_scratch, callback
     );
@@ -959,7 +959,7 @@ inline void for_each_spaced_kmer_fw_rc_packed_checked_bytewise_scalar(
     Callback&& callback
 ) {
     // `callback` is called from every chunk, so it is passed on as an lvalue, never forwarded.
-    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces, true>(
+    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces>(
         seq, detail::check_spaced_kmer_span<Mask::max_span>(mask.span_k), mask, bit_ext,
         complement_scratch, callback
     );
@@ -989,7 +989,7 @@ inline void for_each_spaced_kmer_fw_rc_packed_checked_bytewise_scalar(
 ) {
     static_assert(N > 0, "Need at least one mask.");
     // `callback` is called from every chunk, so it is passed on as an lvalue, never forwarded.
-    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces, false>(
+    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces>(
         seq, detail::common_spaced_kmer_span<Mask::max_span>(masks), masks, bit_ext,
         complement_scratch, callback
     );

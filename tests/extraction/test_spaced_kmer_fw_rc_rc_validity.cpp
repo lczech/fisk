@@ -105,9 +105,9 @@ TEST(SpacedKmerFwRcRcValidity, Precomputed)
     });
     check_precomputed_rc_validity(mask_forms, [&](auto const& seq, auto rc_validity, auto& rec) {
         auto const packed = pack_sequence_checked(seq, encoder);
-        detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<
-            64, kDefaultMaxCompiledPieces, false
-        >(packed, 7, masks, bit_extract_butterfly, complement_scratch, rec, rc_validity);
+        detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<64, kDefaultMaxCompiledPieces>(
+            packed, 7, masks, bit_extract_butterfly, complement_scratch, rec, rc_validity
+        );
     });
 
     [&]<typename... Simd>(detail::TypeList<Simd...>) {
