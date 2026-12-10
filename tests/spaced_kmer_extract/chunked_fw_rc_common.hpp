@@ -1,0 +1,1266 @@
+#pragma once
+
+#include <algorithm>
+#include <cctype>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "fisk/bit_extract/bit_extract.hpp"
+#include "fisk/bit_extract/simd.hpp"
+#include "fisk/core/kmer.hpp"
+#include "fisk/core/cast.hpp"
+#include "fisk/core/kmer_callback.hpp"
+#include "fisk/core/types.hpp"
+#include "fisk/sequence_pack/complement.hpp"
+#include "fisk/sequence_pack/pack_sequence.hpp"
+#include "fisk/sequence_pack/word_encoder.hpp"
+#include "fisk/simd/scalar.hpp"
+#include "fisk/spaced_kmer_extract/ascii_chunked_scalar.hpp"
+#include "fisk/spaced_kmer_extract/ascii_chunked_simd.hpp"
+#include "fisk/spaced_kmer_extract/mask.hpp"
+#include "fisk/spaced_kmer_extract/packed_bytewise_scalar.hpp"
+#include "fisk/spaced_kmer_extract/packed_bytewise_simd.hpp"
+#include "fisk/util/random.hpp"
+#include "complement_views.hpp"
+#include "corpus.hpp"
+#include "oracle.hpp"
+#include "spaced_kmer_extract/ascii_chunked_simd_common.hpp"
+#include "spaced_kmer_extract/common.hpp"
+#include "spaced_kmer_extract/packed_fw_rc_common.hpp"
+#include "testing.hpp"
+
+// =================================================================================================
+//     Spaced K-mers of Both Strands, Chunked: Shared Test Helpers
+// =================================================================================================
+
+// The functions for the spaced k-mers of both strands run the loops of both strands, see
+// packed_fw_rc_common.hpp, chunk by chunk, see kmer_extract/ascii_chunked.hpp: from ASCII input on
+// each packed chunk with its complement buffer, and from packed input on the ranges of the
+// sequence, which read its codes and validity bits in place. The chunks overlap by the span of the
+// masks minus one. The checks take the functions under test as a callable `collect`, called as
+// `collect.template operator()<E, L, ChunkSize>(seq, mask_strings)` with an ASCII sequence `seq`,
+// which packs it for the functions that take packed input, runs the functions once for each of
+// their callback forms and overloads, and returns the calls of each run, see FwRcChunkedCollect.
+// The expected calls come from the oracle of packed_fw_rc_common.hpp, which works on the ASCII
+// sequence, independent of the packing, the chunks, and the complement buffer.
+
+// -------------------------------------------------------------------------------------------------
+//     Callbacks
+// -------------------------------------------------------------------------------------------------
+
+// The bits of a StrandValidity, whose accessors have to agree with them.
+inline std::uint8_t fw_rc_strand_bits(fisk::StrandValidity sv)
+{
+    EXPECT_EQ(sv.fw_strand_valid(), (sv.bits & 1u) != 0);
+    EXPECT_EQ(sv.rc_strand_valid(), (sv.bits & 2u) != 0);
+    EXPECT_EQ(sv.both_strands_valid(), sv.bits == kBothStrands);
+    EXPECT_TRUE(sv.bits != 0 && sv.bits <= kBothStrands);
+    return sv.bits;
+}
+
+// The callbacks of single spaced k-mers of both strands, with `mask_idx`, with `pos` only, and with
+// neither, for unchecked input, or with the StrandValidity for checked input, `Checked`. Named
+// types rather than lambdas, for the reason given for ChunkedSpacedEventCollector
+// (spaced_kmer_extract/common.hpp): the loops are then compiled once per callback form, not once
+// per chunk size.
+template <fisk::Encoding E, fisk::Layout L, bool Checked>
+struct SpacedFwRcCollector
+{
+    using V = fisk::SpacedKmer<E, L>;
+    std::vector<SpacedFwRcEvent>* events;
+
+    void operator()(std::size_t pos, std::size_t mask_idx, V const& fw, V const& rc) const
+        requires (!Checked)
+    {
+        events->push_back(
+            {pos, mask_idx, fisk::kmer_value(fw), fisk::kmer_value(rc), kBothStrands}
+        );
+    }
+
+    void operator()(
+        std::size_t pos, std::size_t mask_idx, V const& fw, V const& rc, fisk::StrandValidity sv
+    ) const requires Checked {
+        events->push_back({
+            pos, mask_idx, fisk::kmer_value(fw), fisk::kmer_value(rc), fw_rc_strand_bits(sv)
+        });
+    }
+};
+
+template <fisk::Encoding E, fisk::Layout L, bool Checked>
+struct SpacedFwRcPosCollector
+{
+    using V = fisk::SpacedKmer<E, L>;
+    std::vector<SpacedFwRcEvent>* events;
+
+    void operator()(std::size_t pos, V const& fw, V const& rc) const requires (!Checked)
+    {
+        events->push_back({pos, 0, fisk::kmer_value(fw), fisk::kmer_value(rc), kBothStrands});
+    }
+
+    void operator()(std::size_t pos, V const& fw, V const& rc, fisk::StrandValidity sv) const
+        requires Checked
+    {
+        events->push_back(
+            {pos, 0, fisk::kmer_value(fw), fisk::kmer_value(rc), fw_rc_strand_bits(sv)}
+        );
+    }
+};
+
+template <fisk::Encoding E, fisk::Layout L, bool Checked>
+struct SpacedFwRcValueCollector
+{
+    using V = fisk::SpacedKmer<E, L>;
+    std::vector<SpacedFwRcEvent>* events;
+
+    void operator()(V const& fw, V const& rc) const requires (!Checked)
+    {
+        events->push_back({0, 0, fisk::kmer_value(fw), fisk::kmer_value(rc), kBothStrands});
+    }
+
+    void operator()(V const& fw, V const& rc, fisk::StrandValidity sv) const requires Checked
+    {
+        events->push_back(
+            {0, 0, fisk::kmer_value(fw), fisk::kmer_value(rc), fw_rc_strand_bits(sv)}
+        );
+    }
+};
+
+// The calls of a run of a vector callback of the spaced k-mers of both strands, as the calls of
+// their lanes, see SpacedFwRcVectorCollector, for `mask_count` masks and `positions` windows.
+// With `check_shape`, the vectors of each mask follow each other without gaps, as for chunk sizes
+// that are multiples of 32.
+struct SpacedFwRcVectorRun
+{
+    std::vector<SpacedFwRcEvent> events;
+    std::vector<std::size_t> next_pos;
+    std::size_t expected_mask = 0;
+    std::size_t positions = 0;
+    bool check_shape = true;
+};
+
+// The vector callback of the spaced k-mers of both strands of the arch `Simd`, with `mask_idx`, for
+// unchecked or checked input, `Checked`, which appends the lanes to `run`. Checks the shape of the
+// vectors on the way, as collect_spaced_fw_rc_vector_events() (packed_fw_rc_common.hpp) does: the
+// masks in order per vector of positions, with `check_shape` consecutive positions per mask,
+// unchecked a count of 1 to all lanes, and checked, no lanes set above the lanes of the arch or at
+// positions past the last window. Checked, a lane is a call if it is set in `fw_lanes` or
+// `rc_lanes`, with these as its strands. A named type, as SpacedFwRcCollector.
+template <typename Simd, fisk::Encoding E, fisk::Layout L, bool Checked>
+struct SpacedFwRcVectorCollector
+{
+    using V = fisk::SpacedKmerVector<E, L, Simd>;
+    using Lanes = fisk::SimdVectorValidLanes<Simd>;
+    SpacedFwRcVectorRun* run;
+
+    void operator()(std::size_t pos, std::size_t mask_idx, V fw, V rc, std::size_t count) const
+        requires (!Checked)
+    {
+        EXPECT_TRUE(count >= 1 && count <= Simd::lanes);
+        std::uint64_t const bits = (std::uint64_t{1} << std::min(count, Simd::lanes)) - 1u;
+        on_vector(pos, mask_idx, fw, rc, bits, bits, count);
+    }
+
+    void operator()(
+        std::size_t pos, std::size_t mask_idx, V fw, V rc, Lanes fw_lanes, Lanes rc_lanes
+    ) const requires Checked {
+        on_vector(pos, mask_idx, fw, rc, fw_lanes.bits, rc_lanes.bits, Simd::lanes);
+    }
+
+    // Not inlined into each step of the unrolled loops, as that multiplies the compile time.
+    FISK_NOINLINE void on_vector(
+        std::size_t pos, std::size_t mask_idx, V fw, V rc, std::uint64_t fw_bits,
+        std::uint64_t rc_bits, std::size_t advance
+    ) const {
+        constexpr std::size_t lanes = Simd::lanes;
+        std::size_t const mask_count = run->next_pos.size();
+        EXPECT_EQ(mask_idx, run->expected_mask);
+        run->expected_mask = (run->expected_mask + 1) % mask_count;
+        if (mask_idx >= mask_count) {
+            return;
+        }
+        if (run->check_shape) {
+            EXPECT_EQ(pos, run->next_pos[mask_idx]);
+        }
+        run->next_pos[mask_idx] = pos + advance;
+        EXPECT_EQ(fw_bits >> lanes, std::uint64_t{0});
+        EXPECT_EQ(rc_bits >> lanes, std::uint64_t{0});
+        alignas(64) std::uint64_t fw_buf[lanes];
+        alignas(64) std::uint64_t rc_buf[lanes];
+        Simd::store_aligned(fw.value, fw_buf);
+        Simd::store_aligned(rc.value, rc_buf);
+        for (std::size_t j = 0; j < lanes; ++j) {
+            auto const strands = static_cast<std::uint8_t>(
+                ((fw_bits >> j) & 1u) | (((rc_bits >> j) & 1u) << 1)
+            );
+            if (strands != 0) {
+                EXPECT_TRUE(pos + j < run->positions);
+                run->events.push_back({pos + j, mask_idx, fw_buf[j], rc_buf[j], strands});
+            }
+        }
+    }
+};
+
+// The vector callback of the spaced k-mers of both strands of a single kernel, without `mask_idx`,
+// which hands the pairs of its valid lanes on to SpacedFwRcPosCollector, with
+// for_each_valid_lane_fw_rc(). A named type, as SpacedFwRcCollector.
+template <typename Simd, fisk::Encoding E, fisk::Layout L, bool Checked>
+struct SpacedFwRcLaneCollector
+{
+    using V = fisk::SpacedKmerVector<E, L, Simd>;
+    using Lanes = fisk::SimdVectorValidLanes<Simd>;
+    std::vector<SpacedFwRcEvent>* events;
+
+    void operator()(std::size_t pos, V fw, V rc, std::size_t count) const requires (!Checked)
+    {
+        fisk::for_each_valid_lane_fw_rc(
+            pos, fw, rc, count, SpacedFwRcPosCollector<E, L, Checked>{events}
+        );
+    }
+
+    void operator()(std::size_t pos, V fw, V rc, Lanes fw_lanes, Lanes rc_lanes) const
+        requires Checked
+    {
+        fisk::for_each_valid_lane_fw_rc(
+            pos, fw, rc, fw_lanes, rc_lanes, SpacedFwRcPosCollector<E, L, Checked>{events}
+        );
+    }
+};
+
+// Sorts the calls of a run by position and mask, as the vector callbacks emit the lanes of the
+// masks one vector after the other.
+inline void sort_spaced_fw_rc_events(std::vector<SpacedFwRcEvent>& events)
+{
+    std::sort(events.begin(), events.end(), [](auto const& lhs, auto const& rhs) {
+        return std::tie(lhs.pos, lhs.mask_idx) < std::tie(rhs.pos, rhs.mask_idx);
+    });
+}
+
+// A callback that calls `callback` and then `nested()`, for check_spaced_fw_rc_chunked_nested().
+template <typename Callback, typename Nested>
+struct SpacedFwRcNestingCallback
+{
+    Callback callback;
+    Nested const* nested;
+
+    template <typename... Args>
+        requires std::invocable<Callback const&, Args...>
+    void operator()(Args&&... args) const
+    {
+        callback(std::forward<Args>(args)...);
+        (*nested)();
+    }
+};
+
+// -------------------------------------------------------------------------------------------------
+//     Buffers
+// -------------------------------------------------------------------------------------------------
+
+// The code of nucleotide `i` of the packed `codes` of Layout `L`.
+template <fisk::Layout L>
+inline unsigned fw_rc_packed_code_at(std::span<std::uint8_t const> codes, std::size_t i)
+{
+    unsigned const byte = codes[i / 4];
+    if constexpr (L == fisk::Layout::kMSB) {
+        return (byte >> (6 - 2 * (i % 4))) & 3u;
+    } else {
+        return (byte >> (2 * (i % 4))) & 3u;
+    }
+}
+
+// Checks that the packed sequence `got` holds the first `len` nucleotides of `expected`, and with
+// validity bits, their validity, comparing the nucleotides rather than the bytes, whose bits after
+// the length can differ.
+template <fisk::PackedSequenceType Got, fisk::PackedSequenceType Expected>
+inline void check_fw_rc_packed_prefix(Got const& got, Expected const& expected, std::size_t len)
+{
+    EXPECT_EQ(got.length(), len);
+    if (got.length() != len || expected.length() < len) {
+        return;
+    }
+    std::size_t mismatches = 0;
+    for (std::size_t i = 0; i < len; ++i) {
+        mismatches += fw_rc_packed_code_at<Got::layout>(got.codes(), i)
+            != fw_rc_packed_code_at<Expected::layout>(expected.codes(), i);
+        if constexpr (fisk::PackedSequenceWithValidityType<Got>) {
+            auto const bit = [i](auto const& seq) {
+                return (seq.validity()[i / 8] >> (i % 8)) & 1u;
+            };
+            mismatches += bit(got) != bit(expected);
+        }
+    }
+    EXPECT_EQ(mismatches, std::size_t{0});
+}
+
+// The buffers of the overloads that take them: from ASCII input, `Packed` false, the scratch, with
+// validity if `Checked`, and the complement scratch; from packed input, the complement scratch.
+// fill() sets them to the packing of random sequences, so that check() can tell that a run wrote
+// them: after a run with a chunk size `ChunkSize` on `seq` with masks of span `span_k`, they hold
+// the last chunk, the one at the largest multiple of the chunk size from which a window fits.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, bool Packed>
+struct FwRcChunkedBuffers
+{
+    static constexpr fisk::Layout Lc = fisk::detail::complement_buffer_layout<L>;
+    using Scratch = std::conditional_t<
+        Checked, fisk::PackedSequenceWithValidity<E, L>, fisk::PackedSequence<E, L>
+    >;
+    Scratch scratch;
+    fisk::ComplementScratch<E, L> complement;
+
+    void fill(fisk::Splitmix64& rng)
+    {
+        std::string garbage = random_sequence(rng, 211);
+        inject_invalid(garbage, rng, 0.1, kHandPickedInvalid);
+        scratch = pack_for_fw_rc<E, L, Checked>(garbage);
+        complement = fisk::pack_sequence_unchecked(
+            random_sequence(rng, 211, "ACGT"), fisk::WordEncoderButterfly<E, Lc>{}
+        );
+    }
+
+    // Calls `f(buffers...)` with the buffers that the overloads take.
+    template <typename F>
+    void apply(F&& f)
+    {
+        if constexpr (Packed) {
+            f(complement);
+        } else {
+            f(scratch, complement);
+        }
+    }
+
+    template <std::size_t ChunkSize>
+    void check(std::string const& seq, std::size_t span_k) const
+    {
+        if (seq.size() < span_k) {
+            return;
+        }
+        std::size_t const last = (seq.size() - span_k) / ChunkSize * ChunkSize;
+        std::size_t const len = std::min(last + ChunkSize + span_k - 1, seq.size()) - last;
+        auto const chunk = pack_for_fw_rc<E, L, Checked>(seq.substr(last, len));
+        if constexpr (!Packed) {
+            check_fw_rc_packed_prefix(scratch, chunk, len);
+        }
+        fisk::ComplementScratch<E, L> expected;
+        fisk::detail::build_complement_buffer<fisk::SimdScalar>(chunk, 0, len, expected);
+        check_fw_rc_packed_prefix(complement, expected, len);
+    }
+};
+
+// -------------------------------------------------------------------------------------------------
+//     Families
+// -------------------------------------------------------------------------------------------------
+
+// The functions under test, by family: from ASCII or packed input, scalar or SIMD. Each family
+// gives the input of the functions for a sequence, `input<E, L, Checked>(seq)`, its masks or
+// kernels of a std::vector of BitExtractMask, `convert(masks)`, and runs the function for unchecked
+// or checked input, `Checked`, as `run<E, L, ChunkSize, Checked>(input, mask_or_masks, callback,
+// buffers...)`, with the thread-local buffers without `buffers`, and with the given ones
+// otherwise, see FwRcChunkedBuffers; and the forward function, as `forward<E, L, ChunkSize,
+// Checked>(input, mask_or_masks, callback)`. The scalar families take the bit extraction
+// `BitExtract`, and the SIMD ones the kernel type `Kernel`.
+
+template <typename BitExtract>
+struct FwRcAsciiScalarFamily
+{
+    static constexpr bool kPacked = false;
+    static constexpr bool kSimd = false;
+
+    template <fisk::Encoding E, fisk::Layout L, bool Checked>
+    static std::string const& input(std::string const& seq)
+    {
+        return seq;
+    }
+
+    template <typename Masks>
+    static auto convert(Masks const& masks)
+    {
+        return masks;
+    }
+
+    template <
+        fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize, bool Checked,
+        typename MaskOrMasks, typename Callback, typename... Buffers
+    >
+    static void run(
+        std::string const& seq, MaskOrMasks const& masks, Callback const& callback,
+        Buffers&... buffers
+    ) {
+        fisk::WordEncoderButterfly<E, L> const encoder;
+        if constexpr (Checked) {
+            fisk::for_each_spaced_kmer_fw_rc_ascii_checked_chunked_scalar<ChunkSize>(
+                seq, masks, encoder, BitExtract{}, buffers..., callback
+            );
+        } else {
+            fisk::for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar<ChunkSize>(
+                seq, masks, encoder, BitExtract{}, buffers..., callback
+            );
+        }
+    }
+
+    template <
+        fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize, bool Checked,
+        typename MaskOrMasks, typename Callback
+    >
+    static void forward(std::string const& seq, MaskOrMasks const& masks, Callback const& callback)
+    {
+        fisk::WordEncoderButterfly<E, L> const encoder;
+        if constexpr (Checked) {
+            fisk::for_each_spaced_kmer_ascii_checked_chunked_scalar<ChunkSize>(
+                seq, masks, encoder, BitExtract{}, callback
+            );
+        } else {
+            fisk::for_each_spaced_kmer_ascii_unchecked_chunked_scalar<ChunkSize>(
+                seq, masks, encoder, BitExtract{}, callback
+            );
+        }
+    }
+};
+
+template <typename BitExtract>
+struct FwRcPackedScalarFamily
+{
+    static constexpr bool kPacked = true;
+    static constexpr bool kSimd = false;
+
+    template <fisk::Encoding E, fisk::Layout L, bool Checked>
+    static auto input(std::string const& seq)
+    {
+        return pack_for_fw_rc<E, L, Checked>(seq);
+    }
+
+    template <typename Masks>
+    static auto convert(Masks const& masks)
+    {
+        return masks;
+    }
+
+    template <
+        fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize, bool Checked, typename Seq,
+        typename MaskOrMasks, typename Callback, typename... Buffers
+    >
+    static void run(
+        Seq const& packed, MaskOrMasks const& masks, Callback const& callback, Buffers&... buffers
+    ) {
+        if constexpr (Checked) {
+            fisk::for_each_spaced_kmer_fw_rc_packed_checked_bytewise_scalar<ChunkSize>(
+                packed, masks, BitExtract{}, buffers..., callback
+            );
+        } else {
+            fisk::for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar<ChunkSize>(
+                packed, masks, BitExtract{}, buffers..., callback
+            );
+        }
+    }
+
+    template <
+        fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize, bool Checked, typename Seq,
+        typename MaskOrMasks, typename Callback
+    >
+    static void forward(Seq const& packed, MaskOrMasks const& masks, Callback const& callback)
+    {
+        if constexpr (Checked) {
+            fisk::for_each_spaced_kmer_packed_checked_bytewise_scalar(
+                packed, masks, BitExtract{}, callback
+            );
+        } else {
+            fisk::for_each_spaced_kmer_packed_unchecked_bytewise_scalar(
+                packed, masks, BitExtract{}, callback
+            );
+        }
+    }
+};
+
+template <typename Kernel>
+struct FwRcAsciiSimdFamily
+{
+    using Simd = typename Kernel::simd_arch;
+    static constexpr bool kPacked = false;
+    static constexpr bool kSimd = true;
+
+    template <fisk::Encoding E, fisk::Layout L, bool Checked>
+    static std::string const& input(std::string const& seq)
+    {
+        return seq;
+    }
+
+    template <typename Masks>
+    static auto convert(Masks const& masks)
+    {
+        return fisk::make_spaced_kmer_kernels<Kernel>(masks);
+    }
+
+    template <
+        fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize, bool Checked,
+        typename MaskOrMasks, typename Callback, typename... Buffers
+    >
+    static void run(
+        std::string const& seq, MaskOrMasks const& kernels, Callback const& callback,
+        Buffers&... buffers
+    ) {
+        fisk::WordEncoderButterfly<E, L> const encoder;
+        if constexpr (Checked) {
+            fisk::for_each_spaced_kmer_fw_rc_ascii_checked_chunked_simd<ChunkSize>(
+                seq, kernels, encoder, buffers..., callback
+            );
+        } else {
+            fisk::for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd<ChunkSize>(
+                seq, kernels, encoder, buffers..., callback
+            );
+        }
+    }
+
+    template <
+        fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize, bool Checked,
+        typename MaskOrMasks, typename Callback
+    >
+    static void forward(
+        std::string const& seq, MaskOrMasks const& kernels, Callback const& callback
+    ) {
+        fisk::WordEncoderButterfly<E, L> const encoder;
+        if constexpr (Checked) {
+            fisk::for_each_spaced_kmer_ascii_checked_chunked_simd<ChunkSize>(
+                seq, kernels, encoder, SpacedLaneCallback<Callback>{callback}
+            );
+        } else {
+            fisk::for_each_spaced_kmer_ascii_unchecked_chunked_simd<ChunkSize>(
+                seq, kernels, encoder, SpacedLaneCallback<Callback>{callback}
+            );
+        }
+    }
+};
+
+template <typename Kernel>
+struct FwRcPackedSimdFamily
+{
+    using Simd = typename Kernel::simd_arch;
+    static constexpr bool kPacked = true;
+    static constexpr bool kSimd = true;
+
+    template <fisk::Encoding E, fisk::Layout L, bool Checked>
+    static auto input(std::string const& seq)
+    {
+        return pack_for_fw_rc<E, L, Checked>(seq);
+    }
+
+    template <typename Masks>
+    static auto convert(Masks const& masks)
+    {
+        return fisk::make_spaced_kmer_kernels<Kernel>(masks);
+    }
+
+    template <
+        fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize, bool Checked, typename Seq,
+        typename MaskOrMasks, typename Callback, typename... Buffers
+    >
+    static void run(
+        Seq const& packed, MaskOrMasks const& kernels, Callback const& callback,
+        Buffers&... buffers
+    ) {
+        if constexpr (Checked) {
+            fisk::for_each_spaced_kmer_fw_rc_packed_checked_bytewise_simd<ChunkSize>(
+                packed, kernels, buffers..., callback
+            );
+        } else {
+            fisk::for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_simd<ChunkSize>(
+                packed, kernels, buffers..., callback
+            );
+        }
+    }
+
+    template <
+        fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize, bool Checked, typename Seq,
+        typename MaskOrMasks, typename Callback
+    >
+    static void forward(Seq const& packed, MaskOrMasks const& kernels, Callback const& callback)
+    {
+        if constexpr (Checked) {
+            fisk::for_each_spaced_kmer_packed_checked_bytewise_simd(
+                packed, kernels, SpacedLaneCallback<Callback>{callback}
+            );
+        } else {
+            fisk::for_each_spaced_kmer_packed_unchecked_bytewise_simd(
+                packed, kernels, SpacedLaneCallback<Callback>{callback}
+            );
+        }
+    }
+};
+
+// -------------------------------------------------------------------------------------------------
+//     Collect
+// -------------------------------------------------------------------------------------------------
+
+// Calls `f(mask_span)` with `masks` as a std::span of fixed size of 1 to 3 masks, the sizes of the
+// sets of masks of the checks: fewer sizes than dispatch_static_span<kMaxTestMasks>(), as each
+// compiles all loops once more.
+template <typename Masks, typename F>
+inline void with_fw_rc_mask_span(Masks const& masks, F&& f)
+{
+    using Mask = typename Masks::value_type;
+    if (masks.size() == 1) {
+        f(std::span<Mask const, 1>(masks.data(), 1));
+    } else if (masks.size() == 2) {
+        f(std::span<Mask const, 2>(masks.data(), 2));
+    } else if (masks.size() == 3) {
+        f(std::span<Mask const, 3>(masks.data(), 3));
+    } else {
+        EXPECT_TRUE(false);
+    }
+}
+
+// The calls of one run of the function of `Family` on `input` with `mask_or_masks`, through the
+// callback form `Form`: for the scalar families, 0 with `mask_idx`, 1 with `pos` only, 2 with
+// neither; for the SIMD families, 0 the vectors with `mask_idx`, see SpacedFwRcVectorCollector, and
+// 1 their lanes without it, see SpacedFwRcLaneCollector; sorted by position and mask.
+template <
+    typename Family, fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize, bool Checked,
+    int Form, typename Input, typename MaskOrMasks, typename... Buffers
+>
+inline std::vector<SpacedFwRcEvent> collect_fw_rc_chunked_run(
+    Input const& input, MaskOrMasks const& mask_or_masks, std::size_t mask_count,
+    std::size_t positions, Buffers&... buffers
+) {
+    std::vector<SpacedFwRcEvent> events;
+    auto const run = [&](auto const& callback) {
+        Family::template run<E, L, ChunkSize, Checked>(input, mask_or_masks, callback, buffers...);
+    };
+    if constexpr (!Family::kSimd) {
+        if constexpr (Form == 0) {
+            run(SpacedFwRcCollector<E, L, Checked>{&events});
+        } else if constexpr (Form == 1) {
+            run(SpacedFwRcPosCollector<E, L, Checked>{&events});
+        } else {
+            run(SpacedFwRcValueCollector<E, L, Checked>{&events});
+        }
+    } else {
+        using Simd = typename Family::Simd;
+        if constexpr (Form == 0) {
+            SpacedFwRcVectorRun vectors;
+            vectors.next_pos.assign(mask_count, 0);
+            vectors.positions = positions;
+            vectors.check_shape = ChunkSize % 32 == 0;
+            run(SpacedFwRcVectorCollector<Simd, E, L, Checked>{&vectors});
+            EXPECT_EQ(vectors.expected_mask, std::size_t{0});
+            for (std::size_t const end : vectors.next_pos) {
+                if (!vectors.check_shape) {
+                    continue;
+                }
+                if (Checked) {
+                    EXPECT_TRUE(end >= (positions + Simd::lanes - 1) / Simd::lanes * Simd::lanes);
+                } else {
+                    EXPECT_EQ(end, positions);
+                }
+            }
+            events = std::move(vectors.events);
+        } else {
+            run(SpacedFwRcLaneCollector<Simd, E, L, Checked>{&events});
+        }
+        sort_spaced_fw_rc_events(events);
+    }
+    return events;
+}
+
+// The functions of `Family` for unchecked or checked input, `Checked`, with masks of `MaxSpan`, as
+// a `collect`, see above. The runs, each against the oracle: with the thread-local buffers, through
+// the overload for a std::span of masks, with `mask_idx`; the same with buffers of its own, filled
+// with other sequences before, which have to hold the last chunk after, see FwRcChunkedBuffers;
+// for a single mask, with `AllForms`, also through the overload for a single mask, in all callback
+// forms, see collect_fw_rc_chunked_run(), where the form without positions takes them from the
+// first run, so that it checks the values and their order; and with `AllForms`, the functions for
+// unchecked packed input also on the sequence packed with its validity, which they ignore.
+template <typename Family, bool Checked, std::size_t MaxSpan, bool AllForms = true>
+struct FwRcChunkedCollect
+{
+    template <fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize>
+    std::vector<std::vector<SpacedFwRcEvent>> operator()(
+        std::string const& seq, std::vector<std::string> const& mask_strings
+    ) const {
+        auto const& input = Family::template input<E, L, Checked>(seq);
+        auto const masks = Family::convert(fisk::make_spaced_kmer_masks<L, MaxSpan>(mask_strings));
+        std::size_t const span_k = mask_strings.front().size();
+        std::size_t const n = mask_strings.size();
+        std::size_t const positions = seq.size() < span_k ? 0 : seq.size() - span_k + 1;
+        fisk::Splitmix64 rng(1 + seq.size() + 1000 * span_k);
+        FwRcChunkedBuffers<E, L, Checked, Family::kPacked> buffers;
+        buffers.fill(rng);
+
+        std::vector<std::vector<SpacedFwRcEvent>> runs;
+        with_fw_rc_mask_span(masks, [&](auto mask_span) {
+            runs.push_back(collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 0>(
+                input, mask_span, n, positions
+            ));
+            buffers.apply([&](auto&... b) {
+                runs.push_back(collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 0>(
+                    input, mask_span, n, positions, b...
+                ));
+            });
+            buffers.template check<ChunkSize>(seq, span_k);
+            if constexpr (AllForms && Family::kPacked && !Checked) {
+                auto const with_validity = pack_for_fw_rc<E, L, true>(seq);
+                runs.push_back(collect_fw_rc_chunked_run<Family, E, L, ChunkSize, false, 0>(
+                    with_validity, mask_span, n, positions
+                ));
+            }
+        });
+        if constexpr (AllForms) {
+            if (n == 1) {
+                auto const& mask = masks.front();
+                runs.push_back(collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 0>(
+                    input, mask, 1, positions
+                ));
+                runs.push_back(collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 1>(
+                    input, mask, 1, positions
+                ));
+                if constexpr (!Family::kSimd) {
+                    auto values = collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 2>(
+                        input, mask, 1, positions
+                    );
+                    for (std::size_t i = 0; i < std::min(values.size(), runs[0].size()); ++i) {
+                        values[i].pos = runs[0][i].pos;
+                    }
+                    runs.push_back(std::move(values));
+                }
+            }
+        }
+        return runs;
+    }
+};
+
+// The forward function of `Family` for unchecked or checked input, `Checked`, with masks of
+// `MaxSpan`, called as a `collect`, which returns the forward spaced k-mers, sorted by position
+// and mask, for check_spaced_fw_rc_chunked_forward_unchanged().
+template <typename Family, bool Checked, std::size_t MaxSpan>
+struct FwRcChunkedForward
+{
+    template <fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize>
+    std::vector<SpacedEvent> operator()(
+        std::string const& seq, std::vector<std::string> const& mask_strings
+    ) const {
+        auto const& input = Family::template input<E, L, Checked>(seq);
+        auto const masks = Family::convert(fisk::make_spaced_kmer_masks<L, MaxSpan>(mask_strings));
+        std::vector<SpacedEvent> events;
+        with_fw_rc_mask_span(masks, [&](auto mask_span) {
+            Family::template forward<E, L, ChunkSize, Checked>(
+                input, mask_span, ChunkedSpacedEventCollector<E, L>{&events}
+            );
+        });
+        std::sort(events.begin(), events.end(), [](auto const& lhs, auto const& rhs) {
+            return std::tie(lhs.pos, lhs.mask_idx) < std::tie(rhs.pos, rhs.mask_idx);
+        });
+        return events;
+    }
+};
+
+// -------------------------------------------------------------------------------------------------
+//     Chunk Sizes, Masks, and Sequences
+// -------------------------------------------------------------------------------------------------
+
+// The sets of masks of spans up to 32 of the checks against the oracle: each mask of
+// fw_rc_asymmetric_masks() alone, some of fw_rc_symmetric_masks(), and for the spans of the loops
+// of one piece, around 29 to 32 (the full-width loops), a random mask alone and a set of three, as
+// chunked_mask_sets() for the forward spaced k-mers. Fewer than fw_rc_mask_sets(), as each set runs
+// with every chunk size.
+inline std::vector<std::vector<std::string>> const& fw_rc_chunked_mask_sets()
+{
+    static std::vector<std::vector<std::string>> const sets = [] {
+        std::vector<std::vector<std::string>> out;
+        for (auto const& mask : fw_rc_asymmetric_masks()) {
+            out.push_back({mask});
+        }
+        auto const& symmetric = fw_rc_symmetric_masks();
+        for (std::size_t i = 0; i < symmetric.size(); i += 3) {
+            out.push_back({symmetric[i]});
+        }
+        fisk::Splitmix64 rng(14205);
+        for (std::size_t const span_k : {1u, 2u, 5u, 7u, 15u, 28u, 29u, 30u, 31u, 32u}) {
+            out.push_back({random_fw_rc_mask(rng, span_k)});
+            out.push_back({
+                random_fw_rc_mask(rng, span_k), random_fw_rc_mask(rng, span_k),
+                random_fw_rc_mask(rng, span_k)
+            });
+        }
+        return out;
+    }();
+    return sets;
+}
+
+// The sets of masks of spans above 32 of the checks against the oracle: those of
+// fw_rc_wide_mask_sets() of some of its spans, around the ends of the pieces of 28 positions and
+// up to five pieces.
+inline std::vector<std::vector<std::string>> const& fw_rc_chunked_wide_mask_sets()
+{
+    static std::vector<std::vector<std::string>> const sets = [] {
+        std::vector<std::vector<std::string>> out;
+        for (auto const& mask_strings : fw_rc_wide_mask_sets()) {
+            switch (mask_strings.front().size()) {
+                case 33: case 57: case 59: case 60: case 61: case 86: case 113: case 128:
+                    out.push_back(mask_strings);
+                    break;
+                default:
+                    break;
+            }
+        }
+        return out;
+    }();
+    return sets;
+}
+
+// The single masks of a set of mask sets, for the checks of the masks alone and with their mirror
+// image.
+inline std::vector<std::string> fw_rc_single_masks(
+    std::vector<std::vector<std::string>> const& mask_sets
+) {
+    std::vector<std::string> out;
+    for (auto const& mask_strings : mask_sets) {
+        if (mask_strings.size() == 1) {
+            out.push_back(mask_strings.front());
+        }
+    }
+    return out;
+}
+
+// The chunk sizes of the checks: for packed input, the multiples of 32 of one, two, and three
+// blocks of the loops, and the default; for ASCII input also chunks of fewer nucleotides than the
+// span, and of sizes that are not a multiple of 32. The sequences of the checks span several chunks
+// of all but the default sizes, see check_spaced_fw_rc_chunked_default() for that.
+using SpacedFwRcPackedChunkSizes = std::index_sequence<32, 64, 96, fisk::kDefaultPackedChunkSize>;
+using SpacedFwRcAsciiChunkSizes = std::index_sequence<
+    1, 7, 32, 33, 96, fisk::kDefaultAsciiChunkSize
+>;
+
+// Calls `f(std::integral_constant<std::size_t, ChunkSize>{})` for each chunk size of `Sizes`,
+// see for_each_chunk_size() (kmer_extract/common.hpp).
+template <std::size_t... Sizes, typename F>
+inline void for_each_spaced_fw_rc_chunk_size(std::index_sequence<Sizes...>, F&& f)
+{
+    (f(std::integral_constant<std::size_t, Sizes>{}), ...);
+}
+
+// The sequences of the unchecked checks of ASCII input: those of the loops, see
+// fw_rc_unchecked_spaced_sequences(), every fifth one also in lower case, as the encoders read
+// both.
+inline std::vector<std::string> fw_rc_ascii_unchecked_spaced_sequences(bool wide)
+{
+    std::vector<std::string> out = fw_rc_unchecked_spaced_sequences(wide);
+    std::size_t const n = out.size();
+    for (std::size_t i = 0; i < n; i += 5) {
+        std::string lower = out[i];
+        for (char& c : lower) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        out.push_back(std::move(lower));
+    }
+    return out;
+}
+
+// The sequences of the checks around the ends of the chunks for masks of span `span_k`: sequences
+// of the lengths `32 * m + r`, for `m` in [1, 4] and `r` around 0, the span, and 32, whose last
+// windows end at the end of a chunk or just after it; for checked input, with runs of N across the
+// multiples of 32, as for fw_rc_n_stress_sequences().
+inline std::vector<std::string> fw_rc_chunk_edge_spaced_sequences(std::size_t span_k, bool checked)
+{
+    fisk::Splitmix64 rng(14201 + span_k);
+    std::vector<std::string> out;
+    for (std::size_t m = 1; m <= 4; ++m) {
+        for (std::size_t const r : {
+            std::size_t{0}, std::size_t{1}, span_k - 1, span_k, span_k + 1, std::size_t{31}
+        }) {
+            out.push_back(random_sequence(rng, 32 * m + r));
+        }
+    }
+    if (checked) {
+        for (std::size_t const at : {std::size_t{29}, std::size_t{62}, std::size_t{94}}) {
+            for (std::size_t const run : {std::size_t{1}, std::size_t{3}, span_k}) {
+                std::string seq = random_sequence(rng, 3 * 96 + span_k);
+                seq.replace(at, run, run, 'N');
+                out.push_back(std::move(seq));
+            }
+        }
+    }
+    return out;
+}
+
+// -------------------------------------------------------------------------------------------------
+//     Checks
+// -------------------------------------------------------------------------------------------------
+
+// Checks `collect` with each set of masks of `mask_sets` on each sequence of `seqs` against the
+// oracle, unchecked or checked, for each chunk size of `ChunkSizes`. Stops at the first failure.
+template <
+    fisk::Encoding E, fisk::Layout L, bool Checked, typename ChunkSizes, typename Collect
+>
+inline void check_spaced_fw_rc_chunked_oracle(
+    Collect const& collect, std::vector<std::vector<std::string>> const& mask_sets,
+    std::vector<std::string> const& seqs
+) {
+    for (auto const& mask_strings : mask_sets) {
+        for (auto const& seq : seqs) {
+            auto const expected = oracle_spaced_fw_rc_events<E, L>(seq, mask_strings, Checked);
+            for_each_spaced_fw_rc_chunk_size(ChunkSizes{}, [&](auto chunk_size) {
+                constexpr std::size_t ChunkSize = decltype(chunk_size)::value;
+                if (fisk_testing::detail::current_test_failed()) {
+                    return;
+                }
+                for (auto const& run : collect.template operator()<E, L, ChunkSize>(
+                    seq, mask_strings
+                )) {
+                    check_spaced_fw_rc_events(run, expected);
+                }
+            });
+        }
+    }
+}
+
+// Checks `collect` around the ends of the chunks against the oracle, for each mask of `masks`:
+// alone, with its mirror image, so that the rc strand of one is the forward strand of the other,
+// and with those two and a random third mask, on the sequences of
+// fw_rc_chunk_edge_spaced_sequences(), and checked also alone on those of
+// fw_rc_n_stress_sequences(), with one invalid character at each position. Checked, for the masks
+// that are not their own mirror image, some windows across the multiples of 32, the ends of the
+// chunks of all but the default chunk sizes of packed input, have to be valid on the forward strand
+// only, and some on the rc strand only, and for the masks that skip a position and its mirrored
+// one, some have to be valid on both strands with an invalid character in the window.
+template <
+    fisk::Encoding E, fisk::Layout L, bool Checked, typename ChunkSizes, typename Collect
+>
+inline void check_spaced_fw_rc_chunked_edges(
+    Collect const& collect, std::vector<std::string> const& masks
+) {
+    fisk::Splitmix64 rng(14202);
+    for (auto const& mask : masks) {
+        std::string const mirror(mask.rbegin(), mask.rend());
+        std::size_t const span_k = mask.size();
+        std::vector<std::vector<std::string>> const mask_sets = {
+            {mask}, {mask, mirror}, {mask, mirror, random_fw_rc_mask(rng, span_k, 8)}
+        };
+        auto const edge_seqs = fw_rc_chunk_edge_spaced_sequences(span_k, Checked);
+        std::vector<std::string> const n_stress_seqs
+            = Checked ? fw_rc_n_stress_sequences(span_k) : std::vector<std::string>{};
+        std::vector<std::string> seqs = edge_seqs;
+        seqs.insert(seqs.end(), n_stress_seqs.begin(), n_stress_seqs.end());
+        std::size_t fw_only = 0;
+        std::size_t rc_only = 0;
+        std::size_t skipped_invalid = 0;
+        std::vector<std::string> const single = {mask};
+        for (auto const& seq : seqs) {
+            auto const expected = oracle_spaced_fw_rc_events<E, L>(seq, single, Checked);
+            for (auto const& e : expected) {
+                if (e.pos / 32 == (e.pos + span_k - 1) / 32) {
+                    continue;
+                }
+                fw_only += e.strands == fisk::StrandValidity::kFwStrandValid;
+                rc_only += e.strands == fisk::StrandValidity::kRcStrandValid;
+                bool const any_invalid = std::any_of(
+                    seq.begin() + static_cast<std::ptrdiff_t>(e.pos),
+                    seq.begin() + static_cast<std::ptrdiff_t>(e.pos + span_k),
+                    [](char c) { return oracle_code<E>(c) >= fisk::kInvalidNucleotide; }
+                );
+                skipped_invalid += e.strands == kBothStrands && any_invalid;
+            }
+        }
+        check_spaced_fw_rc_chunked_oracle<E, L, Checked, ChunkSizes>(collect, mask_sets, edge_seqs);
+        check_spaced_fw_rc_chunked_oracle<E, L, Checked, ChunkSizes>(
+            collect, {mask_sets.front()}, n_stress_seqs
+        );
+        if (Checked && mask != mirror) {
+            EXPECT_TRUE(fw_only > 0);
+            EXPECT_TRUE(rc_only > 0);
+        }
+        bool skips_both = false;
+        for (std::size_t i = 0; i < span_k; ++i) {
+            skips_both = skips_both || (mask[i] == '0' && mirror[i] == '0');
+        }
+        if (Checked && skips_both) {
+            EXPECT_TRUE(skipped_invalid > 0);
+        }
+    }
+}
+
+// Checks the symmetry of the strands through `collect`, as check_spaced_fw_rc_symmetry()
+// (packed_fw_rc_common.hpp) does for the loops, for each chunk size of `ChunkSizes`: the reverse
+// complement of a sequence has its calls at the mirrored positions, with the values of the two
+// strands and their validity swapped.
+template <
+    fisk::Encoding E, fisk::Layout L, bool Checked, typename ChunkSizes, typename Collect
+>
+inline void check_spaced_fw_rc_chunked_symmetry(
+    Collect const& collect, std::vector<std::vector<std::string>> const& mask_sets,
+    std::vector<std::string> const& seqs
+) {
+    for (auto const& mask_strings : mask_sets) {
+        std::size_t const span_k = mask_strings.front().size();
+        for (auto const& seq : seqs) {
+            if (seq.size() < span_k) {
+                continue;
+            }
+            std::string upper = seq;
+            for (char& c : upper) {
+                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            }
+            std::string const rc_seq = oracle_reverse_complement_string(upper);
+            for_each_spaced_fw_rc_chunk_size(ChunkSizes{}, [&](auto chunk_size) {
+                constexpr std::size_t ChunkSize = decltype(chunk_size)::value;
+                if (fisk_testing::detail::current_test_failed()) {
+                    return;
+                }
+                auto const a = collect.template operator()<E, L, ChunkSize>(seq, mask_strings);
+                auto const b = collect.template operator()<E, L, ChunkSize>(rc_seq, mask_strings);
+                std::vector<SpacedFwRcEvent> mirrored;
+                for (auto const& e : a.front()) {
+                    auto const strands = static_cast<std::uint8_t>(
+                        ((e.strands & 1u) << 1) | ((e.strands >> 1) & 1u)
+                    );
+                    mirrored.push_back({
+                        seq.size() - span_k - e.pos, e.mask_idx, e.rc_value, e.fw_value, strands
+                    });
+                }
+                sort_spaced_fw_rc_events(mirrored);
+                check_spaced_fw_rc_events(b.front(), mirrored);
+            });
+        }
+    }
+}
+
+// Checks the rc spaced k-mers through `collect` with fisk::reverse_complement(): for each mask of
+// `masks` together with its mirror image, as a set of two masks, the rc spaced k-mer of each at a
+// position is the reverse complement of the forward spaced k-mer of the other there, as the rc
+// strand of a window keeps the mirrored positions, and so are their validities. Hence both masks
+// are called at the same positions. For each chunk size of `ChunkSizes`.
+template <
+    fisk::Encoding E, fisk::Layout L, bool Checked, typename ChunkSizes, typename Collect
+>
+inline void check_spaced_fw_rc_chunked_mirror(
+    Collect const& collect, std::vector<std::string> const& masks,
+    std::vector<std::string> const& seqs
+) {
+    for (auto const& mask : masks) {
+        std::string const mirror(mask.rbegin(), mask.rend());
+        auto const weight = static_cast<std::size_t>(std::count(mask.begin(), mask.end(), '1'));
+        if (weight > 32) {
+            continue;
+        }
+        auto const rc_of = [&](std::uint64_t value) {
+            return fisk::kmer_value(
+                fisk::reverse_complement(fisk::kmer_cast<E, L>(value, weight), weight)
+            );
+        };
+        for (auto const& seq : seqs) {
+            for_each_spaced_fw_rc_chunk_size(ChunkSizes{}, [&](auto chunk_size) {
+                constexpr std::size_t ChunkSize = decltype(chunk_size)::value;
+                if (fisk_testing::detail::current_test_failed()) {
+                    return;
+                }
+                auto const run = collect.template operator()<E, L, ChunkSize>(
+                    seq, {mask, mirror}
+                ).front();
+                EXPECT_EQ(run.size() % 2, std::size_t{0});
+                for (std::size_t i = 0; i + 1 < run.size(); i += 2) {
+                    auto const& a = run[i];
+                    auto const& b = run[i + 1];
+                    bool const ok = a.pos == b.pos && a.mask_idx == 0 && b.mask_idx == 1
+                        && a.strands == (((b.strands & 1u) << 1) | ((b.strands >> 1) & 1u))
+                        && (!(a.strands & 2u) || a.rc_value == rc_of(b.fw_value))
+                        && (!(a.strands & 1u) || b.rc_value == rc_of(a.fw_value));
+                    if (!ok) {
+                        EXPECT_TRUE(ok);
+                        EXPECT_EQ(a.pos, b.pos);
+                        return;
+                    }
+                }
+            });
+        }
+    }
+}
+
+// Checks that the forward spaced k-mers of `collect` are those of the forward function `forward`,
+// see FwRcChunkedForward, for each chunk size of `ChunkSizes`.
+template <
+    fisk::Encoding E, fisk::Layout L, typename ChunkSizes, typename Collect, typename Forward
+>
+inline void check_spaced_fw_rc_chunked_forward_unchanged(
+    Collect const& collect, Forward const& forward,
+    std::vector<std::vector<std::string>> const& mask_sets, std::vector<std::string> const& seqs
+) {
+    for (auto const& mask_strings : mask_sets) {
+        for (auto const& seq : seqs) {
+            for_each_spaced_fw_rc_chunk_size(ChunkSizes{}, [&](auto chunk_size) {
+                constexpr std::size_t ChunkSize = decltype(chunk_size)::value;
+                if (fisk_testing::detail::current_test_failed()) {
+                    return;
+                }
+                check_spaced_events(
+                    forward_spaced_events(
+                        collect.template operator()<E, L, ChunkSize>(seq, mask_strings).front()
+                    ),
+                    forward.template operator()<E, L, ChunkSize>(seq, mask_strings)
+                );
+            });
+        }
+    }
+}
+
+// Checks `collect` with the default chunk size `ChunkSize` on a sequence longer than one chunk
+// against the oracle, with each set of masks of `mask_sets`: checked, with invalid characters
+// around the end of the first chunk, at positions that each window across it keeps and skips.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, std::size_t ChunkSize, typename Collect>
+inline void check_spaced_fw_rc_chunked_default(
+    Collect const& collect, std::vector<std::vector<std::string>> const& mask_sets
+) {
+    fisk::Splitmix64 rng(14203);
+    std::string seq = random_sequence(rng, ChunkSize + 200);
+    if constexpr (Checked) {
+        inject_invalid(seq, rng, 0.001, kHandPickedInvalid);
+        for (std::size_t const at : {
+            ChunkSize - 40, ChunkSize - 3, ChunkSize - 1, ChunkSize, ChunkSize + 2, ChunkSize + 50
+        }) {
+            seq[at] = 'N';
+        }
+    }
+    for (auto const& mask_strings : mask_sets) {
+        if (fisk_testing::detail::current_test_failed()) {
+            return;
+        }
+        auto const expected = oracle_spaced_fw_rc_events<E, L>(seq, mask_strings, Checked);
+        for (auto const& run : collect.template operator()<E, L, ChunkSize>(seq, mask_strings)) {
+            check_spaced_fw_rc_events(run, expected);
+        }
+    }
+}
+
+// Checks a nested call of the functions of `Family` for unchecked or checked input, `Checked`,
+// with masks of `MaxSpan`, with a chunk size of 32: a run with the thread-local buffers on one
+// sequence has a callback that runs the function with buffers of its own on another sequence at
+// each call, as the overloads that take them allow. Both runs have to give the calls of the oracle:
+// a nested run that wrote into the thread-local buffers would change those of the outer run, as it
+// reads them. Checked, the sequences have invalid characters.
+template <typename Family, bool Checked, std::size_t MaxSpan, fisk::Encoding E, fisk::Layout L>
+inline void check_spaced_fw_rc_chunked_nested(std::vector<std::string> const& mask_strings)
+{
+    fisk::Splitmix64 rng(14204);
+    std::string outer_seq = random_sequence(rng, 150);
+    std::string inner_seq = random_sequence(rng, 100);
+    if constexpr (Checked) {
+        inject_invalid(outer_seq, rng, 0.05, kHandPickedInvalid);
+        inject_invalid(inner_seq, rng, 0.05, kHandPickedInvalid);
+    }
+    auto const& outer = Family::template input<E, L, Checked>(outer_seq);
+    auto const& inner = Family::template input<E, L, Checked>(inner_seq);
+    auto const masks = Family::convert(fisk::make_spaced_kmer_masks<L, MaxSpan>(mask_strings));
+    std::size_t const span_k = mask_strings.front().size();
+    std::size_t const n = mask_strings.size();
+    auto const inner_expected = oracle_spaced_fw_rc_events<E, L>(inner_seq, mask_strings, Checked);
+    FwRcChunkedBuffers<E, L, Checked, Family::kPacked> buffers;
+    buffers.fill(rng);
+    with_fw_rc_mask_span(masks, [&](auto mask_span) {
+        std::size_t inner_runs = 0;
+        std::size_t outer_calls = 0;
+        auto const nested = [&] {
+            ++outer_calls;
+            if (fisk_testing::detail::current_test_failed()) {
+                return;
+            }
+            buffers.apply([&](auto&... b) {
+                check_spaced_fw_rc_events(
+                    collect_fw_rc_chunked_run<Family, E, L, 32, Checked, 0>(
+                        inner, mask_span, n, inner_seq.size() - span_k + 1, b...
+                    ),
+                    inner_expected
+                );
+            });
+            ++inner_runs;
+        };
+        std::vector<SpacedFwRcEvent> events;
+        if constexpr (Family::kSimd) {
+            using Simd = typename Family::Simd;
+            SpacedFwRcVectorRun vectors;
+            vectors.next_pos.assign(n, 0);
+            vectors.positions = outer_seq.size() - span_k + 1;
+            using Callback = SpacedFwRcVectorCollector<Simd, E, L, Checked>;
+            Family::template run<E, L, 32, Checked>(
+                outer, mask_span,
+                SpacedFwRcNestingCallback<Callback, decltype(nested)>{{&vectors}, &nested}
+            );
+            events = std::move(vectors.events);
+            sort_spaced_fw_rc_events(events);
+        } else {
+            using Callback = SpacedFwRcCollector<E, L, Checked>;
+            Family::template run<E, L, 32, Checked>(
+                outer, mask_span,
+                SpacedFwRcNestingCallback<Callback, decltype(nested)>{{&events}, &nested}
+            );
+        }
+        check_spaced_fw_rc_events(
+            events, oracle_spaced_fw_rc_events<E, L>(outer_seq, mask_strings, Checked)
+        );
+        EXPECT_TRUE(outer_calls > 0);
+        EXPECT_EQ(inner_runs, outer_calls);
+    });
+}
+
+// Checks the functions of `Family` for unchecked or checked input, `Checked`, with `L`, for spans
+// above 32, with the chunk sizes `ChunkSizes` and the default chunk size `DefaultChunkSize`:
+// against the oracle, around the ends of the chunks, with the default chunk size, the symmetry of
+// the strands, and a nested call; through the overload for a std::span of masks with `mask_idx`
+// only, as the other overloads and callback forms are those for spans up to 32. For the SIMD
+// families, whose test files split the archs.
+template <
+    typename Family, bool Checked, typename ChunkSizes, std::size_t DefaultChunkSize, fisk::Layout L
+>
+inline void check_spaced_fw_rc_chunked_wide()
+{
+    constexpr fisk::Encoding E = fisk::Encoding::kACGT;
+    constexpr std::size_t MaxSpan = 128;
+    FwRcChunkedCollect<Family, Checked, MaxSpan, false> const collect;
+    auto const& mask_sets = fw_rc_chunked_wide_mask_sets();
+    auto const singles = fw_rc_single_masks(mask_sets);
+    auto const seqs = Checked ? fw_rc_checked_spaced_sequences(true)
+        : Family::kPacked ? fw_rc_unchecked_spaced_sequences(true)
+        : fw_rc_ascii_unchecked_spaced_sequences(true);
+    check_spaced_fw_rc_chunked_oracle<E, L, Checked, ChunkSizes>(collect, mask_sets, seqs);
+    check_spaced_fw_rc_chunked_edges<E, L, Checked, ChunkSizes>(collect, singles);
+    check_spaced_fw_rc_chunked_default<E, L, Checked, DefaultChunkSize>(collect, mask_sets);
+    check_spaced_fw_rc_chunked_symmetry<E, L, Checked, ChunkSizes>(collect, mask_sets, seqs);
+    check_spaced_fw_rc_chunked_nested<Family, Checked, MaxSpan, E, L>({singles.front()});
+}
+
+// Checks that the functions of `Family` for unchecked or checked input, `Checked`, reject spans
+// outside of [1, MaxSpan] and masks of different spans, through the overload for a single mask and
+// for a set of masks, with the thread-local buffers and with buffers of their own, see
+// check_spaced_ascii_chunked_error_contract() (spaced_kmer_extract/common.hpp).
+template <typename Family, bool Checked, std::size_t MaxSpan>
+inline void check_spaced_fw_rc_chunked_throws()
+{
+    constexpr fisk::Encoding E = fisk::Encoding::kACGT;
+    constexpr fisk::Layout L = fisk::Layout::kMSB;
+    FwRcChunkedBuffers<E, L, Checked, Family::kPacked> buffers;
+    auto const convert = [](auto const& masks) { return Family::convert(masks); };
+    check_spaced_ascii_chunked_error_contract<MaxSpan>(convert, [&](
+        std::string const& seq, auto const& mask_or_masks
+    ) {
+        auto const& input = Family::template input<E, L, Checked>(seq);
+        std::size_t const n = fisk::detail::spaced_kmer_mask_of<
+            std::remove_cvref_t<decltype(mask_or_masks)>
+        >::count;
+        std::size_t const positions = 0;
+        EXPECT_THROW(
+            (collect_fw_rc_chunked_run<Family, E, L, 32, Checked, 0>(
+                input, mask_or_masks, n, positions
+            )),
+            std::invalid_argument
+        );
+        buffers.apply([&](auto&... b) {
+            EXPECT_THROW(
+                (collect_fw_rc_chunked_run<Family, E, L, 32, Checked, 0>(
+                    input, mask_or_masks, n, positions, b...
+                )),
+                std::invalid_argument
+            );
+        });
+    });
+}
