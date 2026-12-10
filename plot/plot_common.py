@@ -428,7 +428,10 @@ CALLBACK_FORMS = ("scalars", "vectors")
 
 # The suites whose variants hand k-mers to a callback, by prefix or name, see callback_form().
 CALLBACK_SUITE_PREFIXES = ("kmer_extract_", "spaced_kmer_extract_")
-CALLBACK_SUITES = {"kmer_clark", "genome_sweep", "for_each_scaling"}
+CALLBACK_SUITES = {
+    "kmer_clark", "genome_sweep", "for_each_scaling", "for_each_kmer",
+    "for_each_spaced_kmer_single", "for_each_spaced_kmer_multi",
+}
 
 # The suites without a callback: the bit extraction, the character encoders, the packing, and the
 # DuoHash suites, see read_duohash_csv().
@@ -441,17 +444,18 @@ NO_CALLBACK_SUITES = {
 def callback_form(suite: str, benchmark: str, case: str) -> str | None:
     """
     The callback form of one row, one of CALLBACK_FORMS, or None for a suite without a callback;
-    the only place that reads the form. In for_each_scaling, it is the `callback` field of the case.
-    Elsewhere, it is the suffix of the variant name: the SIMD variants end in `_scalars` or
-    `_vectors`, and the scalar ones, without a suffix, call back with one k-mer at a time. The
-    for_each rows are classified by their callback, also on CPUs where for_each picks a scalar loop,
-    which then calls a vector callback with one k-mer at a time. The packing rows of genome_sweep
-    have no callback. Stops on a SIMD name without a form, or on a suite without a rule.
+    the only place that reads the form. In the suites of the wrappers with a `callback` field in
+    their case, such as for_each_scaling and for_each_kmer, it is that field. Elsewhere, it is the
+    suffix of the variant name: the SIMD variants end in `_scalars` or `_vectors`, and the scalar
+    ones, without a suffix, call back with one k-mer at a time. The for_each rows are classified by
+    their callback, also on CPUs where for_each picks a scalar loop, which then calls a vector
+    callback with one k-mer at a time. The packing rows of genome_sweep have no callback. Stops on a
+    SIMD name without a form, or on a suite without a rule.
     """
     if suite in NO_CALLBACK_SUITES:
         return None
     fields = dict(part.split("=", 1) for part in str(case).split(";") if "=" in part)
-    if suite == "for_each_scaling":
+    if "callback" in CASE_FIELDS.get(suite, {}):
         form = fields.get("callback")
         if form not in CALLBACK_FORMS:
             raise SystemExit(
@@ -500,27 +504,28 @@ def require_callback_form(df: pd.DataFrame, form: str) -> None:
 
 def for_each_algorithm(csv_path: str, suite: str) -> str | None:
     """
-    The algorithm that for_each_kmer() or for_each_spaced_kmer() runs for `suite` on the CPU and
-    compiler of `csv_path`, such as "chunked_simd_avx2" or "chunked_scalar_pext", or None if the run
-    does not record it. For ASCII input, it is in the variant names of for_each_scaling.csv next to
-    it, for the check of the suite; for packed input, in the cases of genome_sweep.csv, which has
-    the checked one only, and so serves both checks. The choice is the same for both callback forms.
-    Stops if the run names more than one algorithm.
+    The algorithm that for_each_kmer() or for_each_spaced_kmer() runs for `suite`, a suite of the
+    direct calls such as kmer_extract_packed_unchecked, on the CPU and compiler of `csv_path`, such
+    as "chunked_simd_avx2" or "bytewise_scalar_pext", or None if the run does not record it. It is
+    in the variant names of the suite of the wrapper next to it, of the input and check of `suite`:
+    for_each_kmer.csv for the k-mers, for_each_spaced_kmer_multi.csv for all masks at once, and
+    for_each_spaced_kmer_single.csv for one mask at a time, also for the span sweeps. The choice is
+    the same for all k, masks, and callback forms. Stops if the run names more than one algorithm.
     """
-    folder = Path(csv_path).parent
-    kind = "spaced_kmer" if suite.startswith("spaced_kmer") else "kmer"
-    check = "unchecked" if "_unchecked" in suite else "checked"
-    if "_ascii_" in suite:
-        path, column = folder / "for_each_scaling.csv", "benchmark"
-        pattern = rf"^for_each_{kind}_ascii_{check}_([a-z0-9_]+)$"
-    elif "_packed_" in suite:
-        path, column = folder / "genome_sweep.csv", "case"
-        pattern = rf"estimate=for_each_{kind}_packed_checked_([a-z0-9_]+)"
-    else:
+    match = re.fullmatch(r"(spaced_)?kmer_extract_(ascii|packed)_((?:un)?checked)(_[a-z]+)?", suite)
+    if not match:
         return None
+    spaced, inp, check, masks = match.groups()
+    if not spaced:
+        kind, wrapper = "kmer", "for_each_kmer"
+    else:
+        kind = "spaced_kmer"
+        wrapper = "for_each_spaced_kmer_" + ("multi" if masks == "_multi" else "single")
+    path = Path(csv_path).parent / f"{wrapper}.csv"
     if not path.is_file():
         return None
-    found = set(read_results_csv(path)[column].astype(str).str.extract(pattern)[0].dropna())
+    pattern = rf"^for_each_{kind}_{inp}_{check}_([a-z0-9_]+)$"
+    found = set(read_results_csv(path)["benchmark"].astype(str).str.extract(pattern)[0].dropna())
     if len(found) > 1:
         raise SystemExit(f"More than one for_each algorithm for {suite} in {path}: {sorted(found)}")
     return found.pop() if found else None
@@ -586,9 +591,14 @@ CASE_FIELDS = {
     "bit_extract_blocks": {"runs": int},
     "bit_extract_weights": {"popcount": int},
     "char_encoder": {"encoding": _ENCODINGS},
+    "for_each_kmer": {"callback": set(CALLBACK_FORMS), "k": int},
+    "for_each_spaced_kmer_single": {"callback": set(CALLBACK_FORMS), "mask": int},
+    "for_each_spaced_kmer_multi": {"callback": set(CALLBACK_FORMS), "mask_set": int},
     "for_each_scaling": {"callback": set(CALLBACK_FORMS), "length": int},
     "genome_sweep": {
-        "input": {"ascii", "packed"}, "kind": {"kmers", "spaced_kmers", "pack"}, "estimate": str,
+        "input": {"ascii", "packed"},
+        "kind": {"kmers", "spaced_kmers", "spaced_kmers_multi", "pack"},
+        "estimate": str,
     },
     "kmer_clark": {},
 }
@@ -1636,6 +1646,9 @@ SUITE_UNIT_NOUN = {
     "bit_extract_blocks" : "bit extractions",
     "bit_extract_weights": "bit extractions",
     "char_encoder"       : "nucleotides",
+    "for_each_kmer"      : "k-mers",
+    "for_each_spaced_kmer_single": "spaced k-mers",
+    "for_each_spaced_kmer_multi" : "spaced k-mers",
     "for_each_scaling"   : "k-mers",
     "kmer_clark"         : "positions",
     "duohash_single"     : "spaced k-mers",
@@ -1731,6 +1744,9 @@ SUITE_TITLES = {
     "bit_extract_blocks" : "Bit extraction",
     "bit_extract_weights": "Bit extraction",
     "char_encoder"       : "Encoding characters to two-bit codes",
+    "for_each_kmer"      : "k-mers through for_each_kmer()",
+    "for_each_spaced_kmer_single": "Spaced k-mers through for_each_spaced_kmer()",
+    "for_each_spaced_kmer_multi" : "Spaced k-mers through for_each_spaced_kmer()",
     "for_each_scaling"   : "k-mers and spaced k-mers from ASCII over the input length, k = 31 and "
                            "one mask of W22L31",
     "genome_sweep"       : "k-mers and spaced k-mers of the human genome, checked, k = 31 and "

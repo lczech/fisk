@@ -6,14 +6,14 @@ result tables of the benchmarks.
 All values come from the results with the barrier sink, except where noted, at the fixed point of
 plot_common.py (k = 31, ACGT, LSB, the mask set W22L31), with the mean over the cases left, which
 are the masks of the single-mask suites. Values are rounded only where they are written out. The
-variants to choose from are declared below: "fastest" is the fastest of the production variants, the
+variants to choose from are declared below: "fastest" is the fastest variant, the fastest of the
 loops of for_each_kmer() and for_each_spaced_kmer() with every SIMD arch (these functions themselves
 have only one arch, see CandidateSimdArchs), and nothing else is picked by its time, except the
 fastest DuoHash method of each run in S-dr. The "pick" of a run, the default algorithm in the
 tables, is the variant that for_each_kmer() or for_each_spaced_kmer() runs there.
 
- - S-tp, S-tp-vectors: for each CPU and compiler, the default algorithm, and the fastest production
-   variant, for the k-mers and the spaced k-mers with one mask and with several, with one k-mer per
+ - S-tp, S-tp-vectors: for each CPU and compiler, the default algorithm, and the fastest variant,
+   for the k-mers and the spaced k-mers with one mask and with several, with one k-mer per
    call, and with one SIMD vector of k-mers per call;
  - S-tm: how much slower than the better of the two are the SIMD loop that for_each_kmer() runs and
    the scalar loop, in each mode of handling the k-mers (barrier, write, sum);
@@ -81,7 +81,7 @@ from plot_common import (
 )
 from plot_human_genome import load as load_human_genome
 
-# The SIMD archs of the production variants, in order of their width, and Neon.
+# The SIMD archs of the variants of the wrappers, in order of their width, and Neon.
 ARCHS = ["sse2", "avx2", "avx512", "neon"]
 
 # The blocks of the tables: the kinds of extraction, by the checked suite from ASCII.
@@ -190,36 +190,39 @@ def single_value(directory, suite, variant, **kwargs):
 
 
 # -------------------------------------------------------------------------------------------------
-#     Production Variants
+#     Wrapper Variants
 # -------------------------------------------------------------------------------------------------
 
-def production_variants(suite, form):
-    """The variants of `suite` (an extraction from ASCII) of the loops of for_each_kmer() or
-    for_each_spaced_kmer(), with all archs and the callback `form`; the scalar ones call back with
-    one k-mer at a time in both forms."""
+def wrapper_variants(suite, form):
+    """The variants of `suite` (an extraction from ASCII or from packed input) of the loops of
+    for_each_kmer() or for_each_spaced_kmer(), with all archs and the callback `form`, see
+    kmer_estimate.hpp and spaced_kmer_estimate.hpp: the chunked loops from ASCII, and the bytewise
+    ones from packed input; the scalar ones call back with one k-mer at a time in both forms. The
+    fastest variant is the fastest of them."""
+    loop = "bytewise" if "_packed_" in suite else "chunked"
     if suite.startswith("spaced_kmer"):
-        scalar, simd = ["chunked_scalar_pext", "chunked_scalar_butterfly"], "chunked_simd_butterfly"
+        scalar, simd = [f"{loop}_scalar_pext", f"{loop}_scalar_butterfly"], f"{loop}_simd_butterfly"
     else:
-        scalar, simd = ["chunked_scalar"], "chunked_simd"
+        scalar, simd = [f"{loop}_scalar"], f"{loop}_simd"
     return scalar + [f"{simd}_{arch}_{form}" for arch in ARCHS]
 
 
 def pick_variant(directory, suite, form):
     """The default algorithm of `suite`, for the callback `form`: the algorithm that the run
-    recorded, with the form as the suffix of the SIMD variants; must be a production variant."""
+    recorded, with the form as the suffix of the SIMD variants; must be a variant of the wrapper."""
     algorithm = for_each_algorithm(str(Path(directory) / "x.csv"), suite)
     if algorithm is None:
         raise SystemExit(f"{directory}: no default algorithm recorded for {suite}")
     name = f"{algorithm}_{form}" if "simd" in algorithm.split("_") else algorithm
-    if name not in production_variants(suite, form):
-        raise SystemExit(f"{directory}: the default algorithm {name} is no production variant")
+    if name not in wrapper_variants(suite, form):
+        raise SystemExit(f"{directory}: the default algorithm {name} is no variant of the wrapper")
     return name
 
 
 def pick_and_fastest(directory, suite, form, fixed=FIXED_POINT):
-    """The default algorithm and the fastest production variant, and their times, at the point
+    """The default algorithm and the fastest variant, and their times, at the point
     `fixed`, as {"pick", "pick_ns", "fastest", "fastest_ns"}; the pick must have been measured."""
-    means = variant_means(directory, suite, production_variants(suite, form), fixed=fixed)
+    means = variant_means(directory, suite, wrapper_variants(suite, form), fixed=fixed)
     pick = pick_variant(directory, suite, form)
     if pick not in means.index:
         raise SystemExit(f"{directory}: {suite} has no variant {pick}, the default algorithm")
@@ -229,12 +232,12 @@ def pick_and_fastest(directory, suite, form, fixed=FIXED_POINT):
 
 
 def note_missing(directories, form):
-    """Note the production variants that the tables of some runs lack, such as Neon on x86."""
+    """Note the variants of the wrappers that the tables of some runs lack, such as Neon on x86."""
     for suite in BLOCKS.values():
         shown = {
             run_label(d): set(table(d, suite)["benchmark"]) for d in directories
         }
-        check_variants(production_variants(suite, form), shown, benchmark_label)
+        check_variants(wrapper_variants(suite, form), shown, benchmark_label)
 
 
 def variant_text(name):
@@ -405,14 +408,14 @@ def picks_table(directories, form):
         columns += [
             Column(f"{block}_default", "default algorithm", group),
             Column(f"{block}_default_g_per_s", "G/s", group, ".2f"),
-            Column(f"{block}_fastest", "fastest production variant", group),
+            Column(f"{block}_fastest", "fastest variant", group),
             Column(f"{block}_fastest_g_per_s", "G/s", group, ".2f"),
         ]
     per_call = "one SIMD vector of k-mers" if form == "vectors" else "one k-mer"
     caption = (
         f"Throughput in G (spaced) k-mers/s with {per_call} per call, from ASCII, checked, LSB "
         f"layout, barrier mode; S-pf draws those of the CPUs of the figures. The "
-        "fastest production variant is the fastest of the loops of for_each_kmer() and "
+        "fastest variant is the fastest of the loops of for_each_kmer() and "
         "for_each_spaced_kmer(), with all SIMD widths, of which these functions have one only. The spaced k-mers are of the mask set W22L31, "
         "one mask at a time (the mean over its masks), or all of its masks per position. Each "
         "throughput is 1 / the time, which is the best of 5 repeats. The default algorithm "
@@ -429,7 +432,7 @@ def picks_table(directories, form):
     else:
         caption += CALLBACK_NOTE
     name = "S-tp-vectors" if form == "vectors" else "S-tp"
-    title = "Default algorithm and fastest production variant, " + (
+    title = "Default algorithm and fastest variant, " + (
         "SIMD vectors" if form == "vectors" else "one k-mer per call"
     )
     return Table(name, title, caption, columns, pd.DataFrame(rows))
@@ -962,7 +965,8 @@ def numbers(directories, all_directories):
                 [f"S-tp{suffix}", "S-pf",
                  titles[block] if form == "scalars" else figures[block]],
                 [f"{suite}.csv: the default algorithm with {form}, {filters}",
-                 "for_each_scaling.csv: the default algorithms"],
+                 "for_each_kmer.csv, for_each_spaced_kmer_single.csv, "
+                 "for_each_spaced_kmer_multi.csv: the default algorithms"],
             ))
 
     for block in ("single", "multi"):
@@ -1592,7 +1596,7 @@ def default_numbers(directories, all_directories):
                    cases=len(ks)),
         ]
 
-    # The default algorithm against the fastest production variant in each mode, as S-pm.
+    # The default algorithm against the fastest variant in each mode, as S-pm.
     for mode in MODES:
         for k_value in ("21", "31"):
             values = {}
@@ -1604,14 +1608,14 @@ def default_numbers(directories, all_directories):
                 )
             out.append(Number(
                 f"spm_{mode}_k{k_value}", f"k-mers, default algorithm against the fastest "
-                f"production variant, one k-mer per call, {conditions}, {mode} mode",
-                f"k = {k_value}, time of the default algorithm over that of the fastest production "
+                f"variant, one k-mer per call, {conditions}, {mode} mode",
+                f"k = {k_value}, time of the default algorithm over that of the fastest "
                 "variant, which the detail names", "ratio", "", values, ["S-pm"],
-                [f"{suite}.csv: the default algorithm / the fastest production variant, "
+                [f"{suite}.csv: the default algorithm / the fastest variant, "
                  f"k = {k_value}, {filters}, {mode}"],
             ))
 
-    # The runs where another production variant is faster than the default algorithm, as S-pf.
+    # The runs where another variant is faster than the default algorithm, as S-pf.
     titles = block_titles(directories)
     for form, suffix in (("scalars", ""), ("vectors", "-vectors")):
         for block, block_suite in BLOCKS.items():
@@ -1625,11 +1629,11 @@ def default_numbers(directories, all_directories):
                            f"{noun}/s)"] = pick["pick_ns"] / pick["fastest_ns"]
             out.append(Number(
                 f"pick_vs_fastest_{form}_{block}", f"Default algorithm against the fastest "
-                f"production variant, {conditions}, barrier mode",
-                f"{titles[block]}, {FORMS[form]}: the runs where another production variant is "
+                f"variant, {conditions}, barrier mode",
+                f"{titles[block]}, {FORMS[form]}: the runs where another variant is "
                 "faster, with its throughput against that of the default algorithm, and its "
                 "speedup", "ratio", "", values, [f"S-tp{suffix}", "S-pf"],
-                [f"{block_suite}.csv: the default algorithm / the fastest production variant, "
+                [f"{block_suite}.csv: the default algorithm / the fastest variant, "
                  f"{filters}, barrier"], summary="list",
             ))
 

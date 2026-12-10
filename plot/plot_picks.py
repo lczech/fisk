@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 The default algorithm, which for_each_kmer() and for_each_spaced_kmer() run, and the fastest
-production variant, as two bars next to each other for each CPU and compiler, with the CPUs on the
-x-axis. One panel per block: the k-mers, and the spaced k-mers with one mask and with several
-(W22L31), in a row for each callback form. This is the data of the tables S-tp and S-tp-vectors, which name the variants, see
-manuscript_numbers.py, also for the variants to choose from. With --modes, the panels are the k-mers
-in each sink mode, in a row per k of MODE_KS.
+variant, as two bars next to each other for each CPU and compiler, with the CPUs on the x-axis. One
+panel per block: the k-mers, and the spaced k-mers with one mask and with several (W22L31), in a row
+for each callback form. This is the data of the tables S-tp and S-tp-vectors, which name the
+variants, see manuscript_numbers.py, also for the variants to choose from. With --modes, the panels
+are the k-mers in each sink mode, in a row per k of MODE_KS.
 
 Usage example:
   python plot/plot_picks.py --dir results/AMD_EPYC_9655/Clang_21/barrier \\
@@ -35,7 +35,7 @@ from manuscript_numbers import (
 )
 
 # The bars of a panel, by the key of pick_and_fastest().
-BARS = {"pick_ns": "default algorithm", "fastest_ns": "fastest production variant"}
+BARS = {"pick_ns": "default algorithm", "fastest_ns": "fastest variant"}
 
 # The callback forms, as the title or (capitalized) the rows of the figure name them.
 FORM_TEXTS = {"scalars": "one k-mer per call", "vectors": "SIMD vectors"}
@@ -47,7 +47,7 @@ MODE_KS = ["21", FIXED_POINT["k"]]
 
 def main():
     parser = argparse.ArgumentParser(
-        description="The default algorithm and the fastest production variant"
+        description="The default algorithm and the fastest variant"
     )
     parser.add_argument(
         "--dir", action="append", default=[],
@@ -110,7 +110,7 @@ def main():
         if len(forms) > 1:
             row_labels = [FORM_TEXTS[form][:1].upper() + FORM_TEXTS[form][1:] for form in forms]
 
-    title = f"Default algorithm and fastest production variant, {what}, checked"
+    title = f"Default algorithm and fastest variant, {what}, checked"
     if len(forms) == 1:
         title += f", {FORM_TEXTS[forms[0]]}"
     draw_cpu_grid(

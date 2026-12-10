@@ -333,8 +333,8 @@ figure S-cl "${BARS[@]}" "${args[@]}" --variants "clark_original,clark_improved"
 
 echo "Writing the tables and numbers, and plotting the default algorithms"
 
-# S-pf: the default algorithm and the fastest production variant, the data of S-tp and
-# S-tp-vectors, with one k-mer per call and with SIMD vectors.
+# S-pf: the default algorithm and the fastest variant, the data of S-tp and S-tp-vectors, with one
+# k-mer per call and with SIMD vectors.
 figure S-pf ./plot/plot_picks.py "${dir_args[@]}"
 
 # S-pm: the same for the k-mers, in each mode.
