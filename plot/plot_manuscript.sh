@@ -208,7 +208,7 @@ figure S-pk "${BARS[@]}" "${PACK_ARGS[@]}" --variants "${PACKERS},${FASTDNA},${C
 # S-ge: as M-fe, on the human genome, with its first mask, see the genome sweep.
 files genome_sweep
 figure S-ge ./plot/plot_genome_sweep.py "${args[@]}" \
-  --title "Human genome, checked, k = 31 and the first mask of W22L31"
+  --title "Human genome, checked, k = 31 and one mask of W22L31"
 
 # ------------------------------------------------------------
 # Supplement: k-mers and spaced k-mers
