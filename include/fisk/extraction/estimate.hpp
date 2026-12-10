@@ -202,6 +202,16 @@ FISK_ALWAYS_INLINE inline decltype(auto) visit_estimate(F&& f)
     return visit_first_preferred(Preference{}, f);
 }
 
+// The name of the candidate of the estimate that visit_estimate() chooses, see the
+// *_algorithm_name() functions (for_each.hpp).
+template <typename Preference>
+inline std::string estimate_name()
+{
+    return visit_estimate<Preference>([](auto const& candidate) {
+        return std::remove_cvref_t<decltype(candidate)>::name();
+    });
+}
+
 } // namespace detail
 
 } // namespace fisk

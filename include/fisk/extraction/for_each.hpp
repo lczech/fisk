@@ -37,10 +37,7 @@ FISK_ALWAYS_INLINE inline void for_each_kmer_estimate(
 template <InputFormat I, InputCheck C, Encoding E, Layout L>
 inline std::string for_each_kmer_estimate_name()
 {
-    using Preference = typename KmerEstimate<I, C, E, L>::type;
-    return visit_estimate<Preference>([](auto const& candidate) {
-        return std::remove_cvref_t<decltype(candidate)>::name();
-    });
+    return estimate_name<typename KmerEstimate<I, C, E, L>::type>();
 }
 
 } // namespace detail
@@ -180,10 +177,7 @@ FISK_ALWAYS_INLINE inline void for_each_kmer_fw_rc_estimate(
 template <InputFormat I, InputCheck C, Encoding E, Layout L, bool Canonical>
 inline std::string for_each_kmer_fw_rc_estimate_name()
 {
-    using Preference = typename KmerFwRcEstimate<I, C, E, L, Canonical>::type;
-    return visit_estimate<Preference>([](auto const& candidate) {
-        return std::remove_cvref_t<decltype(candidate)>::name();
-    });
+    return estimate_name<typename KmerFwRcEstimate<I, C, E, L, Canonical>::type>();
 }
 
 } // namespace detail
@@ -443,10 +437,7 @@ inline std::string for_each_spaced_kmer_estimate_name()
 {
     for_each_spaced_kmer_layout_assert<L, MasksLayout>();
     if constexpr (MasksLayout == L) {
-        using Preference = typename SpacedKmerEstimate<I, C, E, L, MaxMasks>::type;
-        return visit_estimate<Preference>([](auto const& candidate) {
-            return std::remove_cvref_t<decltype(candidate)>::name();
-        });
+        return estimate_name<typename SpacedKmerEstimate<I, C, E, L, MaxMasks>::type>();
     } else {
         return {};
     }
@@ -640,12 +631,9 @@ inline std::string for_each_spaced_kmer_fw_rc_estimate_name()
 {
     for_each_spaced_kmer_layout_assert<L, MasksLayout>();
     if constexpr (MasksLayout == L) {
-        using Preference = typename SpacedKmerFwRcEstimate<
-            I, C, E, L, MaxMasks, Canonical, Validity
-        >::type;
-        return visit_estimate<Preference>([](auto const& candidate) {
-            return std::remove_cvref_t<decltype(candidate)>::name();
-        });
+        return estimate_name<
+            typename SpacedKmerFwRcEstimate<I, C, E, L, MaxMasks, Canonical, Validity>::type
+        >();
     } else {
         return {};
     }
