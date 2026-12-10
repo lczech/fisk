@@ -8,15 +8,20 @@ plot_common.py (k = 31, ACGT, LSB, the mask set W22L31), with the mean over the 
 are the masks of the single-mask suites. Values are rounded only where they are written out. The
 variants to choose from are declared below: "fastest" is the fastest variant, the fastest of the
 loops of for_each_kmer() and for_each_spaced_kmer() with every SIMD arch (these functions themselves
-have only one arch, see CandidateSimdArchs), and nothing else is picked by its time, except the
-fastest DuoHash method of each run in S-dr. The "pick" of a run, the default algorithm in the
-tables, is the variant that for_each_kmer() or for_each_spaced_kmer() runs there.
+have only one arch, see CandidateSimdArchs), as a direct call of the loop, and nothing else is
+picked by its time, except the fastest DuoHash method of each run in S-dr. The "pick" of a run, the
+default algorithm in the tables, is the variant that for_each_kmer() or for_each_spaced_kmer() runs
+there; where it stands for these functions, its time is that of the function itself, from the
+suites of the wrappers (for_each_kmer.csv, for_each_spaced_kmer_single.csv,
+for_each_spaced_kmer_multi.csv, see wrapper_time()), and elsewhere that of a direct call of its
+loop.
 
- - S-tp, S-tp-vectors: for each CPU and compiler, the default algorithm, and the fastest variant,
-   for the k-mers and the spaced k-mers with one mask and with several, with one k-mer per
-   call, and with one SIMD vector of k-mers per call;
+ - S-tp, S-tp-vectors, S-tp-packed, S-tp-packed-vectors: for each CPU and compiler, the default
+   algorithm through its wrapper, and the fastest variant as a direct call, for the k-mers and the
+   spaced k-mers with one mask and with several, from ASCII and from packed input, with one k-mer
+   per call, and with one SIMD vector of k-mers per call;
  - S-tm: how much slower than the better of the two are the SIMD loop that for_each_kmer() runs and
-   the scalar loop, in each mode of handling the k-mers (barrier, write, sum);
+   the scalar loop, in each mode of handling the k-mers (barrier, write, sum), as direct calls;
  - S-ge: the default algorithms on the human genome;
  - S-dr: for_each_spaced_kmer() against the fastest DuoHash method;
  - S-td-*: all variants of a suite, per CPU and compiler, for each layout (and encoding) and
@@ -51,6 +56,7 @@ import pandas as pd
 sys.path.insert(0, '.')
 from plot_common import (
     BENCHMARK_ORDER,
+    CALLBACK_FORMS,
     DEFAULT_PACKER,
     DUOHASH_FOLDER,
     DUOHASH_MASK_SETS,
@@ -64,6 +70,8 @@ from plot_common import (
     prefer_case,
     check_variants,
     for_each_algorithm,
+    for_each_suite,
+    for_each_time,
     infer_compiler,
     infer_platform,
     masks_per_position,
@@ -84,12 +92,14 @@ from plot_human_genome import load as load_human_genome
 # The SIMD archs of the variants of the wrappers, in order of their width, and Neon.
 ARCHS = ["sse2", "avx2", "avx512", "neon"]
 
-# The blocks of the tables: the kinds of extraction, by the checked suite from ASCII.
+# The blocks of the tables: the kinds of extraction, by the checked suite from ASCII; and by that
+# from packed input, of S-tp-packed and S-pp.
 BLOCKS = {
     "kmers": "kmer_extract_ascii_checked",
     "single": "spaced_kmer_extract_ascii_checked_single",
     "multi": "spaced_kmer_extract_ascii_checked_multi",
 }
+PACKED_BLOCKS = {block: suite.replace("_ascii_", "_packed_") for block, suite in BLOCKS.items()}
 
 # The ranges of k of S-tm: the loops with shifts of their own start at k = 30, and those below k = 8
 # are of little practical use.
@@ -163,22 +173,17 @@ def table(directory, suite):
     return _tables[path]
 
 
-def variant_means(directory, suite, variants=None, keep=(), case=None, fixed=None):
+def variant_means(directory, suite, variants=None, keep=(), fixed=None):
     """
     The mean time in ns of each of the `variants` (default: all) that the table has, over the cases
-    at the fixed point, or `fixed` (except for the fields in `keep`), each over the same cases;
-    with `case`, only over the rows of the case fields given, such as {"mask": "0"}.
+    at the fixed point, or `fixed` (except for the fields in `keep`), each over the same cases.
     """
     df = table(directory, suite)
     if variants is not None:
         df = df[df["benchmark"].isin(variants)]
     df = at_fixed_point(df, keep=keep, fixed=fixed)
-    if case:
-        fields = df["case"].map(lambda c: parse_case(str(c)))
-        for key, value in case.items():
-            df = df[fields.loc[df.index].map(lambda f: f.get(key) == value)]
     if df.empty:
-        raise SystemExit(f"{directory}/{suite}.csv: no rows of {variants} for {case}")
+        raise SystemExit(f"{directory}/{suite}.csv: no rows of {variants}")
     df = require_complete_variants(df)
     return df.groupby("benchmark")["ns_per_op"].mean()
 
@@ -219,21 +224,34 @@ def pick_variant(directory, suite, form):
     return name
 
 
+def wrapper_time(directory, suite, form, fixed=FIXED_POINT):
+    """The time of the default algorithm of `suite`, a suite of the direct calls, through
+    for_each_kmer() or for_each_spaced_kmer(), with the callback `form`, at the point `fixed`: the
+    row of the wrapper in its suite in the run folder `directory`, see for_each_suite() and
+    for_each_time(); one mask at a time, the mean over the masks, or with "mask" in `fixed`, that
+    mask only."""
+    wrapper, prefix = for_each_suite(suite)
+    return for_each_time(table(directory, wrapper), prefix, form, fixed)[1]
+
+
 def pick_and_fastest(directory, suite, form, fixed=FIXED_POINT):
-    """The default algorithm and the fastest variant, and their times, at the point
-    `fixed`, as {"pick", "pick_ns", "fastest", "fastest_ns"}; the pick must have been measured."""
+    """The default algorithm and its time through its wrapper, see wrapper_time(), and the fastest
+    variant and its time as a direct call, at the point `fixed`, as {"pick", "pick_ns", "fastest",
+    "fastest_ns"}. The default algorithm must have been measured as a direct call as well, so that
+    it can be the fastest variant."""
     means = variant_means(directory, suite, wrapper_variants(suite, form), fixed=fixed)
     pick = pick_variant(directory, suite, form)
     if pick not in means.index:
         raise SystemExit(f"{directory}: {suite} has no variant {pick}, the default algorithm")
     fastest = means.idxmin()
-    return {"pick": pick, "pick_ns": means[pick], "fastest": fastest,
-            "fastest_ns": means[fastest]}
+    return {"pick": pick, "pick_ns": wrapper_time(directory, suite, form, fixed),
+            "fastest": fastest, "fastest_ns": means[fastest]}
 
 
-def note_missing(directories, form):
-    """Note the variants of the wrappers that the tables of some runs lack, such as Neon on x86."""
-    for suite in BLOCKS.values():
+def note_missing(directories, form, blocks=BLOCKS):
+    """Note the variants of the wrappers that the tables of some runs lack, such as Neon on x86, in
+    the suites of `blocks`."""
+    for suite in blocks.values():
         shown = {
             run_label(d): set(table(d, suite)["benchmark"]) for d in directories
         }
@@ -374,11 +392,11 @@ def block_titles(directories):
     }
 
 
-def picks(directories, form):
-    """One row per run and block, with the variants of pick_and_fastest()."""
+def picks(directories, form, blocks=BLOCKS):
+    """One row per run and block of `blocks`, with the variants of pick_and_fastest()."""
     rows = []
     for directory in sorted_runs(directories):
-        for block, suite in BLOCKS.items():
+        for block, suite in blocks.items():
             rows.append({
                 **run_fields(directory), "block": block,
                 **pick_and_fastest(directory, suite, form),
@@ -386,9 +404,10 @@ def picks(directories, form):
     return pd.DataFrame(rows)
 
 
-def picks_table(directories, form):
-    """S-tp, or S-tp-vectors, see the description above."""
-    df = picks(directories, form)
+def picks_table(directories, form, inp="ascii"):
+    """S-tp, S-tp-vectors, S-tp-packed, or S-tp-packed-vectors, see the description above."""
+    blocks = PACKED_BLOCKS if inp == "packed" else BLOCKS
+    df = picks(directories, form, blocks)
     titles = block_titles(directories)
     rows = []
     for (cpu, compiler), group in df.groupby(["cpu", "compiler"], sort=False):
@@ -403,38 +422,46 @@ def picks_table(directories, form):
             row[f"{b}_fastest_ns"] = part["fastest_ns"]
         rows.append(row)
     columns = [Column("cpu", "CPU"), Column("compiler", "Compiler")]
-    for block in BLOCKS:
+    for block in blocks:
         group = titles[block]
         columns += [
-            Column(f"{block}_default", "default algorithm", group),
+            Column(f"{block}_default", "default algorithm (through for_each_*())", group),
             Column(f"{block}_default_g_per_s", "G/s", group, ".2f"),
-            Column(f"{block}_fastest", "fastest variant", group),
+            Column(f"{block}_fastest", "fastest variant (direct call)", group),
             Column(f"{block}_fastest_g_per_s", "G/s", group, ".2f"),
         ]
     per_call = "one SIMD vector of k-mers" if form == "vectors" else "one k-mer"
+    source = "from packed input" if inp == "packed" else "from ASCII"
     caption = (
-        f"Throughput in G (spaced) k-mers/s with {per_call} per call, from ASCII, checked, LSB "
-        f"layout, barrier mode; S-pf draws those of the CPUs of the figures. The "
-        "fastest variant is the fastest of the loops of for_each_kmer() and "
-        "for_each_spaced_kmer(), with all SIMD widths, of which these functions have one only. The spaced k-mers are of the mask set W22L31, "
-        "one mask at a time (the mean over its masks), or all of its masks per position. Each "
-        "throughput is 1 / the time, which is the best of 5 repeats. The default algorithm "
-        "is the one that for_each_kmer() or for_each_spaced_kmer() runs, which is its estimate of "
-        "the fastest one: the first one in a fixed order of preference that suits the CPU and the "
-        "build, the same for all callbacks. "
+        f"Throughput in G (spaced) k-mers/s with {per_call} per call, {source}, checked, LSB "
+        f"layout, barrier mode; {'S-pp' if inp == 'packed' else 'S-pf'} draws those of the CPUs "
+        "of the figures. The default algorithm is the one that for_each_kmer() or "
+        "for_each_spaced_kmer() runs, which is its estimate of the fastest one: the first one in a "
+        "fixed order of preference that suits the CPU and the build, the same for all callbacks; "
+        "its throughput is measured through these functions. The fastest variant is the fastest "
+        "of the loops of for_each_kmer() and for_each_spaced_kmer() as a direct call, with all "
+        "SIMD widths, also those that these functions do not use, as they have one only; it can "
+        "be the default algorithm itself. The spaced k-mers are of the mask set W22L31, one mask "
+        "at a time (the mean over its masks), or all of its masks per position. Each throughput "
+        "is 1 / the time, which is the best of 5 repeats. "
     )
     if form == "vectors":
+        scalar = list(dict.fromkeys(variant_text(v) for suite in blocks.values()
+                                    for v in wrapper_variants(suite, form)
+                                    if "simd" not in v.split("_")))
         caption += (
-            "The scalar loops (Chunked scalar, Chunked PEXT, and Chunked butterfly) call back "
-            "with one k-mer at a time also here. The numbers do not include the work of a consumer "
-            "of the vectors."
+            f"The scalar loops ({', '.join(scalar[:-1])}, and {scalar[-1]}) call back with one "
+            "k-mer at a time also here. The numbers do not include the work of a consumer of the "
+            "vectors."
         )
     else:
         caption += CALLBACK_NOTE
-    name = "S-tp-vectors" if form == "vectors" else "S-tp"
-    title = "Default algorithm and fastest variant, " + (
-        "SIMD vectors" if form == "vectors" else "one k-mer per call"
+    name = "S-tp" + ("-packed" if inp == "packed" else "") + (
+        "-vectors" if form == "vectors" else ""
     )
+    title = "Default algorithm and fastest variant, " + (
+        "from packed input, " if inp == "packed" else ""
+    ) + ("SIMD vectors" if form == "vectors" else "one k-mer per call")
     return Table(name, title, caption, columns, pd.DataFrame(rows))
 
 
@@ -569,8 +596,9 @@ def genome_table(directories):
 
 def duohash_rows(directories):
     """One row per run and number of masks (single, multi): the fastest DuoHash method and its time
-    per spaced k-mer, and the time of for_each_spaced_kmer(), in both modes of S-dr; runs without
-    DuoHash results are left out, with a note."""
+    per spaced k-mer, and the time of for_each_spaced_kmer() with one spaced k-mer per call, see
+    wrapper_time(), in both modes of S-dr; runs without DuoHash results are left out, with a
+    note."""
     rows = []
     for directory in sorted_runs(directories):
         path = Path(directory).parent / DUOHASH_FOLDER / "best_of_3.csv"
@@ -586,14 +614,14 @@ def duohash_rows(directories):
             method = times.idxmin()
             # DuoHash runs its single-mask case with the first mask of the set, so fisk as well.
             suite = f"spaced_kmer_extract_ascii_unchecked_{masks}"
-            case = {"mask": "0"} if masks == "single" else None
+            fixed = {**FIXED_POINT, "mask": "0"} if masks == "single" else FIXED_POINT
             row = {**run_fields(directory), "run": run_label(directory), "masks": masks,
                    "method": method, "duohash_ns": times[method],
                    **{f"{m}_ns": times[m] for m in methods}}
             for mode in ("barrier", "write"):
                 folder = in_mode(directory, mode)
                 pick = pick_variant(folder, suite, "scalars")
-                ns = single_value(folder, suite, pick, case=case)
+                ns = wrapper_time(folder, suite, "scalars", fixed)
                 row.setdefault("pick", pick)
                 if row["pick"] != pick:
                     raise SystemExit(f"{directory}: the default algorithms of the modes differ")
@@ -637,13 +665,14 @@ def duohash_table(directories):
                 "fisk_barrier_ns": part["fisk_barrier_ns"], "fisk_write_ns": part["fisk_write_ns"],
                 "ratio_barrier": part["ratio_barrier"], "ratio_write": part["ratio_write"],
             })
+    fisk = "fisk, default algorithm (through for_each_spaced_kmer())"
     columns = [
         Column("cpu", "CPU"), Column("compiler", "Compiler"), Column("masks", "Masks"),
         Column("method", "method", "DuoHash, fastest"),
         Column("duohash_g_per_s", "G/s", "DuoHash, fastest", ".3f"),
-        Column("default", "variant", "fisk, default algorithm"),
-        Column("fisk_barrier_g_per_s", "G/s, barrier", "fisk, default algorithm", ".2f"),
-        Column("fisk_write_g_per_s", "G/s, write", "fisk, default algorithm", ".2f"),
+        Column("default", "variant", fisk),
+        Column("fisk_barrier_g_per_s", "G/s, barrier", fisk, ".2f"),
+        Column("fisk_write_g_per_s", "G/s, write", fisk, ".2f"),
         Column("ratio_barrier", "barrier", "fisk / DuoHash", ".1f"),
         Column("ratio_write", "write", "fisk / DuoHash", ".1f"),
     ]
@@ -651,7 +680,8 @@ def duohash_table(directories):
         "Throughput in G spaced k-mers/s, mask set W22L31, from ASCII, unchecked, LSB layout. The "
         "DuoHash method is the fastest of those of S-dh in the run, as its "
         "repository has them (built with its flags, -O3 without -march; the best of 3 runs), and "
-        "fisk runs the default algorithm of for_each_spaced_kmer(). With one mask, both use the "
+        "fisk is measured through for_each_spaced_kmer(), which runs its default algorithm, with "
+        "one spaced k-mer per call. With one mask, both use the "
         "first mask of the set, not the mean over its masks as in S-pf. The DuoHash benchmark of "
         "our fork uses random reads of 150 bases, and its methods allocate and store all results "
         "per read; its times are converted from input bases to spaced k-mers. As DuoHash stores "
@@ -794,7 +824,7 @@ TABLES_README = """# Tables
 Summaries of the benchmark results, one table per CSV file, as `plot/plot_manuscript.sh` makes them from the results of all CPUs and compilers. The values have all their digits.
 
  - The detail tables, `S-td-*`, have one row per variant, CPU, and compiler, for those that the CPU runs: the `variant` by its name in the results, the time `ns` per item in nanoseconds, the best of the repeats (the mean over the masks for one mask at a time), and the throughput `g_per_s` in G items per second. Their names have the extraction, its input, the masks, the encoding where there are several, the layout, and the callback form: `scalars` for one k-mer per call, and `vectors` for one SIMD vector of k-mers per call, where the scalar variants call back with one k-mer at a time as well; the packing has no callback.
- - The other tables have one row per CPU and compiler (and number of masks), or, `S-tm`, per range of k and mode. Columns that end in `_g_per_s` and `_ns` are throughputs and times, and `default` and `fastest` name the variants by their labels, which are the algorithm, the encoder or extractor, and the instruction set. In `S-tm`, `geomean` and `worst` are the slowdowns against the better of the two loops.
+ - The other tables have one row per CPU and compiler (and number of masks), or, `S-tm`, per range of k and mode. Columns that end in `_g_per_s` and `_ns` are throughputs and times, and `default` and `fastest` name the variants by their labels, which are the algorithm, the encoder or extractor, and the instruction set. The times of the `default` algorithm are measured through `for_each_kmer()` or `for_each_spaced_kmer()`, those of the `fastest` variant as a direct call of its loop. In `S-tm`, `geomean` and `worst` are the slowdowns against the better of the two loops.
 
 """
 
@@ -973,8 +1003,8 @@ def numbers(directories, all_directories):
         suite = BLOCKS[block]
         values = {}
         for d in directories:
-            pick = pick_and_fastest(d, suite, "scalars")
-            values[label(d)] = single_value(d, suite, "naive") / pick["pick_ns"]
+            values[label(d)] = (single_value(d, suite, "naive")
+                                / single_value(d, suite, pick_variant(d, suite, "scalars")))
         out.append(Number(
             f"naive_{block}", f"Speedup of the default algorithm over the naive loop, {conditions}",
             f"{what[block]}, one k-mer per call",
@@ -985,7 +1015,8 @@ def numbers(directories, all_directories):
     # The k-mers against the rolling loop with the lookup table.
     values = {
         label(d): single_value(d, BLOCKS["kmers"], "rolling_scalar_table")
-        / pick_and_fastest(d, BLOCKS["kmers"], "scalars")["pick_ns"] for d in directories
+        / single_value(d, BLOCKS["kmers"], pick_variant(d, BLOCKS["kmers"], "scalars"))
+        for d in directories
     }
     out.append(Number(
         "rolling", f"Speedup of the default algorithm over the rolling loop, {conditions}",
@@ -996,7 +1027,8 @@ def numbers(directories, all_directories):
 
     # The time per position, for all masks together.
     values = {
-        label(d): masks_count * pick_and_fastest(d, BLOCKS["multi"], "scalars")["pick_ns"]
+        label(d): masks_count
+        * single_value(d, BLOCKS["multi"], pick_variant(d, BLOCKS["multi"], "scalars"))
         for d in directories
     }
     out.append(Number(
@@ -1326,8 +1358,8 @@ def spaced_numbers(directories, all_directories):
     n = Number(
         "multi_gain", group, f"throughput with {masks} masks per position over that with one mask "
         "(mean over the masks of W22L31)", "ratio", "",
-        {label(d): pick_and_fastest(d, BLOCKS["single"], "scalars")["pick_ns"]
-         / pick_and_fastest(d, BLOCKS["multi"], "scalars")["pick_ns"]
+        {label(d): single_value(d, BLOCKS["single"], pick_variant(d, BLOCKS["single"], "scalars"))
+         / single_value(d, BLOCKS["multi"], pick_variant(d, BLOCKS["multi"], "scalars"))
          for d in sorted_runs(all_directories)},
         ["M-sp", "S-os", "S-om"],
         [f"{BLOCKS['single']}.csv / {BLOCKS['multi']}.csv: the default algorithm, {filters}"],
@@ -1651,7 +1683,8 @@ def default_numbers(directories, all_directories):
                    [f"{single}.csv: {rolling}, {filters}, barrier"]),
             Number("m5_rolling_butterfly_default", group, "the default algorithm, spaced k-mers, "
                    "one mask (mean over the masks of W22L31)", "throughput", "spaced k-mers",
-                   {run: pick_and_fastest(d, single, "scalars")["pick_ns"]}, ["S-os", "S-pf"],
+                   {run: single_value(d, single, pick_variant(d, single, "scalars"))},
+                   ["S-os", "S-pf"],
                    [f"{single}.csv: the default algorithm, {filters}, barrier"]),
             Number("m5_ka_scalar_vs_default_scalar", group, "Chunked scalar, k-mers, k = 29",
                    "throughput", "k-mers", {run: single_value(d, suite, "chunked_scalar",
@@ -1980,10 +2013,10 @@ def main():
         parser.error(f"Not a run folder of the barrier mode, with its log: {wrong}")
 
     os.makedirs(args.out_dir, exist_ok=True)
-    note_missing(all_dirs, "scalars")
-    note_missing(all_dirs, "vectors")
+    for form, blocks in product(CALLBACK_FORMS, (BLOCKS, PACKED_BLOCKS)):
+        note_missing(all_dirs, form, blocks)
     tables = [
-        picks_table(all_dirs, "scalars"), picks_table(all_dirs, "vectors"),
+        *(picks_table(all_dirs, form, inp) for inp in ("ascii", "packed") for form in CALLBACK_FORMS),
         mode_table(all_dirs), genome_table(all_dirs), duohash_table(all_dirs),
         *detail_tables(all_dirs),
     ]

@@ -338,15 +338,19 @@ figure S-cl "${BARS[@]}" "${args[@]}" --variants "clark_original,clark_improved"
 
 echo "Writing the tables and numbers, and plotting the default algorithms"
 
-# S-pf: the default algorithm and the fastest variant, the data of S-tp and S-tp-vectors, with one
-# k-mer per call and with SIMD vectors.
+# S-pf: the default algorithm through for_each_kmer() and for_each_spaced_kmer(), and the fastest
+# variant as a direct call, from ASCII, the data of S-tp and S-tp-vectors, with one k-mer per call
+# and with SIMD vectors.
 figure S-pf ./plot/plot_picks.py "${dir_args[@]}"
 
-# S-pm: the same for the k-mers, in each mode.
+# S-pp: the same from packed input, the data of S-tp-packed and S-tp-packed-vectors.
+figure S-pp ./plot/plot_picks.py "${dir_args[@]}" --input packed
+
+# S-pm: the same for the k-mers from ASCII, in each mode.
 figure S-pm ./plot/plot_picks.py "${dir_args[@]}" --modes
 
-# S-tp, S-tp-vectors, S-tm, S-ge, S-dr, the detail tables S-td-*, and the numbers that the text
-# quotes.
+# S-tp, S-tp-vectors, S-tp-packed, S-tp-packed-vectors, S-tm, S-ge, S-dr, the detail tables S-td-*,
+# and the numbers that the text quotes.
 run_job noted_call tables python ./plot/manuscript_numbers.py "${table_args[@]}" --out-dir "$OUT" \
   --csv-dir "${OUT}/tables"
 

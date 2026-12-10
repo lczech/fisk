@@ -43,13 +43,12 @@ from plot_common import (
     COMPILER_ORDER,
     PLATFORM_ORDER,
     add_unit_scale_args,
-    at_fixed_point,
     apply_unit_scale_suffix,
     apply_yscale,
-    callback_forms,
     compute_axis_limits,
     convert_for_display,
     draw_cpu_bars,
+    for_each_time,
     fit_bar_labels,
     fit_ylabels,
     hatch_for_compiler,
@@ -58,7 +57,6 @@ from plot_common import (
     parse_case_fields,
     platform_from_csv_path,
     read_results_csv,
-    require_complete_variants,
     require_distinct_runs,
     suite_title,
     title_and_legend,
@@ -122,28 +120,19 @@ def load(csv_path: str) -> pd.DataFrame:
 def load_for_each(folder: str) -> pd.DataFrame:
     """The rows of load() from the suites of the wrappers of one run folder, see FOR_EACH_SUITES:
     the checked row of each kind, input and callback form at the fixed point (k = 31), the mean over
-    the masks for the spaced k-mers, with the algorithm that it runs (the name of the row) as the
-    estimate."""
+    the masks for the spaced k-mers, see for_each_time(), with the algorithm that it runs (the name
+    of the row) as the estimate."""
     cpu, _, compiler = platform_from_csv_path(str(Path(folder) / "x.csv")).rpartition(", ")
     rows = []
     for kind, suite in FOR_EACH_SUITES.items():
-        path = Path(folder) / f"{suite}.csv"
-        df = require_complete_variants(at_fixed_point(read_results_csv(path)))
-        df = df.assign(form=callback_forms(df))
+        df = read_results_csv(Path(folder) / f"{suite}.csv")
         for inp in INPUTS:
             for form in FORMS:
                 prefix = f"for_each_{kind.removesuffix('s')}_{inp}_checked_"
-                part = df[df["benchmark"].str.startswith(prefix) & (df["form"] == form)]
-                if part["benchmark"].nunique() != 1:
-                    raise SystemExit(
-                        f"{path}: expected the rows of one {prefix}* with {form}, got "
-                        f"{sorted(part['benchmark'].unique())}"
-                    )
-                rows.append({"cpu": cpu, "compiler": compiler, "sink": part["sink"].iloc[0],
-                             "input": inp, "kind": kind, "form": form,
-                             "benchmark": part["benchmark"].iloc[0],
-                             "estimate": part["benchmark"].iloc[0],
-                             "ns_per_op": part["ns_per_op"].mean()})
+                name, ns = for_each_time(df, prefix, form)
+                rows.append({"cpu": cpu, "compiler": compiler, "sink": df["sink"].iloc[0],
+                             "input": inp, "kind": kind, "form": form, "benchmark": name,
+                             "estimate": name, "ns_per_op": ns})
     return pd.DataFrame(rows)
 
 

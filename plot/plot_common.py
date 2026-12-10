@@ -502,15 +502,13 @@ def require_callback_form(df: pd.DataFrame, form: str) -> None:
         )
 
 
-def for_each_algorithm(csv_path: str, suite: str) -> str | None:
+def for_each_suite(suite: str) -> tuple[str, str] | None:
     """
-    The algorithm that for_each_kmer() or for_each_spaced_kmer() runs for `suite`, a suite of the
-    direct calls such as kmer_extract_packed_unchecked, on the CPU and compiler of `csv_path`, such
-    as "chunked_simd_avx2" or "bytewise_scalar_pext", or None if the run does not record it. It is
-    in the variant names of the suite of the wrapper next to it, of the input and check of `suite`:
-    for_each_kmer.csv for the k-mers, for_each_spaced_kmer_multi.csv for all masks at once, and
-    for_each_spaced_kmer_single.csv for one mask at a time, also for the span sweeps. The choice is
-    the same for all k, masks, and callback forms. Stops if the run names more than one algorithm.
+    The suite of the wrapper that runs the loops of `suite`, a suite of the direct calls such as
+    kmer_extract_packed_unchecked, and the prefix of its rows of the input and check of `suite`, such
+    as ("for_each_kmer", "for_each_kmer_packed_unchecked_"), or None for other suites:
+    for_each_kmer for the k-mers, for_each_spaced_kmer_multi for all masks at once, and
+    for_each_spaced_kmer_single for one mask at a time, also for the span sweeps.
     """
     match = re.fullmatch(r"(spaced_)?kmer_extract_(ascii|packed)_((?:un)?checked)(_[a-z]+)?", suite)
     if not match:
@@ -521,14 +519,50 @@ def for_each_algorithm(csv_path: str, suite: str) -> str | None:
     else:
         kind = "spaced_kmer"
         wrapper = "for_each_spaced_kmer_" + ("multi" if masks == "_multi" else "single")
-    path = Path(csv_path).parent / f"{wrapper}.csv"
+    return wrapper, f"for_each_{kind}_{inp}_{check}_"
+
+
+def for_each_algorithm(csv_path: str, suite: str) -> str | None:
+    """
+    The algorithm that for_each_kmer() or for_each_spaced_kmer() runs for `suite`, a suite of the
+    direct calls such as kmer_extract_packed_unchecked, on the CPU and compiler of `csv_path`, such
+    as "chunked_simd_avx2" or "bytewise_scalar_pext", or None if the run does not record it. It is
+    in the variant names of the suite of the wrapper next to it, see for_each_suite(). The choice is
+    the same for all k, masks, and callback forms. Stops if the run names more than one algorithm.
+    """
+    wrapper = for_each_suite(suite)
+    if wrapper is None:
+        return None
+    path = Path(csv_path).parent / f"{wrapper[0]}.csv"
     if not path.is_file():
         return None
-    pattern = rf"^for_each_{kind}_{inp}_{check}_([a-z0-9_]+)$"
+    pattern = rf"^{wrapper[1]}([a-z0-9_]+)$"
     found = set(read_results_csv(path)["benchmark"].astype(str).str.extract(pattern)[0].dropna())
     if len(found) > 1:
         raise SystemExit(f"More than one for_each algorithm for {suite} in {path}: {sorted(found)}")
     return found.pop() if found else None
+
+
+def for_each_time(
+    df: pd.DataFrame, prefix: str, form: str, fixed: dict | None = None
+) -> tuple[str, float]:
+    """
+    The row of a wrapper in `df`, a table of a suite of the wrappers such as for_each_kmer.csv, of
+    the rows whose name starts with `prefix` (see for_each_suite()) and with the callback `form`,
+    as (its name, its mean time in ns over its cases at the FIXED_POINT, or `fixed`): one mask at a
+    time, the mean over the masks, or with "mask" in `fixed`, that mask only. The scalars and
+    vectors rows share one name; only the `callback` field of their cases tells them apart. Stops
+    unless the rows are of one name, over the same cases as the other rows of `df`.
+    """
+    suite = df["suite"].iloc[0]
+    df = require_complete_variants(at_fixed_point(df, fixed=fixed))
+    df = df[df["benchmark"].str.startswith(prefix) & (callback_forms(df) == form)]
+    if df["benchmark"].nunique() != 1:
+        raise SystemExit(
+            f"{suite}.csv: expected the rows of one {prefix}* with {form}, got "
+            f"{sorted(df['benchmark'].unique())}"
+        )
+    return df["benchmark"].iloc[0], df["ns_per_op"].mean()
 
 
 def variant_for(algorithm: str, form: str, present) -> str:
