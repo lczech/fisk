@@ -162,7 +162,8 @@ int main(int argc, char **argv)
 
     parser.add_option(
         "--k", "-k",
-        "Value of k to use for the k-mers",
+        "Value of k to use for the k-mers of the suites of the direct calls; the for_each suites "
+        "run k = 21 and 31, for_each_scaling and the genome sweep k = 31",
         opts.k
     );
 
