@@ -315,6 +315,14 @@ int main(int argc, char **argv)
         for( auto const& mmf : multi_mask_files ) {
             multi_masks.push_back(load_lines( (bin_path / mmf).string() ));
         }
+
+        // The plots label the one-mask rows of the for_each suites and the genome sweep, which do
+        // not record their mask set, as the masks of W22L31.
+        if( single_masks != multi_masks[3] ) {
+            throw std::invalid_argument(
+                "masks/default.txt has to equal masks/W22L31.txt (same masks, same order)."
+            );
+        }
     }
     std::cout << "Using " << single_masks.size() << " single masks\n";
     std::cout << "Using " << multi_masks.size() << " multi mask sets with {";
