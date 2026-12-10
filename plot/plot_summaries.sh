@@ -423,22 +423,30 @@ fi
 # fi
 
 # ------------------------------------------------------------
-# Genome sweep: for_each_kmer() and for_each_spaced_kmer(), one k-mer per call, on the genome
+# for_each_kmer() and for_each_spaced_kmer(), on the random input and on the genome
 # ------------------------------------------------------------
 
-# The throughput of these functions of each CPU and compiler, in four panels (k-mers and spaced k-mers,
-# from ASCII and from packed input), and the plotted rows as one table.
-echo "Plotting the genome sweep"
-if build_file_args "genome_sweep.csv"; then
-  python ./plot/plot_genome_sweep.py "${args[@]}" --csv "${OUT}/genome_sweep_${SINK}.csv"
+# The throughput of these functions of each CPU and compiler, in eight panels (k-mers and spaced
+# k-mers, from ASCII and from packed input, with one k-mer per call and with SIMD vectors), and the
+# plotted rows as one table: as <name> from the CSVs of each "<name> <csv>...", the suites of the
+# wrappers on the random input of the suites, and the genome sweep.
+echo "Plotting the wrappers and the genome sweep"
+for entry in \
+  "for_each for_each_kmer.csv for_each_spaced_kmer_single.csv" \
+  "genome_sweep genome_sweep.csv"
+do
+  read -r name csvs <<< "$entry"
+  # shellcheck disable=SC2086 # csvs is a list of names
+  build_file_args $csvs || continue
+  python ./plot/plot_genome_sweep.py "${args[@]}" --csv "${OUT}/${name}_${SINK}.csv"
   for ext in "${FORMATS[@]}"; do
     for combo in "${COMBOS[@]}"; do
       run_job python ./plot/plot_genome_sweep.py "${args[@]}" --unit "${combo%%:*}" \
-        --scale "${combo##*:}" --sink "$SINK" --out "${OUT}/genome_sweep_per_cpu.${ext}"
+        --scale "${combo##*:}" --sink "$SINK" --out "${OUT}/${name}_per_cpu.${ext}"
     done
   done
   wait
-fi
+done
 
 # The DuoHash suites, one mask and several masks, as duohash_<suite>, see read_duohash_csv() in
 # plot_common.py.

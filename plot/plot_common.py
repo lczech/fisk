@@ -1750,7 +1750,7 @@ SUITE_TITLES = {
     "for_each_scaling"   : "k-mers and spaced k-mers from ASCII over the input length, k = 31 and "
                            "one mask of W22L31",
     "genome_sweep"       : "k-mers and spaced k-mers of the human genome, checked, k = 31 and "
-                           "one mask of W22L31",
+                           "the first mask of W22L31",
     "kmer_clark"         : "Spaced k-mers from ASCII with 3 masks: CLARK, original and improved",
     "duohash_single"     : "Spaced k-mers with DuoHash, one mask",
     "duohash_multi"      : "Spaced k-mers with DuoHash",

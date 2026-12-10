@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Make the figures and tables of the manuscript and its supplement, for the results of the barrier
-# mode, into figures/Manuscript/. The files are named after their figure, e.g. M-ge.png, as PNG and
+# mode, into figures/Manuscript/. The files are named after their figure, e.g. M-fe.png, as PNG and
 # PDF (the formats are in PLOT_FORMATS, if set, such as "png"), the PDFs in the flat folder pdf/ in
 # there, to include in the manuscript as they are; the variants of each figure are listed here, in
 # plot order;
@@ -127,13 +127,13 @@ LINES=( ./plot/plot_lines_per_cpu.py "${dir_args[@]}" )
 
 echo "Plotting the figures of the main text"
 
-# M-ge: for_each_kmer() and for_each_spaced_kmer() on the genome, with the default algorithm of
-# each run, k-mers above and spaced k-mers below, one column per input and callback form. M-sp and
-# M-pk are for one column of a page.
-files genome_sweep
-figure M-ge ./plot/plot_genome_sweep.py "${args[@]}" --column ascii:scalars \
-  --column ascii:vectors --column packed:scalars --column packed:vectors \
-  --title "Human genome, checked, k = 31 and one mask of W22L31"
+# M-fe: for_each_kmer() and for_each_spaced_kmer() on the random input of the suites, with the
+# default algorithm of each run, k-mers above and spaced k-mers below (the mean over the masks of
+# W22L31, one at a time), one column per input and callback form. M-sp and M-pk are for one column
+# of a page.
+build_file_args for_each_kmer.csv for_each_spaced_kmer_single.csv
+figure M-fe ./plot/plot_genome_sweep.py "${args[@]}" \
+  --title "Through for_each_kmer() and for_each_spaced_kmer(), checked, k = 31 and one mask of W22L31 at a time"
 
 # M-sp: spaced k-mers from ASCII, checked, with the default algorithm of for_each_spaced_kmer() on
 # each CPU: above, the masks of W22L31 one at a time (lighter) next to all of them at once, and
@@ -178,11 +178,12 @@ figure M-pk ./plot/plot_bars_per_cpu.py --mode main "${args[@]}" --case-filter e
 # human_genome: the example on the human genome, from one human_genome.csv per CPU and compiler,
 # next to the sink folders, see example/run_human_genome.sh. It has no sink mode, as its callback
 # counts and sums the k-mers itself, and is shown with the figures of the barrier mode; its values
-# of all runs are written as one table as well.
-RUN_SUBDIR="" build_file_args human_genome.csv
-run_job noted_call human_genome python ./plot/plot_human_genome.py "${args[@]}" \
-  --csv "${OUT}/human_genome.csv"
-figure human_genome ./plot/plot_human_genome.py "${args[@]}"
+# of all runs are written as one table as well. Not in the manuscript: S-ge shows the wrappers on
+# the genome.
+# RUN_SUBDIR="" build_file_args human_genome.csv
+# run_job noted_call human_genome python ./plot/plot_human_genome.py "${args[@]}" \
+#   --csv "${OUT}/human_genome.csv"
+# figure human_genome ./plot/plot_human_genome.py "${args[@]}"
 
 # ------------------------------------------------------------
 # Supplement: summaries of the extraction
@@ -204,6 +205,10 @@ figure S-om "${BARS[@]}" "${args[@]}" --short-labels --variants "$SPACED_MAIN"
 # S-pk: packing, with all variants of the external packers and all SIMD archs.
 PACKERS="butterfly_scalar,direct_scalar$(archs "${DEFAULT_PACKER}_" "")"
 figure S-pk "${BARS[@]}" "${PACK_ARGS[@]}" --variants "${PACKERS},${FASTDNA},${CUTE}"
+# S-ge: as M-fe, on the human genome, with its first mask, see the genome sweep.
+files genome_sweep
+figure S-ge ./plot/plot_genome_sweep.py "${args[@]}" \
+  --title "Human genome, checked, k = 31 and the first mask of W22L31"
 
 # ------------------------------------------------------------
 # Supplement: k-mers and spaced k-mers

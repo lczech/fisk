@@ -561,7 +561,7 @@ def genome_table(directories):
     caption = (
         "Throughput of for_each_kmer() and for_each_spaced_kmer() on the human genome in "
         f"G (spaced) k-mers/s, one k-mer per call, k = {FIXED_POINT['k']} and one mask of W22L31, "
-        "checked, LSB layout, barrier mode: as M-ge with one k-mer per call, for all CPUs of the tables. Each value is "
+        "checked, LSB layout, barrier mode: as S-ge with one k-mer per call, for all CPUs of the tables. Each value is "
         "the fastest of 3 passes."
     )
     return Table("S-ge", "Human genome, default algorithm", caption, columns, pd.DataFrame(rows))

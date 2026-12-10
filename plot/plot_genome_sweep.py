@@ -1,15 +1,25 @@
 #!/usr/bin/env python3
-"""Plot the genome sweep across CPUs and compilers: the throughput of for_each_kmer() and
-for_each_spaced_kmer() on a whole genome. One row of panels per extraction (k-mers and spaced
-k-mers), and one column per input and callback form (by default from ASCII and from packed input,
-with one k-mer per call), with the CPUs on the x-axis, colored by CPU, as in plot_human_genome.py,
-and a bar per compiler (hatched for GCC).
+"""Plot the throughput of for_each_kmer() and for_each_spaced_kmer() across CPUs and compilers,
+checked, at k = 31 and with one mask at a time of W22L31. One row of panels per extraction (k-mers
+and spaced k-mers), and one column per input and callback form (by default from ASCII and from
+packed input, each with one k-mer per call and with SIMD vectors), with the CPUs on the x-axis,
+colored by CPU, as in plot_human_genome.py, and a bar per compiler (hatched for GCC).
 
-Reads the genome_sweep.csv of each CPU and compiler, in its sink folder. Compilers are told apart by
-family only (Clang, GCC), so that versions such as GCC 14 and 15 share a bar position. With --csv,
-also writes the rows of the panels as one table.
+Reads, in the sink folder of each CPU and compiler, either the suites of the wrappers on the random
+input of the suites, for_each_kmer.csv and for_each_spaced_kmer_single.csv (M-fe), with the mean
+over the masks for one mask at a time, as the other figures of one mask at a time; or the genome
+sweep, genome_sweep.csv (S-ge), with the first mask. Their rows of all masks at once are not drawn.
+Compilers are told apart by family only (Clang, GCC), so that versions such as GCC 14 and 15 share a
+bar position. With --csv, also writes the rows of the panels as one table.
 
 Usage example:
+  python plot/plot_genome_sweep.py \\
+      --file results/AMD_EPYC_9655/Clang_21/barrier/for_each_kmer.csv \\
+      --file results/AMD_EPYC_9655/Clang_21/barrier/for_each_spaced_kmer_single.csv \\
+      --file results/AMD_EPYC_9655/GCC_15/barrier/for_each_kmer.csv \\
+      --file results/AMD_EPYC_9655/GCC_15/barrier/for_each_spaced_kmer_single.csv \\
+      --sink barrier --out for_each_per_cpu.png
+
   python plot/plot_genome_sweep.py \\
       --file results/AMD_EPYC_9655/Clang_21/barrier/genome_sweep.csv \\
       --file results/AMD_EPYC_9655/GCC_15/barrier/genome_sweep.csv \\
@@ -21,6 +31,7 @@ If neither --out nor --csv is given, shows interactively.
 import argparse
 import glob
 import sys
+from pathlib import Path
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -32,8 +43,10 @@ from plot_common import (
     COMPILER_ORDER,
     PLATFORM_ORDER,
     add_unit_scale_args,
+    at_fixed_point,
     apply_unit_scale_suffix,
     apply_yscale,
+    callback_forms,
     compute_axis_limits,
     convert_for_display,
     draw_cpu_bars,
@@ -45,6 +58,7 @@ from plot_common import (
     parse_case_fields,
     platform_from_csv_path,
     read_results_csv,
+    require_complete_variants,
     require_distinct_runs,
     suite_title,
     title_and_legend,
@@ -64,18 +78,27 @@ COLUMN_INPUTS = {"ascii": "ASCII", "packed": "Packed"}
 FORMS = {"scalars": "one k-mer per call", "vectors": "SIMD vectors"}
 
 # The columns of the grid by default, as (input, form).
-COLUMNS = [("ascii", "scalars"), ("packed", "scalars")]
+COLUMNS = [("ascii", "scalars"), ("ascii", "vectors"), ("packed", "scalars"), ("packed", "vectors")]
+
+# The suites of the wrappers on the random input, by the kind that each has, and the title of their
+# figure.
+FOR_EACH_SUITES = {"kmers": "for_each_kmer", "spaced_kmers": "for_each_spaced_kmer_single"}
+FOR_EACH_TITLE = (
+    "k-mers and spaced k-mers through for_each_kmer() and for_each_spaced_kmer(), checked, k = 31 "
+    "and the masks of W22L31 one at a time"
+)
 
 
 def for_each_name(kind, form):
-    """The row of for_each_kmer() or for_each_spaced_kmer() of a kind and callback form."""
+    """The row of for_each_kmer() or for_each_spaced_kmer() of a kind and callback form in the
+    genome sweep."""
     return f"for_each_{kind.removesuffix('s')}_{form}"
 
 
 def load(csv_path: str) -> pd.DataFrame:
     """The row of for_each_kmer() and for_each_spaced_kmer() for each kind, input and callback
-    form of one CSV, with the algorithm that it runs (the estimate of the case), and the CPU and
-    compiler."""
+    form of one genome_sweep.csv, with the algorithm that it runs (the estimate of the case), and
+    the CPU and compiler."""
     df = parse_case_fields(read_results_csv(csv_path))
     cpu, _, compiler = platform_from_csv_path(csv_path).rpartition(", ")
     rows = []
@@ -96,12 +119,42 @@ def load(csv_path: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def load_for_each(folder: str) -> pd.DataFrame:
+    """The rows of load() from the suites of the wrappers of one run folder, see FOR_EACH_SUITES:
+    the checked row of each kind, input and callback form at the fixed point (k = 31), the mean over
+    the masks for the spaced k-mers, with the algorithm that it runs (the name of the row) as the
+    estimate."""
+    cpu, _, compiler = platform_from_csv_path(str(Path(folder) / "x.csv")).rpartition(", ")
+    rows = []
+    for kind, suite in FOR_EACH_SUITES.items():
+        path = Path(folder) / f"{suite}.csv"
+        df = require_complete_variants(at_fixed_point(read_results_csv(path)))
+        df = df.assign(form=callback_forms(df))
+        for inp in INPUTS:
+            for form in FORMS:
+                prefix = f"for_each_{kind.removesuffix('s')}_{inp}_checked_"
+                part = df[df["benchmark"].str.startswith(prefix) & (df["form"] == form)]
+                if part["benchmark"].nunique() != 1:
+                    raise SystemExit(
+                        f"{path}: expected the rows of one {prefix}* with {form}, got "
+                        f"{sorted(part['benchmark'].unique())}"
+                    )
+                rows.append({"cpu": cpu, "compiler": compiler, "sink": part["sink"].iloc[0],
+                             "input": inp, "kind": kind, "form": form,
+                             "benchmark": part["benchmark"].iloc[0],
+                             "estimate": part["benchmark"].iloc[0],
+                             "ns_per_op": part["ns_per_op"].mean()})
+    return pd.DataFrame(rows)
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Plot the genome sweep across CPUs and compilers"
+        description="Plot for_each_kmer() and for_each_spaced_kmer() across CPUs and compilers"
     )
     parser.add_argument(
-        "--file", action="append", default=[], help="genome_sweep.csv (repeatable)"
+        "--file", action="append", default=[],
+        help="for_each_kmer.csv and for_each_spaced_kmer_single.csv of each run, or "
+             "genome_sweep.csv (repeatable)",
     )
     parser.add_argument(
         "--glob", action="append", default=[], help="Glob pattern of CSVs (repeatable)"
@@ -109,10 +162,12 @@ def main():
     parser.add_argument(
         "--column", action="append", default=[], metavar="INPUT:FORM",
         help="A column of the grid, such as ascii:scalars, ascii:vectors, packed:vectors "
-             "(repeatable; default: ascii:scalars and packed:scalars)",
+             "(repeatable; default: all four)",
     )
     parser.add_argument(
-        "--title", default=None, help="Figure title (default: that of the suite, see suite_title())"
+        "--title", default=None,
+        help="Figure title (default: FOR_EACH_TITLE, or that of the genome sweep, see "
+             "suite_title())",
     )
     parser.add_argument(
         "--csv", default=None, help="Output CSV file of the plotted rows (optional)"
@@ -130,13 +185,30 @@ def main():
     if not files:
         warn("No CSV files given, nothing to plot")
         return
-    require_distinct_runs(files)
 
     columns = [tuple(c.split(":")) for c in args.column] or COLUMNS
     if any(len(c) != 2 or c[0] not in INPUTS or c[1] not in FORMS for c in columns):
         parser.error(f"--column: INPUT:FORM of {list(INPUTS)} and {list(FORMS)}")
 
-    df = pd.concat([load(f) for f in files], ignore_index=True)
+    # Either the genome sweep of each run, or the suites of the wrappers, each of them once per run.
+    suites = {Path(f).stem for f in files}
+    if suites == {"genome_sweep"}:
+        require_distinct_runs(files)
+        df = pd.concat([load(f) for f in files], ignore_index=True)
+        default_title = suite_title("genome_sweep")
+    elif suites == set(FOR_EACH_SUITES.values()):
+        runs = {}
+        for f in files:
+            runs.setdefault(str(Path(f).parent), []).append(f)
+        for folder, paths in runs.items():
+            if sorted(Path(p).stem for p in paths) != sorted(FOR_EACH_SUITES.values()):
+                parser.error(f"{folder}: give each of {sorted(suites)} once, as .csv")
+        require_distinct_runs(list(runs))
+        df = pd.concat([load_for_each(folder) for folder in runs], ignore_index=True)
+        default_title = FOR_EACH_TITLE
+    else:
+        parser.error(f"--file: genome_sweep.csv, or {sorted(FOR_EACH_SUITES.values())} as .csv, "
+                     f"got {sorted(suites)}")
     # The rows of the panels.
     df = df[[(i, f) in columns for i, f in zip(df["input"], df["form"])]].reset_index(drop=True)
     if args.csv:
@@ -202,7 +274,7 @@ def main():
                           linewidth=0, label=f) for f in families
     ]
     labels = [h.get_label() for h in handles]
-    title_and_legend(fig, args.title or suite_title("genome_sweep"), handles, labels, len(handles))
+    title_and_legend(fig, args.title or default_title, handles, labels, len(handles))
     fit_bar_labels(fig, [list(row) for row in axes], args.y_max)
     fit_ylabels(fig)
 

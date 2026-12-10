@@ -237,6 +237,13 @@ for EXT in ${PLOT_FORMATS:-png pdf}; do
     run_plot "$CSV" python ./plot/plot_scaling.py --file "$CSV" "${US[@]}" \
       --out "${OUT}/for_each_scaling.${EXT}"
 
+
+    # for_each_kmer() and for_each_spaced_kmer() on the input of the other suites, as M-fe
+
+    CSV="${DIR}/for_each_kmer.csv"
+    run_plot "$CSV" python ./plot/plot_genome_sweep.py --file "$CSV" \
+      --file "${DIR}/for_each_spaced_kmer_single.csv" "${US[@]}" --out "${OUT}/for_each.${EXT}"
+
   done
 done
 
