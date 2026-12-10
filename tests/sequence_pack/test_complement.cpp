@@ -416,3 +416,53 @@ TEST(SequencePackComplement, ViewOfLvaluesOnly)
     static_assert(!std::is_constructible_v<View, Seq const&&, Buffer const&&>);
     static_assert(!std::is_constructible_v<View, Seq const&, std::span<std::uint8_t const>>);
 }
+
+// A packed sequence with validity bits whose sequence() returns the sequence by value, which a view
+// of its sequence() would point to after it is gone.
+struct SequenceByValue
+{
+    static constexpr Encoding encoding = Encoding::kACGT;
+    static constexpr Layout layout = Layout::kMSB;
+
+    PackedSequence<encoding, layout> seq;
+
+    std::span<std::uint8_t const> codes() const noexcept
+    {
+        return seq.codes();
+    }
+
+    std::size_t length() const noexcept
+    {
+        return seq.length();
+    }
+
+    std::span<std::uint8_t const> validity() const noexcept
+    {
+        return {};
+    }
+
+    PackedSequence<encoding, layout> sequence() const
+    {
+        return seq;
+    }
+};
+
+template <typename Seq>
+inline constexpr bool complement_view_exists = requires {
+    typename detail::PackedSequenceWithComplement<Seq>;
+};
+
+// The view is made only of packed sequences whose sequence() without the validity bits, if they
+// have them, returns an lvalue reference, which the view of its sequence() can point to.
+TEST(SequencePackComplement, ViewOfSequenceReferencesOnly)
+{
+    constexpr Encoding E = Encoding::kACGT;
+    constexpr Layout L = Layout::kMSB;
+    static_assert(PackedSequenceWithValidityType<SequenceByValue>);
+    static_assert(!detail::PackedSequenceWithComplementViewable<SequenceByValue>);
+    static_assert(!complement_view_exists<SequenceByValue>);
+    static_assert(complement_view_exists<PackedSequence<E, L>>);
+    static_assert(complement_view_exists<PackedSequenceWithValidity<E, L>>);
+    static_assert(complement_view_exists<detail::PackedSequenceRange<E, L>>);
+    static_assert(complement_view_exists<detail::PackedSequenceRangeWithValidity<E, L>>);
+}

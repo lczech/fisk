@@ -8,6 +8,7 @@
 #include <cstring>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 #include "fisk/util/intrinsics.hpp"
 #include "fisk/simd/simd.hpp"
@@ -353,6 +354,18 @@ private:
 namespace detail {
 
 /**
+ * @brief A packed sequence that PackedSequenceWithComplement can view: one without validity bits,
+ * or one whose sequence() returns an lvalue reference, as that of PackedSequenceWithValidity does.
+ * The view of its sequence() points to that sequence, which a sequence returned by value would not
+ * outlive.
+ */
+template <typename T>
+concept PackedSequenceWithComplementViewable = PackedSequenceType<T> && (
+    !PackedSequenceWithValidityType<T>
+    || std::is_lvalue_reference_v<decltype(std::declval<T const&>().sequence())>
+);
+
+/**
  * @brief A packed sequence together with its complement buffer, without owning either.
  *
  * The forward sequence is `Seq`, and the view is a PackedSequenceType with its encoding, layout,
@@ -368,7 +381,7 @@ namespace detail {
  * `seq` and the span of the codes of `complement`: both have to outlive it, and any resize() of
  * `complement` ends the span, as it can move the codes.
  */
-template <PackedSequenceType Seq>
+template <PackedSequenceWithComplementViewable Seq>
 class PackedSequenceWithComplement
 {
 public:
@@ -422,7 +435,7 @@ public:
 
 private:
 
-    template <PackedSequenceType>
+    template <PackedSequenceWithComplementViewable>
     friend class PackedSequenceWithComplement;
 
     PackedSequenceWithComplement(
