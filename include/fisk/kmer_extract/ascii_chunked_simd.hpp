@@ -337,21 +337,10 @@ inline void for_each_kmer_fw_rc_ascii_checked_chunked_simd(
  * for_each_kmer_ascii_unchecked_chunked_simd(), see KmerVectorCallback: lane `j` of `kmers` holds
  * the canonical k-mer of the k-mer starting at `pos + j` in `seq`, for `j < valid_count`.
  *
- * The vectors are as for for_each_kmer_ascii_unchecked_chunked_simd(), and `scratch` and
- * `complement_scratch` as for for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ * The vectors are as for for_each_kmer_ascii_unchecked_chunked_simd(), and the other parameters as
+ * for for_each_kmer_fw_rc_ascii_unchecked_chunked_simd().
  *
- * @tparam Simd              SIMD arch, such as SimdAVX2, to be given explicitly.
- * @tparam ChunkSize         Number of nucleotides processed per chunk; must be > 0. A multiple of
- *                           32, such as a power of two, keeps each chunk in whole blocks of the
- *                           packed loops, see run_packed_bytewise_blocks().
- *
- * @param seq                Input sequence.
- * @param k                  K-mer size, in [1, 32].
- * @param encoder            Word encoder selecting the Encoding and Layout, e.g. WordEncoderDirect
- *                           or WordEncoderPext (sequence_pack/word_encoder.hpp).
- * @param scratch            Reusable temporary packed storage for this call.
- * @param complement_scratch Reusable temporary storage for the complement buffers of this call.
- * @param func               Callback function to be called for each vector of canonical k-mers.
+ * @tparam Simd      SIMD arch, such as SimdAVX2, to be given explicitly.
  */
 template <
     SimdArch Simd, std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder,

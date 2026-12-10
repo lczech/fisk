@@ -350,21 +350,8 @@ inline void for_each_kmer_fw_rc_ascii_checked_chunked_scalar(
  * The callback receives a `Kmer<Encoder::encoding, Encoder::layout>`, in the order of the forward
  * k-mers, as for for_each_kmer_ascii_unchecked_chunked_scalar(): it may be called either as
  * `func(pos, kmer)` or as `func(kmer)`, where `pos` is the start position of the forward k-mer in
- * `seq`; see KmerCallback. `scratch` and `complement_scratch` are as for
+ * `seq`; see KmerCallback. The other parameters are as for
  * for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar().
- *
- * @tparam ChunkSize         Number of nucleotides processed per chunk; must be > 0. A multiple of
- *                           32, such as a power of two, keeps each chunk in whole blocks of the
- *                           packed loops, see run_packed_bytewise_blocks().
- *
- * @param seq                Input sequence.
- * @param k                  K-mer size, in [1, 32].
- * @param encoder            Word encoder selecting the Encoding and Layout, e.g.
- *                           WordEncoderButterfly or WordEncoderPext
- *                           (sequence_pack/word_encoder.hpp).
- * @param scratch            Reusable temporary packed storage for this call.
- * @param complement_scratch Reusable temporary storage for the complement buffers of this call.
- * @param func               Callback function to be called for each canonical k-mer.
  */
 template <std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder, typename Func>
 FISK_ALWAYS_INLINE_FOR_EACH
