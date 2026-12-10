@@ -17,6 +17,7 @@
 #include "fisk/simd/scalar.hpp"
 #include "fisk/kmer_extract/internal.hpp"
 #include "fisk/kmer_extract/packed_bytewise_simd.hpp"
+#include "fisk/sequence_pack/complement.hpp"
 #include "fisk/spaced_kmer_extract/ascii_rolling_simd.hpp"
 #include "fisk/spaced_kmer_extract/internal.hpp"
 
@@ -59,6 +60,14 @@ namespace fisk {
 // As in the scalar extraction, the loop has a copy of its own for each number of pieces up to
 // `MaxCompiledPieces`, see kDefaultMaxCompiledPieces (internal.hpp), and masks with more pieces
 // run in one loop over the pieces at runtime.
+//
+// As the scalar loop, the loop also extracts the spaced k-mers of both strands from a sequence with
+// a complement buffer, see for_each_spaced_kmer_packed_bytewise_scalar_loop(), with the windows of
+// the rc strand from the complement buffer in its Layout. The lanes of a vector hold spans that
+// start at different positions of their byte, so that the leading pieces of the rc strand, which
+// start `(local + tail) % 4` into their byte, start in the byte after the first one for some of
+// the lanes. Each such piece hence loads the words of both bytes, and takes those of each lane from
+// the one where the piece of the lane starts.
 
 // -------------------------------------------------------------------------------------------------
 //     Loop
@@ -75,13 +84,19 @@ namespace detail {
 // for_each_kmer_packed_bytewise_simd_full_width(). For kMSB, `Tail` is then the span of that piece,
 // known at compile time, so that the spans are moved down by a shift by a constant; otherwise it is
 // 0. Checked, a lane is valid if each piece is valid by the validity window at its own start.
+//
+// With a complement buffer, see PackedSequenceWithComplementType, the spaced k-mers of both strands
+// are emitted, see above, and with validity bits as well, `rc_validity` is a std::span of the
+// SpacedKmerRcValidity of each kernel. The complement buffer has the opposite Layout, so that one
+// of the two strands is always kMSB, and a single piece of 30 to 32 has its span as `Tail`.
 template <
     std::size_t Count, bool Full, unsigned Tail, PackedSequenceType Seq, typename KernelMask,
-    std::size_t N, typename Callback
+    std::size_t N, typename Callback, typename... RcValidity
 >
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
-    Seq const& seq, std::size_t span_k, std::span<KernelMask, N> kernels, Callback& callback
+    Seq const& seq, std::size_t span_k, std::span<KernelMask, N> kernels, Callback& callback,
+    RcValidity const&... rc_validity
 ) {
     using Simd = typename KernelMask::bit_extract_form::simd_arch;
     using Mask = std::remove_const_t<KernelMask>;
@@ -93,8 +108,15 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
         L == Layout::kMSB || L == Layout::kLSB,
         "Unhandled Layout in for_each_spaced_kmer_packed_bytewise_simd_loop()"
     );
-    static_assert(Full && L == Layout::kMSB ? Tail >= 30 && Tail <= 32 : Tail == 0);
     constexpr bool Checked = PackedSequenceWithValidityType<Seq>;
+    constexpr bool WithComplement = PackedSequenceWithComplementType<Seq>;
+    static_assert(
+        sizeof...(RcValidity) == (WithComplement && Checked ? 1 : 0),
+        "The rc validity is given exactly for the spaced k-mers of both strands from checked input"
+    );
+    constexpr bool any_msb = L == Layout::kMSB || WithComplement;
+    static_assert(Full && any_msb ? Tail >= 30 && Tail <= 32 : Tail == 0);
+    constexpr Layout Lc = complement_buffer_layout<L>;
     constexpr std::size_t lanes = Simd::lanes;
     constexpr std::size_t step_bytes = packed_bytewise_simd_step_bytes_v<Simd>;
     constexpr std::size_t Pieces = Count != 0 ? Count : Mask::max_pieces;
@@ -147,15 +169,47 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
         }
     };
 
+    // For the spaced k-mers of both strands, the windows of a step are those of the forward strand
+    // and those of the rc strand, which emit_packed_bytewise_simd_step() interleaves each, and the
+    // validity pieces of the rc spaced k-mers of each kernel, copied, as a single kernel is, see
+    // for_each_spaced_kmer_packed_unchecked_bytewise_simd(), so that the loop can keep them in
+    // registers; empty otherwise, as `emit` below, a generic lambda, names them in a branch for
+    // both strands, and captures them still, which changes the code of the forward loops.
+    struct FwRcWindows { Windows at[2]; };
+    using StepWindows = std::conditional_t<WithComplement, FwRcWindows, Windows>;
+    struct NoComplement {};
+    [[maybe_unused]] std::conditional_t<
+        WithComplement, std::array<std::array<std::uint32_t, Pieces>, N>, NoComplement
+    > rc_validity_pieces{};
+    ([&](auto const& rc_validity_of) FISK_ALWAYS_INLINE_LAMBDA {
+        static_assert(std::remove_cvref_t<decltype(rc_validity_of)>::extent == N);
+        for (std::size_t m = 0; m < N; ++m) {
+            for (std::size_t j = 0; j < Pieces; ++j) {
+                rc_validity_pieces[m][j] = rc_validity_of[m].validity_pieces[j];
+            }
+        }
+    }(rc_validity), ...);
+
     // The valid lanes of kernel `m` from the validity windows at the start of each piece, see
     // `piece_validity_` below: AllValid, or a window per piece, against which each lane tests the
-    // positions of the piece that the mask keeps.
-    auto const valid_lanes_ = [&](std::size_t m, auto const& validity) FISK_ALWAYS_INLINE_LAMBDA {
+    // positions of the piece that the mask keeps. For the rc spaced k-mers, `rc_pieces` are the
+    // validity pieces of their SpacedKmerRcValidity of each kernel, which has the same pieces, see
+    // `rc_validity_pieces`, and std::false_type for the forward strand.
+    auto const valid_lanes_ = [&](
+        std::size_t m, auto const& validity, auto const& rc_pieces
+    ) FISK_ALWAYS_INLINE_LAMBDA {
         std::uint64_t bits = (std::uint64_t{1} << lanes) - 1u;
         if constexpr (!std::is_same_v<std::remove_cvref_t<decltype(validity)>, AllValid>) {
             for (std::size_t j = 0; j < Pieces; ++j) {
                 if (j < count) {
-                    std::uint64_t const vm = kernels[m].validity_pieces[j];
+                    std::uint64_t vm;
+                    if constexpr (std::is_same_v<
+                        std::remove_cvref_t<decltype(rc_pieces)>, std::false_type
+                    >) {
+                        vm = kernels[m].validity_pieces[j];
+                    } else {
+                        vm = rc_pieces[m][j];
+                    }
                     std::uint64_t piece_bits = 0;
                     for (std::size_t l = 0; l < lanes; ++l) {
                         piece_bits |= static_cast<std::uint64_t>(
@@ -167,6 +221,7 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
             }
         } else {
             (void) m;
+            (void) rc_pieces;
         }
         return SimdVectorValidLanes<Simd>{bits};
     };
@@ -174,14 +229,27 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
     // Extract and emit the spaced k-mers of all kernels from the `windows` of the spans at `pos`
     // and after, with their count or validity, see packed_bytewise_simd_emit(), one kernel after
     // the other: a loop with the compile-time trip count N, which the compiler unrolls where the
-    // kernels are cheap, as for_each_mask() (internal.hpp).
+    // kernels are cheap, as for_each_mask() (internal.hpp). For both strands, the spaced k-mers of
+    // each kernel go on with those of the rc strand, and checked, with the valid lanes of each.
     auto const emit = [&](
-        std::size_t pos, Windows const& windows, auto validity
+        std::size_t pos, StepWindows const& windows, auto validity
     ) FISK_ALWAYS_INLINE_LAMBDA {
         for (std::size_t m = 0; m < N; ++m) {
-            if constexpr (Checked) {
+            if constexpr (WithComplement && Checked) {
+                invoke_spaced_kmer_fw_rc_vector_valid_lanes_callback<E, L, Simd, N == 1>(
+                    callback, m, pos, extract_(m, windows.at[0]), extract_(m, windows.at[1]),
+                    valid_lanes_(m, validity, std::false_type{}),
+                    valid_lanes_(m, validity, rc_validity_pieces)
+                );
+            } else if constexpr (WithComplement) {
+                invoke_spaced_kmer_fw_rc_vector_callback<E, L, Simd, N == 1>(
+                    callback, m, pos, extract_(m, windows.at[0]), extract_(m, windows.at[1]),
+                    validity
+                );
+            } else if constexpr (Checked) {
                 invoke_spaced_kmer_vector_valid_lanes_callback<E, L, Simd, N == 1>(
-                    callback, m, pos, extract_(m, windows), valid_lanes_(m, validity)
+                    callback, m, pos, extract_(m, windows),
+                    valid_lanes_(m, validity, std::false_type{})
                 );
             } else {
                 invoke_spaced_kmer_vector_callback<E, L, Simd, N == 1>(
@@ -219,6 +287,12 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
     // vectors; not on the scalar arch, whose loops are slower in blocks.
     constexpr bool UncheckedBlocks = !std::is_same_v<Simd, SimdScalar>;
 
+    // For the spaced k-mers of both strands, the codes of the complement buffer.
+    [[maybe_unused]] std::uint8_t const* rc_codes = nullptr;
+    if constexpr (WithComplement) {
+        rc_codes = seq.complement_codes().data();
+    }
+
     if constexpr (!Full) {
         // Right shifts that move the piece at position `local` of a starting byte to the low bits:
         // for the tail, as for a span of its length, and for the leading pieces of 28, the same
@@ -233,9 +307,86 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
                 return L == Layout::kMSB ? 8u - 2u * local : 2u * local;
             }
         );
+
+        // For the rc strand, in the Layout of the complement buffer: the tail starts at the same
+        // position as the span, and shifts as the tail of the forward strand does. The leading
+        // piece `j` starts at `tail + 28 * (lead - 1 - j)` after it, see above, in the byte
+        // `tail / 4 + 7 * (lead - 1 - j)` after the starting byte, or in the byte after that
+        // for the lanes in `rc_counts.lead_next`, whose `local` has `local + tail % 4 >= 4`, and
+        // shifts from position `(local + tail) % 4` of its byte, as the leading pieces of the
+        // forward strand do from `local`. The masks of the lanes are those of the vectors of an
+        // iteration, as the counts of make_packed_bytewise_simd_counts() are. Not computed
+        // otherwise, see for_each_kmer_packed_bytewise_simd_narrow_width().
+        std::size_t const rc_lead_byte = tail / 4;
+        [[maybe_unused]] auto const rc_counts = [&] {
+            if constexpr (WithComplement) {
+                constexpr std::size_t vectors = packed_bytewise_simd_step_vectors_v<Simd>;
+                auto const rc_tail = make_packed_bytewise_simd_counts<Simd>(
+                    [&](std::size_t local) -> std::uint64_t {
+                        return Lc == Layout::kMSB ? (64u - 2u * tail) - 2u * local : 2u * local;
+                    }
+                );
+                auto const rc_lead = make_packed_bytewise_simd_counts<Simd>(
+                    [&](std::size_t local) -> std::uint64_t {
+                        std::uint64_t const in_byte = (local + tail) % 4;
+                        return Lc == Layout::kMSB ? 8u - 2u * in_byte : 2u * in_byte;
+                    }
+                );
+                struct RcCounts {
+                    std::remove_const_t<decltype(rc_tail)> tail;
+                    std::remove_const_t<decltype(rc_lead)> lead;
+                    typename Simd::lane_mask lead_next[vectors];
+                } rc{rc_tail, rc_lead, {}};
+                for (std::size_t v = 0; v < vectors; ++v) {
+                    std::uint64_t bits = 0;
+                    for (std::size_t j = 0; j < lanes; ++j) {
+                        std::size_t const local = SimdArchWithLaneShifts<Simd>
+                            ? (v * lanes + j) % 4 : v;
+                        bits |= static_cast<std::uint64_t>(local + tail % 4 >= 4) << j;
+                    }
+                    rc.lead_next[v] = Simd::lane_mask_from_bits(bits);
+                }
+                return rc;
+            } else {
+                return 0;
+            }
+        }();
+
+        // The windows of the rc strand of vector `i` of the step at byte `b`, see above.
+        auto const rc_windows_ = [&](std::size_t b, std::size_t i) FISK_ALWAYS_INLINE_LAMBDA {
+            Windows windows{};
+            if constexpr (WithComplement) {
+                for (std::size_t j = 0; j < Pieces; ++j) {
+                    if (j < count && j == lead) {
+                        windows.at[j] = packed_bytewise_simd_shift_right<Simd>(
+                            load_packed_words<Simd, Lc>(rc_codes + b), rc_counts.tail.at[i]
+                        );
+                    } else if (j < count) {
+                        std::uint8_t const* const p
+                            = rc_codes + b + rc_lead_byte + 7 * (lead - 1 - j);
+                        windows.at[j] = packed_bytewise_simd_shift_right<Simd>(
+                            Simd::select_lanes(
+                                rc_counts.lead_next[i],
+                                load_packed_words<Simd, Lc>(p + 1),
+                                load_packed_words<Simd, Lc>(p)
+                            ),
+                            rc_counts.lead.at[i]
+                        );
+                    }
+                }
+            } else {
+                (void) b;
+                (void) i;
+            }
+            return windows;
+        };
+
         auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
-            // Not FISK_ALWAYS_INLINE_LAMBDA: forced inline, GCC compiles the SSE2 loops slower.
-            emit_packed_bytewise_simd_step<Simd>(4 * b, [&](std::size_t i) {
+            // The windows of the forward strand of vector `i` of the step. Not
+            // FISK_ALWAYS_INLINE_LAMBDA: forced inline, GCC compiles the SSE2 loops slower. Without
+            // a complement buffer, passed on as a lambda of its own, as the forward loops compile
+            // differently with GCC and Clang otherwise.
+            auto const windows_ = [&](std::size_t i) {
                 Windows windows{};
                 for (std::size_t j = 0; j < Pieces; ++j) {
                     if (j < count) {
@@ -246,7 +397,17 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
                     }
                 }
                 return windows;
-            }, piece_validity_(validity_at), emit_);
+            };
+            if constexpr (WithComplement) {
+                emit_packed_bytewise_simd_step<Simd>(4 * b, [&](std::size_t i) {
+                    return FwRcWindows{{windows_(i), rc_windows_(b, i)}};
+                }, piece_validity_(validity_at), emit_);
+            } else {
+                emit_packed_bytewise_simd_step<Simd>(
+                    4 * b, std::remove_const_t<decltype(windows_)>(windows_),
+                    piece_validity_(validity_at), emit_
+                );
+            }
         };
 
         // For more than one piece, the block test covers the longest span of `Count` pieces in a
@@ -267,33 +428,69 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
         auto const next_counts = make_packed_bytewise_simd_counts<Simd>(
             [](std::size_t local) -> std::uint64_t { return 8 * step_bytes - 2 * local; }
         );
+
+        // The windows of vector `i` of a step in Layout `X`, from the `words` of its starting
+        // bytes and the words `next_words` of the next step. `X` is passed as a
+        // std::integral_constant, not as a template parameter, as Clang 13 fails on lambdas with
+        // template parameters that are called from nested lambdas.
+        auto const windows_ = [&](
+            auto x, simd_vector words, simd_vector next_words, std::size_t i
+        ) FISK_ALWAYS_INLINE_LAMBDA {
+            constexpr Layout X = decltype(x)::value;
+            // Without shifts per lane, the first vector has position 0 of the starting bytes in
+            // all lanes, where the words hold the whole span already.
+            bool const whole = !SimdArchWithLaneShifts<Simd> && i == 0;
+            Windows windows;
+            if constexpr (X == Layout::kMSB) {
+                simd_vector const span_words = whole ? words : Simd::bitwise_or(
+                    packed_bytewise_simd_shift_left<Simd>(words, word_counts.at[i]),
+                    packed_bytewise_simd_shift_right<Simd>(next_words, next_counts.at[i])
+                );
+                if constexpr (Tail < 32) {
+                    windows.at[0] = Simd::template shift_right<64 - 2 * Tail>(span_words);
+                } else {
+                    windows.at[0] = span_words;
+                }
+            } else if constexpr (X == Layout::kLSB) {
+                windows.at[0] = whole ? words : Simd::bitwise_or(
+                    packed_bytewise_simd_shift_right<Simd>(words, word_counts.at[i]),
+                    packed_bytewise_simd_shift_left<Simd>(next_words, next_counts.at[i])
+                );
+            } else {
+                static_assert(
+                    dependent_false_v<X>,
+                    "Unhandled Layout in for_each_spaced_kmer_packed_bytewise_simd_loop()"
+                );
+            }
+            return windows;
+        };
+
+        // `next` holds the words of the next step, as in
+        // for_each_kmer_packed_bytewise_simd_full_width(), and `rc_next` those of the complement
+        // buffer.
         simd_vector next = load_packed_words<Simd, L>(codes);
+        [[maybe_unused]] simd_vector rc_next;
+        if constexpr (WithComplement) {
+            rc_next = load_packed_words<Simd, Lc>(rc_codes);
+        }
         auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
             simd_vector const words = next;
             next = load_packed_words<Simd, L>(codes + b + step_bytes);
+            [[maybe_unused]] simd_vector rc_words;
+            if constexpr (WithComplement) {
+                rc_words = rc_next;
+                rc_next = load_packed_words<Simd, Lc>(rc_codes + b + step_bytes);
+            }
             // Not FISK_ALWAYS_INLINE_LAMBDA: forced inline, GCC compiles the SSE2 loops slower.
             emit_packed_bytewise_simd_step<Simd>(4 * b, [&](std::size_t i) {
-                // Without shifts per lane, the first vector has position 0 of the starting bytes
-                // in all lanes, where the words hold the whole span already.
-                bool const whole = !SimdArchWithLaneShifts<Simd> && i == 0;
-                Windows windows;
-                if constexpr (L == Layout::kMSB) {
-                    simd_vector const span_words = whole ? words : Simd::bitwise_or(
-                        packed_bytewise_simd_shift_left<Simd>(words, word_counts.at[i]),
-                        packed_bytewise_simd_shift_right<Simd>(next, next_counts.at[i])
-                    );
-                    if constexpr (Tail < 32) {
-                        windows.at[0] = Simd::template shift_right<64 - 2 * Tail>(span_words);
-                    } else {
-                        windows.at[0] = span_words;
-                    }
+                if constexpr (WithComplement) {
+                    return FwRcWindows{{
+                        windows_(std::integral_constant<Layout, L>{}, words, next, i),
+                        windows_(std::integral_constant<Layout, Lc>{}, rc_words, rc_next, i)
+                    }};
                 } else {
-                    windows.at[0] = whole ? words : Simd::bitwise_or(
-                        packed_bytewise_simd_shift_right<Simd>(words, word_counts.at[i]),
-                        packed_bytewise_simd_shift_left<Simd>(next, next_counts.at[i])
-                    );
+                    return windows_(std::integral_constant<Layout, L>{}, words, next, i);
                 }
-                return windows;
             }, piece_validity_(validity_at), emit_);
         };
         run_packed_bytewise_blocks<
@@ -313,14 +510,18 @@ namespace detail {
 // The loop for the piece count of the kernels, whose common span is `span_k`, see above: a copy
 // for each piece count up to `MaxCompiledPieces`, and one for spans of 30 to 32, which can reach
 // past the word of their starting byte, for kMSB one per span, and the loop over the pieces at
-// runtime above.
+// runtime above. With a complement buffer, see PackedSequenceWithComplementType, the spaced k-mers
+// of both strands, through the callback forms SpacedKmerFwRcVectorCallback, and with validity bits,
+// SpacedKmerFwRcVectorValidLanesCallback, for which `rc_validity` is a std::span of the
+// SpacedKmerRcValidity of each kernel; as one strand is then kMSB, one copy per span of 30 to 32.
 template <
     std::size_t MaxCompiledPieces, PackedSequenceType Seq, typename KernelMask, std::size_t N,
-    typename Callback
+    typename Callback, typename... RcValidity
 >
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_packed_bytewise_simd(
-    Seq const& seq, std::size_t span_k, std::span<KernelMask, N> kernels, Callback& callback
+    Seq const& seq, std::size_t span_k, std::span<KernelMask, N> kernels, Callback& callback,
+    RcValidity const&... rc_validity
 ) {
     using Mask = std::remove_const_t<KernelMask>;
     static_assert(MaxCompiledPieces >= 1, "MaxCompiledPieces must be at least 1");
@@ -335,32 +536,32 @@ inline void for_each_spaced_kmer_packed_bytewise_simd(
     if (count == 1) {
         if (span_k <= 29) {
             for_each_spaced_kmer_packed_bytewise_simd_loop<1, false, 0>(
-                seq, span_k, kernels, callback
+                seq, span_k, kernels, callback, rc_validity...
             );
-        } else if constexpr (Seq::layout == Layout::kMSB) {
+        } else if constexpr (Seq::layout == Layout::kMSB || PackedSequenceWithComplementType<Seq>) {
             switch (span_k) {
                 case 30: {
                     for_each_spaced_kmer_packed_bytewise_simd_loop<1, true, 30>(
-                        seq, span_k, kernels, callback
+                        seq, span_k, kernels, callback, rc_validity...
                     );
                     break;
                 }
                 case 31: {
                     for_each_spaced_kmer_packed_bytewise_simd_loop<1, true, 31>(
-                        seq, span_k, kernels, callback
+                        seq, span_k, kernels, callback, rc_validity...
                     );
                     break;
                 }
                 case 32: {
                     for_each_spaced_kmer_packed_bytewise_simd_loop<1, true, 32>(
-                        seq, span_k, kernels, callback
+                        seq, span_k, kernels, callback, rc_validity...
                     );
                     break;
                 }
             }
         } else if constexpr (Seq::layout == Layout::kLSB) {
             for_each_spaced_kmer_packed_bytewise_simd_loop<1, true, 0>(
-                seq, span_k, kernels, callback
+                seq, span_k, kernels, callback, rc_validity...
             );
         } else {
             static_assert(
@@ -377,7 +578,7 @@ inline void for_each_spaced_kmer_packed_bytewise_simd(
         return ((
             count == Is + 2 && (
                 for_each_spaced_kmer_packed_bytewise_simd_loop<Is + 2, false, 0>(
-                    seq, span_k, kernels, callback
+                    seq, span_k, kernels, callback, rc_validity...
                 ), true
             )
         ) || ...);
@@ -385,7 +586,7 @@ inline void for_each_spaced_kmer_packed_bytewise_simd(
     if constexpr (Compiled < Mask::max_pieces) {
         if (!done) {
             for_each_spaced_kmer_packed_bytewise_simd_loop<0, false, 0>(
-                seq, span_k, kernels, callback
+                seq, span_k, kernels, callback, rc_validity...
             );
         }
     } else {
