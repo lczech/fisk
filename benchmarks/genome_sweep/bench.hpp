@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstdint>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -9,19 +8,18 @@
 #include "seq_data.hpp"
 
 /**
- * @brief Run the algorithms of practical use on whole sequences, such as a genome, see
- * --genome-sweep in main.cpp.
+ * @brief Run the wrappers for_each_kmer() and for_each_spaced_kmer() on whole sequences, such as a
+ * genome, see --genome-sweep in main.cpp.
  *
- * k-mers with k = 31, and spaced k-mers with `mask`, checked, ACGT, LSB, from ASCII and from packed
- * input, the latter packed once up front with WordEncoderButterfly, as in the packed suites; the
- * packing itself is timed as a case of its own. Each case also runs the estimate, for_each_kmer()
- * or for_each_spaced_kmer(), whose choice is in the case label. The algorithms are the variants of
- * the other suites, without those that are there for comparison only, and with the SIMD archs of
- * the build; those with PEXT only where it is likely fast. Each repeat is a single pass over all
- * sequences, see main.cpp for the settings.
+ * k-mers with k = 31, spaced k-mers with the first of `masks`, and with all of them at once,
+ * checked, ACGT, LSB, from ASCII and from packed input, with the loops of the for_each suites
+ * (for_each_loops/): each with a callback of one k-mer at a time, and with one that also takes the
+ * vectors of the SIMD algorithms. The default algorithm of each wrapper is in the case label. The
+ * packed input is the output of pack_sequence_checked(), which is timed as a case of its own. Each
+ * repeat is a single pass over all sequences, see main.cpp for the settings.
  */
 void bench_genome_sweep(
     std::vector<InputSequence> const& sequences,
-    std::string const& mask,
+    std::vector<std::string> const& masks,
     std::ostream& csv_os
 );

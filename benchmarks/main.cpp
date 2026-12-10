@@ -194,8 +194,9 @@ int main(int argc, char **argv)
 
     parser.add_flag(
         "--genome-sweep", "",
-        "Run only the genome sweep on the --input-fasta, such as a genome: the algorithms of "
-        "practical use, the best of 3 single passes each, into genome_sweep.csv",
+        "Run only the genome sweep on the --input-fasta, such as a genome: the wrappers "
+        "for_each_kmer() and for_each_spaced_kmer(), and the packing, the best of 3 single passes "
+        "each, into genome_sweep.csv",
         opts.genome_sweep
     );
 
@@ -341,6 +342,7 @@ int main(int argc, char **argv)
             std::cerr << "Error: --genome-sweep needs --input-fasta.\n";
             return 1;
         }
+        std::size_t const mask_set = find_mask_set(single_masks, multi_masks);
         microbench_settings.sample_seconds = 1e-9;
         microbench_settings.warmup_seconds = 0.0;
         microbench_settings.repeats = 3;
@@ -355,9 +357,11 @@ int main(int argc, char **argv)
             os_info << "  repeats    : " << microbench_settings.repeats
                     << ", one pass each, after one pass of warm-up\n";
             os_info << "  mask       : " << single_masks.front() << "\n";
+            os_info << "  mask set   : " << mask_set << ", the " << single_masks.size()
+                    << " single masks\n";
         }
         auto os = get_ofstream(out_dir, "genome_sweep.csv" );
-        bench_genome_sweep(sequences, single_masks.front(), os);
+        bench_genome_sweep(sequences, single_masks, os);
         return 0;
     }
 
