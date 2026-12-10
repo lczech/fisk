@@ -22,7 +22,8 @@ loop.
    per call, and with one SIMD vector of k-mers per call;
  - S-tm: how much slower than the better of the two are the SIMD loop that for_each_kmer() runs and
    the scalar loop, in each mode of handling the k-mers (barrier, write, sum), as direct calls;
- - S-ge: the default algorithms on the human genome;
+ - S-ge: for_each_kmer() and for_each_spaced_kmer() on the human genome, in each row of the genome
+   sweep, and the packing of the genome;
  - S-dr: for_each_spaced_kmer() against the fastest DuoHash method;
  - S-td-*: all variants of a suite, per CPU and compiler, for each layout (and encoding) and
    callback form;
@@ -232,6 +233,21 @@ def wrapper_time(directory, suite, form, fixed=FIXED_POINT):
     mask only."""
     wrapper, prefix = for_each_suite(suite)
     return for_each_time(table(directory, wrapper), prefix, form, fixed)[1]
+
+
+def wrapper_source(suite, form, mode="barrier", fixed=FIXED_POINT):
+    """The source of the numbers of wrapper_time(), in the sink `mode`: the CSV and the rows that
+    it reads."""
+    wrapper, prefix = for_each_suite(suite)
+    if wrapper == "for_each_kmer":
+        which = f"k = {fixed['k']}"
+    elif "mask" in fixed:
+        which = f"mask {fixed['mask']} of W22L31"
+    elif wrapper == "for_each_spaced_kmer_single":
+        which = "the mean over the masks of W22L31"
+    else:
+        which = f"mask_set {fixed['mask_set']} (W22L31)"
+    return f"{wrapper}.csv: {prefix}<default algorithm>, callback={form}, {which}, {mode}"
 
 
 def pick_and_fastest(directory, suite, form, fixed=FIXED_POINT):
@@ -525,17 +541,14 @@ def mode_table(directories):
                  caption, columns, pd.DataFrame(rows))
 
 
-# The columns of S-ge: the panels of the genome sweep figure, see plot_genome_sweep.py.
+# The panels of the genome sweep figure S-ge, see plot_genome_sweep.py, which the genome numbers
+# quote.
 GENOME_PANELS = {
     ("kmers", "ascii"): ("k-mers", "from ASCII"),
     ("kmers", "packed"): ("k-mers", "from packed input"),
     ("spaced_kmers", "ascii"): ("spaced k-mers", "from ASCII"),
     ("spaced_kmers", "packed"): ("spaced k-mers", "from packed input"),
 }
-
-
-# The figures and tables with the genome, by the input.
-GENOME_FIGURES = {"ascii": ["M-ge", "S-ge"], "packed": ["M-ge", "S-ge"]}
 
 
 def genome_positions(directory):
@@ -548,48 +561,51 @@ def genome_positions(directory):
     return nucleotides - sequences * (int(FIXED_POINT["k"]) - 1)
 
 
-def genome_times(directory, kind, inp):
-    """The times of the variants of one panel of the genome sweep, by name, and the algorithm that
-    for_each_kmer() or for_each_spaced_kmer() runs there, such as "chunked_simd_avx2", from the
-    estimate of its cases."""
+def genome_time(directory, kind, inp, form="scalars"):
+    """The time of one row of the genome sweep, by its kind (see CASE_FIELDS), input, and callback
+    `form`: of for_each_kmer() or for_each_spaced_kmer() with the default algorithm, per (spaced)
+    k-mer, or of the packing ("pack"), per nucleotide, which has no form."""
     df = table(directory, "genome_sweep")
     fields = df["case"].map(lambda c: parse_case(str(c)))
-    rows = df[fields.map(lambda f: f["kind"] == kind and f["input"] == inp)]
-    estimates = set(fields[rows.index].map(lambda f: f["estimate"]))
-    prefix = f"for_each_{kind.removesuffix('s')}_{inp}_checked_"
-    if len(estimates) != 1 or not min(estimates).startswith(prefix):
-        raise SystemExit(f"{directory}/genome_sweep.csv: not one estimate {prefix}* of {kind}")
-    return rows.set_index("benchmark")["ns_per_op"], estimates.pop().removeprefix(prefix)
-
-
-def genome_time(directory, kind, inp, form="scalars"):
-    """The time of the default algorithm with the callback `form`, on the genome, of one panel of
-    the genome sweep; with one k-mer per call, of S-ge."""
-    times, _ = genome_times(directory, kind, inp)
-    name = f"for_each_{kind.removesuffix('s')}_{form}"
-    if name not in times.index:
-        raise SystemExit(f"{directory}/genome_sweep.csv: no {name} row of {kind} from {inp}")
-    return times[name]
+    name = (
+        "pack_sequence_checked" if kind == "pack"
+        else f"for_each_{kind.replace('kmers', 'kmer')}_{form}"
+    )
+    rows = df[fields.map(lambda f: f["kind"] == kind and f["input"] == inp)
+              & (df["benchmark"] == name)]
+    if len(rows) != 1:
+        raise SystemExit(f"{directory}/genome_sweep.csv: not one {name} row of {kind} from {inp}")
+    return rows["ns_per_op"].iloc[0]
 
 
 def genome_table(directories):
     """S-ge, see the description above."""
+    masks = masks_per_position(directories, FIXED_POINT["mask_set"])
+    kinds = {"kmers": f"k-mers, k = {FIXED_POINT['k']}", "spaced_kmers": "spaced k-mers, one mask",
+             "spaced_kmers_multi": f"spaced k-mers, {masks} masks per position"}
+    inputs = {"ascii": "from ASCII", "packed": "from packed input"}
+    cells = [(kind, inp, form) for kind in kinds for inp in inputs for form in FORMS]
     rows = []
     for directory in sorted_runs(directories):
         row = run_fields(directory)
-        for (kind, inp) in GENOME_PANELS:
-            ns = genome_time(directory, kind, inp)
-            row[f"{kind}_{inp}_g_per_s"], row[f"{kind}_{inp}_ns"] = 1.0 / ns, ns
+        for kind, inp, form in cells:
+            ns = genome_time(directory, kind, inp, form)
+            row[f"{kind}_{inp}_{form}_g_per_s"], row[f"{kind}_{inp}_{form}_ns"] = 1.0 / ns, ns
+        ns = genome_time(directory, "pack", "ascii")
+        row["pack_g_per_s"], row["pack_ns"] = 1.0 / ns, ns
         rows.append(row)
     columns = [Column("cpu", "CPU"), Column("compiler", "Compiler")] + [
-        Column(f"{kind}_{inp}_g_per_s", header, group, ".2f")
-        for (kind, inp), (group, header) in GENOME_PANELS.items()
-    ]
+        Column(f"{kind}_{inp}_{form}_g_per_s", FORMS[form], f"{kinds[kind]}, {inputs[inp]}", ".2f")
+        for kind, inp, form in cells
+    ] + [Column("pack_g_per_s", "G nucleotides/s", "packing, checked", ".2f")]
     caption = (
         "Throughput of for_each_kmer() and for_each_spaced_kmer() on the human genome in "
-        f"G (spaced) k-mers/s, one k-mer per call, k = {FIXED_POINT['k']} and one mask of W22L31, "
-        "checked, LSB layout, barrier mode: as S-ge with one k-mer per call, for all CPUs of the tables. Each value is "
-        "the fastest of 3 passes."
+        f"G (spaced) k-mers/s, k = {FIXED_POINT['k']}, and the first mask of W22L31 and all of "
+        f"its {masks} masks per position (per spaced k-mer), from ASCII and from packed input, "
+        "with one k-mer per call and with SIMD vectors, checked, LSB layout, barrier mode, with "
+        "the default algorithm of each run; and of the checked packing of the genome, the packed "
+        "input of these functions, in G nucleotides/s. S-ge draws the k-mers and one mask, of the "
+        "CPUs of the figures. Each value is the fastest of 3 passes."
     )
     return Table("S-ge", "Human genome, default algorithm", caption, columns, pd.DataFrame(rows))
 
@@ -970,6 +986,7 @@ def numbers(directories, all_directories):
     those, such as for DuoHash and S-tm."""
     out = []
     label = run_label
+    # The figures of the direct calls of each block.
     titles = {"kmers": "S-ok", "single": "S-os", "multi": "S-om"}
     nouns = {"kmers": "k-mers", "single": "spaced k-mers", "multi": "spaced k-mers"}
     masks_count = masks_per_position(directories, FIXED_POINT["mask_set"])
@@ -979,25 +996,27 @@ def numbers(directories, all_directories):
     conditions = "from ASCII, checked, LSB layout, barrier mode"
     filters = "checked, from ASCII, LSB, barrier"
 
-    for form, per_call, suffix in (("scalars", "one k-mer per call", ""),
-                                   ("vectors", "SIMD vectors", "-vectors")):
-        for block, suite in BLOCKS.items():
-            values = {}
-            for d in directories:
-                values[label(d)] = pick_and_fastest(d, suite, form)["pick_ns"]
-            figures = {"kmers": "S-ka-vectors", "single": "S-ss-vectors", "multi": "S-sm-vectors"}
-            out.append(Number(
-                f"{block}_{form}", f"Default algorithm, {conditions}",
-                f"{what[block]}, {per_call}" + (
-                    " (PEXT calls back with one k-mer at a time)"
-                    if form == "vectors" and block != "kmers" else ""
-                ), "throughput", nouns[block], values,
-                [f"S-tp{suffix}", "S-pf",
-                 titles[block] if form == "scalars" else figures[block]],
-                [f"{suite}.csv: the default algorithm with {form}, {filters}",
-                 "for_each_kmer.csv, for_each_spaced_kmer_single.csv, "
-                 "for_each_spaced_kmer_multi.csv: the default algorithms"],
-            ))
+    # The default algorithm through for_each_kmer() and for_each_spaced_kmer(), as S-tp, S-pf, and
+    # M-fe, and from packed input, as S-tp-packed, S-pp, and M-fe.
+    for inp, blocks, source in (("ascii", BLOCKS, "from ASCII"),
+                                ("packed", PACKED_BLOCKS, "from packed input")):
+        packed = "packed_" if inp == "packed" else ""
+        for form, per_call, suffix in (("scalars", "one k-mer per call", ""),
+                                       ("vectors", "SIMD vectors", "-vectors")):
+            for block, suite in blocks.items():
+                table_name = "S-tp" + ("-packed" if packed else "") + suffix
+                out.append(Number(
+                    f"{packed}{block}_{form}", "Default algorithm, through for_each_kmer() or "
+                    f"for_each_spaced_kmer(), {source}, checked, LSB layout, barrier mode",
+                    f"{what[block]}, {per_call}" + (
+                        " (PEXT calls back with one k-mer at a time)"
+                        if form == "vectors" and block != "kmers" else ""
+                    ), "throughput", nouns[block],
+                    {label(d): wrapper_time(d, suite, form) for d in directories},
+                    [table_name, "S-pp" if packed else "S-pf"]
+                    + (["M-fe"] if block != "multi" else []),
+                    [wrapper_source(suite, form)],
+                ))
 
     for block in ("single", "multi"):
         suite = BLOCKS[block]
@@ -1078,15 +1097,17 @@ def numbers(directories, all_directories):
             values = {
                 r.run: getattr(r, f"ratio_{mode}") for r in part.itertuples()
             }
+            suite = f"spaced_kmer_extract_ascii_unchecked_{masks}"
+            fixed = {**FIXED_POINT, "mask": "0"} if masks == "single" else FIXED_POINT
             out.append(Number(
                 f"duohash_{masks}_{mode}",
-                "Speedup of the default algorithm over the fastest DuoHash method, W22L31, "
-                "unchecked, LSB layout",
+                "Speedup of the default algorithm, through for_each_spaced_kmer() with one spaced "
+                "k-mer per call, over the fastest DuoHash method, W22L31, unchecked, LSB layout",
                 f"{'the first mask of the set' if masks == 'single' else f'{masks_count} masks'}, "
                 f"{mode} mode",
                 "ratio", "", values, ["S-dr"],
                 ["DuoHash/best_of_3.csv: fastest of the methods at W22L31, per spaced k-mer",
-                 f"spaced_kmer_extract_ascii_unchecked_{masks}.csv: default algorithm, {mode}"],
+                 wrapper_source(suite, "scalars", mode, fixed)],
             ))
 
     for (kind, inp), (noun, header) in GENOME_PANELS.items():
@@ -1095,9 +1116,9 @@ def numbers(directories, all_directories):
             "LSB layout, barrier mode",
             f"{noun}, {'k = ' + FIXED_POINT['k'] if kind == 'kmers' else 'one mask of W22L31'}, "
             f"{header}", "throughput",
-            noun, {label(d): genome_time(d, kind, inp) for d in directories},
-            GENOME_FIGURES[inp],
-            ["genome_sweep.csv: for_each_kmer_scalars, for_each_spaced_kmer_scalars, barrier"],
+            noun, {label(d): genome_time(d, kind, inp) for d in directories}, ["S-ge"],
+            [f"genome_sweep.csv: for_each_{kind.replace('kmers', 'kmer')}_scalars of kind={kind}, "
+             f"input={inp}, barrier"],
         ))
     for (kind, inp), (noun, header) in GENOME_PANELS.items():
         out.append(Number(
@@ -1105,8 +1126,9 @@ def numbers(directories, all_directories):
             "k-mer per call, checked, LSB layout, barrier mode",
             f"{noun}, {header}", "seconds", "",
             {label(d): genome_time(d, kind, inp) * genome_positions(d) / 1e9 for d in directories},
-            GENOME_FIGURES[inp],
-            ["genome_sweep.csv: time per position x the positions of the genome, from "
+            ["S-ge"],
+            [f"genome_sweep.csv: for_each_{kind.replace('kmers', 'kmer')}_scalars of kind={kind}, "
+             f"input={inp}, barrier: time per position x the positions of the genome, from "
              "genome_sweep_sys_info.txt"],
         ))
 
@@ -1182,7 +1204,8 @@ def numbers(directories, all_directories):
     quoted = {n.id: n for n in out}
     out += by_cpu(quoted["pack"]) + by_cpu(quoted["pack_fastdna"])
 
-    out += genome_numbers(directories, all_directories)
+    out += genome_numbers(directories)
+    out += for_each_numbers(directories, all_directories)
     out += spaced_numbers(directories, all_directories)
     out += packing_numbers(directories, all_directories)
     out += default_numbers(directories, all_directories)
@@ -1236,10 +1259,9 @@ def sys_info(directory):
     }
 
 
-def genome_numbers(directories, all_directories):
-    """The quoted numbers of the human genome, M-ge: the share of N, the SIMD vectors, packed input
-    against ASCII, for_each against a direct call of its loop, and the genome against random
-    input."""
+def genome_numbers(directories):
+    """The quoted numbers of the human genome, S-ge: the share of N, the SIMD vectors, and packed
+    input against ASCII."""
     out, label = [], run_label
     conditions = "checked, LSB layout, barrier mode"
     k = f"k = {FIXED_POINT['k']}"
@@ -1251,7 +1273,7 @@ def genome_numbers(directories, all_directories):
         values[label(d)] = 1 - kmers / genome_positions(d)
     out.append(Number(
         "genome_n_share", "Human genome", f"share of the positions of the k-mers, {k}, that have "
-        "an N, so that they emit no k-mer", "share", "", values, ["M-ge"],
+        "an N, so that they emit no k-mer", "share", "", values, ["S-ge"],
         ["human_genome.csv: the k-mers of for_each_kmer()",
          "genome_sweep_sys_info.txt: the sequences and nucleotides of the genome"],
     ))
@@ -1261,87 +1283,87 @@ def genome_numbers(directories, all_directories):
             f"genome_{kind}_{inp}_vectors", f"Human genome, default algorithm, SIMD vectors, "
             f"{conditions}", f"{noun}, {k if kind == 'kmers' else 'one mask of W22L31'}, {header}",
             "throughput", noun,
-            {label(d): genome_time(d, kind, inp, "vectors") for d in directories}, ["M-ge"],
-            ["genome_sweep.csv: for_each_kmer_vectors, for_each_spaced_kmer_vectors, barrier"],
+            {label(d): genome_time(d, kind, inp, "vectors") for d in directories}, ["S-ge"],
+            [f"genome_sweep.csv: for_each_{kind.replace('kmers', 'kmer')}_vectors of kind={kind}, "
+             f"input={inp}, barrier"],
         ))
     for kind, name in (("kmers", "kmers"), ("spaced_kmers", "spaced")):
+        row = f"for_each_{kind.replace('kmers', 'kmer')}_scalars of kind={kind}"
         out.append(Number(
             f"genome_packed_over_ascii_{name}", f"Human genome, default algorithm, one k-mer per "
             f"call, {conditions}", f"{GENOME_PANELS[(kind, 'ascii')][0]}, speedup from packed "
             "input over ASCII", "ratio", "",
             {label(d): genome_time(d, kind, "ascii") / genome_time(d, kind, "packed")
              for d in directories},
-            GENOME_FIGURES["packed"],
-            ["genome_sweep.csv: for_each_kmer_scalars, for_each_spaced_kmer_scalars, from ASCII / "
-             "from packed input, barrier"],
+            ["S-ge"],
+            [f"genome_sweep.csv: {row}, input=ascii / input=packed, barrier"],
+        ))
+    return out
+
+
+def for_each_numbers(directories, all_directories):
+    """The quoted numbers of the wrappers on the input of the suites, M-fe: packed input against
+    ASCII, and the wrappers against a direct call of the loop that they run."""
+    out, label = [], run_label
+    titles = block_titles(directories)
+    inputs = {"ascii": (BLOCKS, "from ASCII"), "packed": (PACKED_BLOCKS, "from packed input")}
+
+    for block in ("kmers", "single"):
+        from_ascii, from_packed = BLOCKS[block], PACKED_BLOCKS[block]
+        out.append(Number(
+            f"packed_over_ascii_{block}", "Default algorithm, through for_each_kmer() or "
+            "for_each_spaced_kmer(), one k-mer per call, checked, LSB layout, barrier mode",
+            f"{titles[block]}, speedup from packed input over ASCII", "ratio", "",
+            {label(d): wrapper_time(d, from_ascii, "scalars")
+             / wrapper_time(d, from_packed, "scalars") for d in directories},
+            ["M-fe"],
+            [f"{wrapper_source(from_ascii, 'scalars')} / {wrapper_source(from_packed, 'scalars')}"],
         ))
 
-    # for_each_kmer() and for_each_spaced_kmer() against a direct call of the loop of their
-    # estimate, in each panel and callback form of M-ge, over all runs.
+    # for_each_kmer() and for_each_spaced_kmer() against a direct call of the loop that they run,
+    # in each panel and callback form of M-fe, over all runs: the ratio of the mean times, over the
+    # masks of W22L31 for one mask at a time.
     foreach, direct = {}, {}
     for d in sorted_runs(all_directories):
-        for (kind, inp), (noun, header) in GENOME_PANELS.items():
-            times, algorithm = genome_times(d, kind, inp)
-            for form, per_call in FORMS.items():
-                name = f"{algorithm}_{form}" if "simd" in algorithm.split("_") else algorithm
-                if name not in times.index:
-                    raise SystemExit(f"{d}/genome_sweep.csv: no {name} of {kind} from {inp}")
-                key = f"{label(d)} ({noun} {header}, {per_call})"
-                foreach[key], direct[key] = genome_time(d, kind, inp, form), times[name]
+        for inp, (blocks, source) in inputs.items():
+            for block in ("kmers", "single"):
+                for form, per_call in FORMS.items():
+                    suite = blocks[block]
+                    key = f"{label(d)} ({titles[block]}, {source}, {per_call})"
+                    foreach[key] = wrapper_time(d, suite, form)
+                    direct[key] = single_value(d, suite, pick_variant(d, suite, form))
     ratios = {key: foreach[key] / direct[key] for key in foreach}
-    group = f"Human genome, for_each against a direct call of its loop, {conditions}"
+    group = ("for_each_kmer() and for_each_spaced_kmer() against a direct call of their loop, on "
+             "the input of the suites, checked, LSB layout, barrier mode")
     what = ("time of for_each_kmer() or for_each_spaced_kmer() over that of a direct call of the "
-            "loop that it runs, in each panel and callback form of M-ge")
-    sources = ["genome_sweep.csv: for_each_kmer_*, for_each_spaced_kmer_* / the variant of the "
-               "estimate of the case, barrier"]
-    all_runs = [label(d) for d in sorted_runs(all_directories)]
-    figure_runs = [label(d) for d in directories]
-    for suffix, runs, which in (("", all_runs, "all runs"),
-                                ("_figures", figure_runs, "the runs of the figures")):
-        values = {key: ratio for run in runs for key, ratio in ratios.items() if run_of(key) == run}
-        counts = {}
-        for key, ratio in values.items():
-            counts[run_of(key)] = counts.get(run_of(key), 0) + int(abs(ratio - 1) <= 0.05)
-        out += [
-            Number(f"foreach_vs_direct{suffix}", group, f"{what}, {which}", "ratio", "", values,
-                   ["M-ge"], sources),
-            Number(f"foreach_vs_direct_within_5pct{suffix}", group,
-                   f"cases of foreach_vs_direct{suffix} within 5% of 1, {which}", "count", "",
-                   counts, ["M-ge"], sources, cases=len(GENOME_PANELS) * len(FORMS)),
-        ]
+            "loop that it runs, in each panel and callback form of M-fe")
+    sources = [
+        "for_each_kmer.csv, for_each_spaced_kmer_single.csv: for_each_<kind>_<input>_checked_"
+        "<default algorithm>, callback=<form>, k = 31 or the mean over the masks of W22L31, "
+        "barrier",
+        "kmer_extract_<input>_checked.csv, spaced_kmer_extract_<input>_checked_single.csv: the "
+        "default algorithm with <form>, k = 31 or the mean over the masks of W22L31, LSB, barrier",
+    ]
+    out.append(Number("foreach_vs_direct_random", group, f"{what}, all runs", "ratio", "", ratios,
+                      ["numbers table only"], sources))
     # The example: the run of the figures with the largest ratio of the k-mers from ASCII with one
-    # k-mer per call, the panel that S-ok has with random input.
-    noun, header = GENOME_PANELS[("kmers", "ascii")]
-    panel = f"({noun} {header}, {FORMS['scalars']})"
-    key = max((f"{run} {panel}" for run in figure_runs), key=ratios.get)
+    # k-mer per call.
+    panel = f"({titles['kmers']}, {inputs['ascii'][1]}, {FORMS['scalars']})"
+    key = max((f"{label(d)} {panel}" for d in directories), key=ratios.get)
     run = run_of(key)
     example = ("k-mers from ASCII, one k-mer per call, in the run of the figures where "
-               "foreach_vs_direct is the largest there")
+               "foreach_vs_direct_random is the largest there")
     out += [
-        Number("foreach_vs_direct_example", group, f"{what}; {example}", "ratio", "",
-               {run: ratios[key]}, ["M-ge"], sources),
-        Number("foreach_vs_direct_example_foreach", group, f"for_each_kmer(); {example}",
-               "throughput", noun, {run: foreach[key]}, ["M-ge", "S-ge"], sources),
-        Number("foreach_vs_direct_example_direct", group, f"direct call of its loop; {example}",
-               "throughput", noun, {run: direct[key]}, ["text only"], sources),
+        Number("foreach_vs_direct_random_example", group, f"{what}; {example}", "ratio", "",
+               {run: ratios[key]}, ["numbers table only"], sources),
+        Number("foreach_vs_direct_random_example_foreach", group, f"for_each_kmer(); {example}",
+               "throughput", "k-mers", {run: foreach[key]}, ["M-fe", "S-tp", "S-pf"],
+               sources[:1]),
+        Number("foreach_vs_direct_random_example_direct", group,
+               f"direct call of its loop; {example}", "throughput", "k-mers", {run: direct[key]},
+               ["numbers table only"], sources[1:]),
     ]
-
-    # The genome against random input: the direct call on the genome over the default algorithm
-    # on the random input of S-ok.
-    n = Number(
-        "genome_random_kmers", f"Human genome against random input, {conditions}",
-        f"k-mers from ASCII, {k}, one k-mer per call: time of a direct call of the loop of "
-        "for_each_kmer() on the genome over that of the default algorithm on random input",
-        "ratio", "",
-        {label(d): direct[f"{label(d)} {panel}"]
-         / pick_and_fastest(d, BLOCKS["kmers"], "scalars")["pick_ns"]
-         for d in sorted_runs(all_directories)},
-        ["M-ge", "S-ok"],
-        ["genome_sweep.csv: the variant of the estimate, k-mers from ASCII, one k-mer per call",
-         f"{BLOCKS['kmers']}.csv: the default algorithm with scalars, checked, from ASCII, LSB, "
-         "barrier"],
-    )
-    return out + [n, *by_cpu(n)]
+    return out
 
 
 def spaced_numbers(directories, all_directories):
@@ -1593,7 +1615,7 @@ def packing_numbers(directories, all_directories):
 
 def default_numbers(directories, all_directories):
     """The quoted numbers of the k-mers and the default algorithms: S-ok, S-ka, S-tm, S-pm, S-pf,
-    S-ss, and S-la."""
+    S-pp, S-ss, and S-la."""
     out, label = [], run_label
     suite = BLOCKS["kmers"]
     k = f"k = {FIXED_POINT['k']}"
@@ -1634,40 +1656,48 @@ def default_numbers(directories, all_directories):
             values = {}
             for d in directories:
                 pick = pick_and_fastest(in_mode(d, mode), suite, "scalars",
-                                        fixed={**FIXED_POINT, "k": k_value})
+                                        {**FIXED_POINT, "k": k_value})
                 values[f"{label(d)} ({variant_text(pick['fastest'])})"] = (
                     pick["pick_ns"] / pick["fastest_ns"]
                 )
+            fixed = {**FIXED_POINT, "k": k_value}
             out.append(Number(
-                f"spm_{mode}_k{k_value}", f"k-mers, default algorithm against the fastest "
-                f"variant, one k-mer per call, {conditions}, {mode} mode",
+                f"spm_{mode}_k{k_value}", f"k-mers, default algorithm through for_each_kmer() "
+                f"against the fastest variant as a direct call, one k-mer per call, {conditions}, "
+                f"{mode} mode",
                 f"k = {k_value}, time of the default algorithm over that of the fastest "
                 "variant, which the detail names", "ratio", "", values, ["S-pm"],
-                [f"{suite}.csv: the default algorithm / the fastest variant, "
-                 f"k = {k_value}, {filters}, {mode}"],
+                [wrapper_source(suite, "scalars", mode, fixed),
+                 f"{suite}.csv: the fastest variant, k = {k_value}, {filters}, {mode}"],
             ))
 
-    # The runs where another variant is faster than the default algorithm, as S-pf.
+    # The runs where another variant is faster than the default algorithm, as S-pf, and from packed
+    # input, as S-pp.
     titles = block_titles(directories)
-    for form, suffix in (("scalars", ""), ("vectors", "-vectors")):
-        for block, block_suite in BLOCKS.items():
-            noun = unit_noun_for_suite(block_suite)
-            values = {}
-            for d in directories:
-                pick = pick_and_fastest(d, block_suite, form)
-                if pick["fastest"] != pick["pick"]:
-                    values[f"{label(d)} ({variant_text(pick['fastest'])}, "
-                           f"{1 / pick['fastest_ns']:.2f} against {1 / pick['pick_ns']:.2f} G "
-                           f"{noun}/s)"] = pick["pick_ns"] / pick["fastest_ns"]
-            out.append(Number(
-                f"pick_vs_fastest_{form}_{block}", f"Default algorithm against the fastest "
-                f"variant, {conditions}, barrier mode",
-                f"{titles[block]}, {FORMS[form]}: the runs where another variant is "
-                "faster, with its throughput against that of the default algorithm, and its "
-                "speedup", "ratio", "", values, [f"S-tp{suffix}", "S-pf"],
-                [f"{block_suite}.csv: the default algorithm / the fastest variant, "
-                 f"{filters}, barrier"], summary="list",
-            ))
+    for blocks, packed in ((BLOCKS, ""), (PACKED_BLOCKS, "packed_")):
+        source = "from packed input" if packed else "from ASCII"
+        for form, suffix in (("scalars", ""), ("vectors", "-vectors")):
+            for block, block_suite in blocks.items():
+                noun = unit_noun_for_suite(block_suite)
+                values = {}
+                for d in directories:
+                    pick = pick_and_fastest(d, block_suite, form)
+                    if pick["fastest"] != pick["pick"]:
+                        values[f"{label(d)} ({variant_text(pick['fastest'])}, "
+                               f"{1 / pick['fastest_ns']:.2f} against {1 / pick['pick_ns']:.2f} G "
+                               f"{noun}/s)"] = pick["pick_ns"] / pick["fastest_ns"]
+                out.append(Number(
+                    f"pick_vs_fastest_{packed}{form}_{block}", "Default algorithm through "
+                    "for_each_kmer() or for_each_spaced_kmer() against the fastest variant as a "
+                    f"direct call, {source}, checked, LSB layout, barrier mode",
+                    f"{titles[block]}, {FORMS[form]}: the runs where another variant is "
+                    "faster, with its throughput against that of the default algorithm, and its "
+                    "speedup", "ratio", "", values,
+                    ["S-tp" + ("-packed" if packed else "") + suffix, "S-pp" if packed else "S-pf"],
+                    [wrapper_source(block_suite, form),
+                     f"{block_suite}.csv: the fastest variant, checked, {source}, LSB, barrier"],
+                    summary="list",
+                ))
 
     # The rolling butterfly with one mask, and Chunked scalar at k = 29, on the M5.
     for d in directories:
@@ -1683,8 +1713,7 @@ def default_numbers(directories, all_directories):
                    [f"{single}.csv: {rolling}, {filters}, barrier"]),
             Number("m5_rolling_butterfly_default", group, "the default algorithm, spaced k-mers, "
                    "one mask (mean over the masks of W22L31)", "throughput", "spaced k-mers",
-                   {run: single_value(d, single, pick_variant(d, single, "scalars"))},
-                   ["S-os", "S-pf"],
+                   {run: single_value(d, single, pick_variant(d, single, "scalars"))}, ["S-os"],
                    [f"{single}.csv: the default algorithm, {filters}, barrier"]),
             Number("m5_ka_scalar_vs_default_scalar", group, "Chunked scalar, k-mers, k = 29",
                    "throughput", "k-mers", {run: single_value(d, suite, "chunked_scalar",
@@ -1866,15 +1895,14 @@ def duohash_numbers(directories, all_directories):
     titles_fisk = block_titles(directories)
     for block in ("single", "multi"):
         fastest = duohash[duohash["masks"] == block].set_index("run")["duohash_ns"]
-        default = {label(d): pick_and_fastest(d, BLOCKS[block], "scalars")["pick_ns"]
-                   for d in directories}
+        default = {label(d): wrapper_time(d, BLOCKS[block], "scalars") for d in directories}
         for suffix, times, which, sources in (
             ("", {run: fastest[run] for run in figure_runs if run in fastest.index},
              f"the fastest DuoHash method, {titles[block]}",
              ["DuoHash/best_of_3.csv: the fastest of the methods at W22L31, per spaced k-mer"]),
-            ("_default", default, f"the default algorithm of fisk, {titles_fisk[block]} (from "
-             "ASCII, checked, LSB layout, barrier mode)",
-             [f"{BLOCKS[block]}.csv: the default algorithm, checked, from ASCII, LSB, barrier"]),
+            ("_default", default, f"the default algorithm of fisk through "
+             f"for_each_spaced_kmer(), {titles_fisk[block]} (from ASCII, checked, LSB layout, "
+             "barrier mode)", [wrapper_source(BLOCKS[block], "scalars")]),
         ):
             slowest = max(times.values())
             out.append(Number(
@@ -2016,7 +2044,8 @@ def main():
     for form, blocks in product(CALLBACK_FORMS, (BLOCKS, PACKED_BLOCKS)):
         note_missing(all_dirs, form, blocks)
     tables = [
-        *(picks_table(all_dirs, form, inp) for inp in ("ascii", "packed") for form in CALLBACK_FORMS),
+        *(picks_table(all_dirs, form, inp)
+          for inp in ("ascii", "packed") for form in CALLBACK_FORMS),
         mode_table(all_dirs), genome_table(all_dirs), duohash_table(all_dirs),
         *detail_tables(all_dirs),
     ]
