@@ -709,7 +709,7 @@ inline void for_each_kmer_packed_checked_bytewise_simd(
  * reverse complement, for `j < valid_count`. The single pairs can be taken out with
  * for_each_valid_lane_fw_rc().
  *
- * As each chunk ends a run of the loop, the last vector of every chunk can have fewer valid lanes
+ * As each chunk ends a run of the loop, the last vector of every chunk could have fewer valid lanes
  * than the arch has lanes. As `ChunkSize` is a multiple of 32, each chunk ends on a whole vector,
  * so that the vectors are those of the loop on the whole sequence: in order, and full except the
  * last. `complement_scratch` is as for for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar().

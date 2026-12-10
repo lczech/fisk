@@ -812,8 +812,8 @@ inline void for_each_spaced_kmer_fw_rc_packed_bytewise_scalar(
 } // namespace detail
 
 /**
- * @brief Iterate a PackedSequence, extract all spaced k-mers from it, each with its reverse
- * complement, and call a callback on each pair, for a single mask, using caller-provided temporary
+ * @brief Iterate a PackedSequence, extract all spaced k-mers from it, each with its rc spaced
+ * k-mer, and call a callback on each pair, for a single mask, using caller-provided temporary
  * storage.
  *
  * As for_each_spaced_kmer_packed_unchecked_bytewise_scalar(), with the spaced k-mers of both
@@ -952,8 +952,8 @@ inline void for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(
 
 /**
  * @brief Iterate a PackedSequenceWithValidity, extract its spaced k-mers where at least one strand
- * is valid, each with its reverse complement, and call a callback on each pair with the strands
- * that are valid, for a single mask, using caller-provided temporary storage.
+ * is valid, each with its rc spaced k-mer, and call a callback on each pair with the strands that
+ * are valid, for a single mask, using caller-provided temporary storage.
  *
  * As for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(), with the validity of each
  * strand, see above: the forward spaced k-mer is valid if the positions that the mask keeps are

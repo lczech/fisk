@@ -343,8 +343,8 @@ inline void for_each_spaced_kmer_ascii_checked_chunked_scalar(
 
 /**
  * @brief Extract all spaced k-mers from an ASCII sequence that is known to contain only valid
- * nucleotides, each with its reverse complement, and call a callback on each pair, for a single
- * mask, using caller-provided temporary storage.
+ * nucleotides, each with its rc spaced k-mer, and call a callback on each pair, for a single mask,
+ * using caller-provided temporary storage.
  *
  * As for_each_spaced_kmer_ascii_unchecked_chunked_scalar(), with the spaced k-mers of both strands:
  * each chunk is packed into `scratch`, and the complement buffer of the packed chunk is built into
@@ -465,8 +465,8 @@ inline void for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar(
 
 /**
  * @brief Extract the spaced k-mers of an ASCII sequence where at least one strand is valid, each
- * with its reverse complement, and call a callback on each pair with the strands that are valid,
- * for a single mask, using caller-provided temporary storage.
+ * with its rc spaced k-mer, and call a callback on each pair with the strands that are valid, for a
+ * single mask, using caller-provided temporary storage.
  *
  * As for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar(), packing each chunk with its
  * validity, see pack_sequence_checked(), and emitting the pairs with the validity of each strand,

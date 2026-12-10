@@ -329,7 +329,7 @@ inline void for_each_spaced_kmer_ascii_checked_chunked_simd(
 
 /**
  * @brief Extract all spaced k-mers from an ASCII sequence that is known to contain only valid
- * nucleotides with SIMD bit extraction, each with its reverse complement, and call a callback on
+ * nucleotides with SIMD bit extraction, each with its rc spaced k-mer, and call a callback on
  * them, for a set of kernels, using caller-provided temporary storage.
  *
  * As for_each_spaced_kmer_ascii_unchecked_chunked_simd(), with the spaced k-mers of both strands,
@@ -442,8 +442,8 @@ inline void for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd(
 // -------------------------------------------------------------------------------------------------
 
 /**
- * @brief Extract the spaced k-mers of an ASCII sequence with SIMD bit extraction, each with its
- * reverse complement, and call a callback on them with the valid lanes of each strand, for a set of
+ * @brief Extract the spaced k-mers of an ASCII sequence with SIMD bit extraction, each with its rc
+ * spaced k-mer, and call a callback on them with the valid lanes of each strand, for a set of
  * kernels, using caller-provided temporary storage.
  *
  * As for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd(), packing each chunk with its

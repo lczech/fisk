@@ -36,6 +36,7 @@
 // Sequence packing
 #include "fisk/sequence_pack/pack_sequence.hpp"
 #include "fisk/sequence_pack/word_encoder.hpp"
+#include "fisk/sequence_pack/complement.hpp"
 
 // K-mer extraction
 #include "fisk/kmer_extract/ascii_rolling_scalar.hpp"

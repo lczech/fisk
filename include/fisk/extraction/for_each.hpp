@@ -660,8 +660,8 @@ concept SpacedKmerFwRcInputCheckCallback =
 } // namespace detail
 
 /**
- * @brief Call `callback` with each spaced k-mer of `seq` and its reverse complement for each of
- * the masks of `mask_forms`, with the algorithm that is likely the fastest on this hardware.
+ * @brief Call `callback` with each spaced k-mer of `seq` and its rc spaced k-mer for each of the
+ * masks of `mask_forms`, with the algorithm that is likely the fastest on this hardware.
  *
  * As for_each_spaced_kmer(), with the spaced k-mers of both strands: the reverse complement of a
  * spaced k-mer, the rc spaced k-mer, keeps the mirrored positions of the window, see
@@ -719,7 +719,7 @@ FISK_ALWAYS_INLINE inline void for_each_spaced_kmer_fw_rc(
 }
 
 /**
- * @brief Call `callback` with each spaced k-mer of a PackedSequence and its reverse complement.
+ * @brief Call `callback` with each spaced k-mer of a PackedSequence and its rc spaced k-mer.
  *
  * @see for_each_spaced_kmer_fw_rc(std::string_view, SpacedKmerMaskForms const&, Callback&&) for
  * ASCII input.
@@ -740,8 +740,8 @@ FISK_ALWAYS_INLINE inline void for_each_spaced_kmer_fw_rc(
 }
 
 /**
- * @brief Call `callback` with each spaced k-mer of a PackedSequenceWithValidity and its reverse
- * complement where at least one of them is valid, with their StrandValidity.
+ * @brief Call `callback` with each spaced k-mer of a PackedSequenceWithValidity and its rc spaced
+ * k-mer where at least one of them is valid, with their StrandValidity.
  *
  * @see for_each_spaced_kmer_fw_rc(std::string_view, SpacedKmerMaskForms const&, Callback&&) for
  * ASCII input.
