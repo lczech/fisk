@@ -84,10 +84,10 @@ void bench_for_each_scaling(
         auto const single_results = single.run(
             inputs,
             bench(name_kmer_checked, [&](std::string_view seq) {
-                return run_var_kmer_ascii_checked(seq, sink_buffer);
+                return run_var_kmer_ascii_checked(seq, k, sink_buffer);
             }),
             bench(name_kmer_unchecked, [&](std::string_view seq) {
-                return run_var_kmer_ascii_unchecked(seq, sink_buffer);
+                return run_var_kmer_ascii_unchecked(seq, k, sink_buffer);
             }),
             bench(name_spaced_kmer_checked, [&](std::string_view seq) {
                 return run_var_spaced_kmer_ascii_checked(seq, mask_forms, sink_buffer);
@@ -105,10 +105,10 @@ void bench_for_each_scaling(
         auto const vectors_results = vectors.run(
             inputs,
             bench(name_kmer_checked, [&](std::string_view seq) {
-                return run_var_kmer_ascii_checked_vectors(seq, sink_buffer);
+                return run_var_kmer_ascii_checked_vectors(seq, k, sink_buffer);
             }),
             bench(name_kmer_unchecked, [&](std::string_view seq) {
-                return run_var_kmer_ascii_unchecked_vectors(seq, sink_buffer);
+                return run_var_kmer_ascii_unchecked_vectors(seq, k, sink_buffer);
             }),
             bench(name_spaced_kmer_checked, [&](std::string_view seq) {
                 return run_var_spaced_kmer_ascii_checked_vectors(seq, mask_forms, sink_buffer);

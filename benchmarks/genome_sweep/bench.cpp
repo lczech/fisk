@@ -103,13 +103,13 @@ void bench_genome_sweep(
             bench(
                 "for_each_kmer_scalars",
                 [&](InputSequence const& seq) {
-                    return run_var_kmer_ascii_checked(seq, sink_buffer);
+                    return run_var_kmer_ascii_checked(seq, k, sink_buffer);
                 }
             ),
             bench(
                 "for_each_kmer_vectors",
                 [&](InputSequence const& seq) {
-                    return run_var_kmer_ascii_checked_vectors(seq, sink_buffer);
+                    return run_var_kmer_ascii_checked_vectors(seq, k, sink_buffer);
                 }
             ),
             bench(
@@ -232,47 +232,47 @@ void bench_genome_sweep(
     // -------------------------------------------------------------------------
 
     // Packed once, for the k-mers and the spaced k-mers.
-    std::vector<GenomeSweepPacked> packed;
+    std::vector<ForEachPackedChecked> packed;
     packed.reserve(sequences.size());
     for (auto const& seq : sequences) {
         packed.push_back(pack_sequence_checked(seq, WordEncoderButterfly<E, L>{}));
     }
 
     {
-        Microbench<GenomeSweepPacked> suite(suite_title);
-        suite.units_fn([](GenomeSweepPacked const& seq) {
+        Microbench<ForEachPackedChecked> suite(suite_title);
+        suite.units_fn([](ForEachPackedChecked const& seq) {
             return genome_sweep_units_(seq.length(), k);
         });
         auto results = suite.run(
             packed,
             bench(
                 "for_each_kmer_scalars",
-                [&](GenomeSweepPacked const& seq) {
-                    return run_var_kmer_packed_checked(seq, sink_buffer);
+                [&](ForEachPackedChecked const& seq) {
+                    return run_var_kmer_packed_checked(seq, k, sink_buffer);
                 }
             ),
             bench(
                 "for_each_kmer_vectors",
-                [&](GenomeSweepPacked const& seq) {
-                    return run_var_kmer_packed_checked_vectors(seq, sink_buffer);
+                [&](ForEachPackedChecked const& seq) {
+                    return run_var_kmer_packed_checked_vectors(seq, k, sink_buffer);
                 }
             ),
             bench(
                 "bytewise_scalar",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_checked_bytewise_scalar_lsb(seq, k, sink_buffer);
                 }
             ),
             #if defined(FISK_HAS_SSE2)
             bench(
                 "bytewise_simd_sse2_vectors",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_checked_bytewise_simd_sse2_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
                 "bytewise_simd_sse2_scalars",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_checked_bytewise_simd_sse2_scalars_lsb(seq, k, sink_buffer);
                 }
             ),
@@ -280,13 +280,13 @@ void bench_genome_sweep(
             #if defined(FISK_HAS_AVX2)
             bench(
                 "bytewise_simd_avx2_vectors",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_checked_bytewise_simd_avx2_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
                 "bytewise_simd_avx2_scalars",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_checked_bytewise_simd_avx2_scalars_lsb(seq, k, sink_buffer);
                 }
             ),
@@ -294,13 +294,13 @@ void bench_genome_sweep(
             #if defined(FISK_HAS_AVX512)
             bench(
                 "bytewise_simd_avx512_vectors",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_checked_bytewise_simd_avx512_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
                 "bytewise_simd_avx512_scalars",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_checked_bytewise_simd_avx512_scalars_lsb(seq, k, sink_buffer);
                 }
             ),
@@ -308,20 +308,20 @@ void bench_genome_sweep(
             #if defined(FISK_HAS_NEON)
             bench(
                 "bytewise_simd_neon_vectors",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_checked_bytewise_simd_neon_vectors_lsb(seq, k, sink_buffer);
                 }
             ),
             bench(
                 "bytewise_simd_neon_scalars",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_checked_bytewise_simd_neon_scalars_lsb(seq, k, sink_buffer);
                 }
             ),
             #endif
             bench(
                 "rolling_scalar",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_checked_rolling_scalar_lsb(seq, k, sink_buffer);
                 }
             )
@@ -600,40 +600,40 @@ void bench_genome_sweep(
     // -------------------------------------------------------------------------
 
     {
-        Microbench<GenomeSweepPacked> suite(suite_title);
-        suite.units_fn([span](GenomeSweepPacked const& seq) {
+        Microbench<ForEachPackedChecked> suite(suite_title);
+        suite.units_fn([span](ForEachPackedChecked const& seq) {
             return genome_sweep_units_(seq.length(), span);
         });
         auto results = suite.run(
             packed,
             bench(
                 "for_each_spaced_kmer_scalars",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_spaced_kmer_packed_checked(seq, mask_forms, sink_buffer);
                 }
             ),
             bench(
                 "for_each_spaced_kmer_vectors",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_spaced_kmer_packed_checked_vectors(seq, mask_forms, sink_buffer);
                 }
             ),
             #if defined(FISK_HAS_BMI2)
             bench_if(
                 pext_fast, "bytewise_scalar_pext",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_scalar_pext(seq, bit_ext_mask, sink_buffer);
                 }
             ),
             bench_if(
                 pext_fast, "bytewise_simd_pext_vectors",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_simd_pext_vectors(seq, pext_kernel, sink_buffer);
                 }
             ),
             bench_if(
                 pext_fast, "bytewise_simd_pext_scalars",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_simd_pext_scalars(seq, pext_kernel, sink_buffer);
                 }
             ),
@@ -641,7 +641,7 @@ void bench_genome_sweep(
             #if defined(FISK_HAS_SSE2)
             bench(
                 "bytewise_simd_butterfly_sse2_vectors",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_simd_butterfly_sse2_vectors(
                         seq, bf_sse2_kernel, sink_buffer
                     );
@@ -649,7 +649,7 @@ void bench_genome_sweep(
             ),
             bench(
                 "bytewise_simd_butterfly_sse2_scalars",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_simd_butterfly_sse2_scalars(
                         seq, bf_sse2_kernel, sink_buffer
                     );
@@ -659,7 +659,7 @@ void bench_genome_sweep(
             #if defined(FISK_HAS_AVX2)
             bench(
                 "bytewise_simd_butterfly_avx2_vectors",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_simd_butterfly_avx2_vectors(
                         seq, bf_avx2_kernel, sink_buffer
                     );
@@ -667,7 +667,7 @@ void bench_genome_sweep(
             ),
             bench(
                 "bytewise_simd_butterfly_avx2_scalars",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_simd_butterfly_avx2_scalars(
                         seq, bf_avx2_kernel, sink_buffer
                     );
@@ -677,7 +677,7 @@ void bench_genome_sweep(
             #if defined(FISK_HAS_AVX512)
             bench(
                 "bytewise_simd_butterfly_avx512_vectors",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_simd_butterfly_avx512_vectors(
                         seq, bf_avx512_kernel, sink_buffer
                     );
@@ -685,7 +685,7 @@ void bench_genome_sweep(
             ),
             bench(
                 "bytewise_simd_butterfly_avx512_scalars",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_simd_butterfly_avx512_scalars(
                         seq, bf_avx512_kernel, sink_buffer
                     );
@@ -695,7 +695,7 @@ void bench_genome_sweep(
             #if defined(FISK_HAS_NEON)
             bench(
                 "bytewise_simd_butterfly_neon_vectors",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_simd_butterfly_neon_vectors(
                         seq, bf_neon_kernel, sink_buffer
                     );
@@ -703,7 +703,7 @@ void bench_genome_sweep(
             ),
             bench(
                 "bytewise_simd_butterfly_neon_scalars",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_simd_butterfly_neon_scalars(
                         seq, bf_neon_kernel, sink_buffer
                     );
@@ -712,7 +712,7 @@ void bench_genome_sweep(
             #endif
             bench(
                 "bytewise_scalar_butterfly",
-                [&](GenomeSweepPacked const& seq) {
+                [&](ForEachPackedChecked const& seq) {
                     return run_var_bytewise_scalar_butterfly(
                         seq, bit_ext_butterfly_mask, sink_buffer
                     );

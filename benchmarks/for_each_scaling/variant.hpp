@@ -18,7 +18,8 @@
 // The callback hands the k-mers, or spaced k-mers, to the sink, one at a time, or, with Vectors,
 // also the vectors of the SIMD algorithms, with their valid lanes only, see consume_valid_lanes()
 // (sink.hpp), as the vector variants of the other suites. The run constructs its own local Sink
-// (see sink.hpp), so that Sum's accumulation can auto-vectorize with the extraction.
+// (see sink.hpp), so that Sum's accumulation can auto-vectorize with the extraction. The runs take
+// any k and mask set, as the for_each suites (for_each_loops/) run them as well.
 
 template <bool Spaced, bool Vectors, typename Sink>
 auto make_scaling_callback(Sink& sink)
@@ -59,19 +60,19 @@ auto make_scaling_callback(Sink& sink)
 }
 
 template <bool Vectors, fisk::InputCheck C>
-std::uint64_t run_scaling_kmer(std::string_view seq, SinkBuffer& sink_buffer)
+std::uint64_t run_scaling_kmer(std::string_view seq, std::size_t k, SinkBuffer& sink_buffer)
 {
     auto sink = make_sink(sink_buffer);
     fisk::for_each_kmer<C, fisk::Encoding::kACGT, fisk::Layout::kLSB>(
-        seq, kScalingK, make_scaling_callback</*Spaced=*/false, Vectors>(sink)
+        seq, k, make_scaling_callback</*Spaced=*/false, Vectors>(sink)
     );
     return sink.finalize();
 }
 
-template <bool Vectors, fisk::InputCheck C>
+template <bool Vectors, fisk::InputCheck C, typename MaskForms>
 std::uint64_t run_scaling_spaced_kmer(
     std::string_view seq,
-    ScalingMaskForms const& mask_forms,
+    MaskForms const& mask_forms,
     SinkBuffer& sink_buffer
 ) {
     auto sink = make_sink(sink_buffer);

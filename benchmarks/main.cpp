@@ -32,6 +32,7 @@
 #include <fstream>
 
 #include "arg_parser.hpp"
+#include "for_each_loops/bench.hpp"
 #include "for_each_scaling/bench.hpp"
 #include "genome_sweep/bench.hpp"
 #include "kmer_extract_ascii_checked/bench.hpp"
@@ -365,8 +366,9 @@ int main(int argc, char **argv)
     // ------------------------------------------------------------------------
 
     // All suites, in the order in which they run, by their name, which is that of their CSV file
-    // and of their suite column. The k-mer extraction runs either the given k, or all of them. The
-    // for_each scaling runs last, as its input takes the most memory.
+    // and of their suite column. The k-mer extraction runs either the given k, or all of them; the
+    // for_each suites run k = 21 and 31. The for_each scaling runs last, as its input takes the
+    // most memory.
     std::vector<std::pair<std::string, std::function<void(std::ostream&)>>> const suites = {
         { "bit_extract_weights", [](std::ostream& os) { bench_bit_extract_weights(os); } },
         { "bit_extract_blocks", [](std::ostream& os) { bench_bit_extract_blocks(os); } },
@@ -442,6 +444,13 @@ int main(int argc, char **argv)
             bench_spaced_kmer_extract_ascii_checked_spans(sequences, os);
         } },
         { "kmer_clark", [&](std::ostream& os) { bench_kmer_clark(sequences, os); } },
+        { "for_each_kmer", [&](std::ostream& os) { bench_for_each_kmer(sequences, os); } },
+        { "for_each_spaced_kmer_single", [&](std::ostream& os) {
+            bench_for_each_spaced_kmer_single(sequences, single_masks, os);
+        } },
+        { "for_each_spaced_kmer_multi", [&](std::ostream& os) {
+            bench_for_each_spaced_kmer_multi(sequences, single_masks, multi_masks, os);
+        } },
         { "for_each_scaling", [&](std::ostream& os) {
             bench_for_each_scaling(
                 std::stoull(opts.scaling_max_length), std::stod(opts.n_prob),
