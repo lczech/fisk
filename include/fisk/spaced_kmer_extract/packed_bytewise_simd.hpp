@@ -71,6 +71,8 @@ namespace fisk {
 // the lanes. Each such piece hence loads the words of both bytes, and takes those of each lane from
 // the one where the piece of the lane starts. The functions of both strands below run the loop
 // chunk by chunk, see for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp).
+// The canonical functions below run those, and call back with the vectors of the canonical spaced
+// k-mers, see spaced_kmer_canonical_vector_callback() (core/kmer_callback.hpp).
 
 // -------------------------------------------------------------------------------------------------
 //     Loop
@@ -1037,6 +1039,272 @@ inline void for_each_spaced_kmer_fw_rc_packed_checked_bytewise_simd(
     Callback&& callback
 ) {
     for_each_spaced_kmer_fw_rc_packed_checked_bytewise_simd<ChunkSize, MaxCompiledPieces>(
+        seq, kernel, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Callback>(callback)
+    );
+}
+
+// -------------------------------------------------------------------------------------------------
+//     Canonical
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Iterate a PackedSequence, extract all canonical spaced k-mers from it with SIMD bit
+ * extraction, and call a callback on them, for a set of kernels, using caller-provided temporary
+ * storage.
+ *
+ * As for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_simd(), calling back with the vector of
+ * the canonical spaced k-mers, the minimum of each lane of the forward vector and the rc vector as
+ * unsigned 64-bit values, see spaced_kmer_canonical_vector_callback() (core/kmer_callback.hpp),
+ * instead of the pair of vectors, see
+ * for_each_spaced_kmer_canonical_packed_unchecked_bytewise_scalar() (packed_bytewise_scalar.hpp).
+ * The callback is called as for for_each_spaced_kmer_packed_unchecked_bytewise_simd(), as
+ * `callback(pos, mask_idx, spaced_kmers, valid_count)`, or, for a single kernel, also as
+ * `callback(pos, spaced_kmers, valid_count)`, see SpacedKmerVectorCallback: lane `j` of
+ * `spaced_kmers` holds the canonical spaced k-mer of kernel `mask_idx` at position `pos + j`, for
+ * `j < valid_count`. The vectors and `complement_scratch` are as for
+ * for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_simd().
+ *
+ * @tparam ChunkSize Number of nucleotides per complement buffer; a multiple of 32.
+ * @tparam MaxCompiledPieces Largest number of pieces of the kernels, see SpacedKmerMask, for which
+ *                  the loop has a copy of its own, see kDefaultMaxCompiledPieces.
+ * @tparam KernelMask Spaced k-mer mask with a bit extraction kernel of a SIMD arch as its form,
+ *                  see BitExtractKernel and make_spaced_kmer_kernel(), with the Layout of the
+ *                  sequence, and possibly const. The spans of all kernels must be the same, and in
+ *                  [1, KernelMask::max_span].
+ * @tparam N        Number of kernels, fixed at compile time; see dispatch_static_span() for a
+ *                  std::vector of kernels.
+ * @tparam Callback Callback function, called with vectors of canonical spaced k-mers.
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceType Seq, typename KernelMask, std::size_t N, typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
+        && BitExtractKernel<typename KernelMask::bit_extract_form>
+        && (KernelMask::layout == Seq::layout) && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_packed_unchecked_bytewise_simd(
+    Seq const& seq,
+    std::span<KernelMask, N> kernels,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch,
+    Callback&& callback
+) {
+    constexpr Encoding E = Seq::encoding;
+    constexpr Layout L = Seq::layout;
+    using Simd = typename KernelMask::bit_extract_form::simd_arch;
+    static_assert(
+        SpacedKmerVectorCallback<Callback&, E, L, Simd, N == 1>,
+        "Callback must be callable as callback(pos, mask_idx, spaced_kmers, valid_count), or, "
+        "for a single kernel, as callback(pos, spaced_kmers, valid_count)."
+    );
+    for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_simd<ChunkSize, MaxCompiledPieces>(
+        seq, kernels, complement_scratch,
+        detail::spaced_kmer_canonical_vector_callback<E, L, Simd, N == 1>(callback)
+    );
+}
+
+/**
+ * @brief Same as above, for a single kernel, with `mask_idx` always 0. The callback can also be
+ * called without it, as callback(pos, spaced_kmers, valid_count).
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceType Seq, Layout L, typename Kernel, std::size_t MaxSpan, typename Callback
+>
+    requires BitExtractKernel<Kernel> && (L == Seq::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_packed_unchecked_bytewise_simd(
+    Seq const& seq,
+    SpacedKmerMask<L, Kernel, MaxSpan> const& kernel,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch,
+    Callback&& callback
+) {
+    // A copy of the kernel of the caller, so that the loop can keep its values in registers: with
+    // a reference, it would have to reload them after each store, which might change them.
+    std::array<SpacedKmerMask<L, Kernel, MaxSpan>, 1> const kernels{{kernel}};
+    for_each_spaced_kmer_canonical_packed_unchecked_bytewise_simd<ChunkSize, MaxCompiledPieces>(
+        seq, std::span{kernels}, complement_scratch, std::forward<Callback>(callback)
+    );
+}
+
+/**
+ * @brief Same as the overload for a set of kernels above, using a thread-local buffer, see the
+ * thread-local overloads of for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_simd().
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceType Seq, typename KernelMask, std::size_t N, typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
+        && BitExtractKernel<typename KernelMask::bit_extract_form>
+        && (KernelMask::layout == Seq::layout) && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_packed_unchecked_bytewise_simd(
+    Seq const& seq,
+    std::span<KernelMask, N> kernels,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_canonical_packed_unchecked_bytewise_simd<ChunkSize, MaxCompiledPieces>(
+        seq, kernels, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Callback>(callback)
+    );
+}
+
+/**
+ * @brief Same as the overload for a single kernel above, using a thread-local buffer, see the
+ * thread-local overloads of for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_simd().
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceType Seq, Layout L, typename Kernel, std::size_t MaxSpan, typename Callback
+>
+    requires BitExtractKernel<Kernel> && (L == Seq::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_packed_unchecked_bytewise_simd(
+    Seq const& seq,
+    SpacedKmerMask<L, Kernel, MaxSpan> const& kernel,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_canonical_packed_unchecked_bytewise_simd<ChunkSize, MaxCompiledPieces>(
+        seq, kernel, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Callback>(callback)
+    );
+}
+
+/**
+ * @brief Iterate a PackedSequenceWithValidity, extract its canonical spaced k-mers with SIMD bit
+ * extraction, and call a callback on them with the lanes whose strands are valid as `Validity`
+ * asks, for a set of kernels, using caller-provided temporary storage.
+ *
+ * As for_each_spaced_kmer_canonical_packed_unchecked_bytewise_simd(), with the validity of each
+ * strand as for for_each_spaced_kmer_fw_rc_packed_checked_bytewise_simd(), and the valid lanes of
+ * each vector instead of a count. The callback is called as for
+ * for_each_spaced_kmer_packed_checked_bytewise_simd(), as `callback(pos, mask_idx, spaced_kmers,
+ * valid_lanes)`, or, for a single kernel, also as `callback(pos, spaced_kmers, valid_lanes)`, see
+ * SpacedKmerVectorValidLanesCallback. With CanonicalValidity::kBothStrands, lane `j` of
+ * `valid_lanes` is set if both strands of the spaced k-mer of kernel `mask_idx` at `pos + j` are
+ * valid, and lane `j` of `spaced_kmers` holds the smaller of the two; with
+ * CanonicalValidity::kEitherStrand, it is set if at least one is, and the lane holds the smaller of
+ * the valid ones, see spaced_kmer_canonical_vector_valid_lanes_callback()
+ * (core/kmer_callback.hpp). The lanes beyond the last spaced k-mer of a chunk are never valid.
+ *
+ * @tparam Validity  Which lanes are valid, where only one strand is valid, see CanonicalValidity;
+ *                   to be given explicitly.
+ */
+template <
+    CanonicalValidity Validity,
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceWithValidityType Seq, typename KernelMask, std::size_t N, typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
+        && BitExtractKernel<typename KernelMask::bit_extract_form>
+        && (KernelMask::layout == Seq::layout) && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_packed_checked_bytewise_simd(
+    Seq const& seq,
+    std::span<KernelMask, N> kernels,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch,
+    Callback&& callback
+) {
+    constexpr Encoding E = Seq::encoding;
+    constexpr Layout L = Seq::layout;
+    using Simd = typename KernelMask::bit_extract_form::simd_arch;
+    static_assert(
+        SpacedKmerVectorValidLanesCallback<Callback&, E, L, Simd, N == 1>,
+        "Callback must be callable as callback(pos, mask_idx, spaced_kmers, valid_lanes), or, "
+        "for a single kernel, as callback(pos, spaced_kmers, valid_lanes)."
+    );
+    for_each_spaced_kmer_fw_rc_packed_checked_bytewise_simd<ChunkSize, MaxCompiledPieces>(
+        seq, kernels, complement_scratch,
+        detail::spaced_kmer_canonical_vector_valid_lanes_callback<E, L, Simd, N == 1, Validity>(
+            callback
+        )
+    );
+}
+
+/**
+ * @brief Same as above, for a single kernel, with `mask_idx` always 0. The callback can also be
+ * called without it, as callback(pos, spaced_kmers, valid_lanes).
+ */
+template <
+    CanonicalValidity Validity,
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceWithValidityType Seq, Layout L, typename Kernel, std::size_t MaxSpan,
+    typename Callback
+>
+    requires BitExtractKernel<Kernel> && (L == Seq::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_packed_checked_bytewise_simd(
+    Seq const& seq,
+    SpacedKmerMask<L, Kernel, MaxSpan> const& kernel,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch,
+    Callback&& callback
+) {
+    // A copy of the kernel of the caller, so that the loop can keep its values in registers: with
+    // a reference, it would have to reload them after each store, which might change them.
+    std::array<SpacedKmerMask<L, Kernel, MaxSpan>, 1> const kernels{{kernel}};
+    for_each_spaced_kmer_canonical_packed_checked_bytewise_simd<
+        Validity, ChunkSize, MaxCompiledPieces
+    >(
+        seq, std::span{kernels}, complement_scratch, std::forward<Callback>(callback)
+    );
+}
+
+/**
+ * @brief Same as the overload for a set of kernels above, using a thread-local buffer, see the
+ * thread-local overloads of for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_simd().
+ */
+template <
+    CanonicalValidity Validity,
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceWithValidityType Seq, typename KernelMask, std::size_t N, typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
+        && BitExtractKernel<typename KernelMask::bit_extract_form>
+        && (KernelMask::layout == Seq::layout) && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_packed_checked_bytewise_simd(
+    Seq const& seq,
+    std::span<KernelMask, N> kernels,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_canonical_packed_checked_bytewise_simd<
+        Validity, ChunkSize, MaxCompiledPieces
+    >(
+        seq, kernels, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Callback>(callback)
+    );
+}
+
+/**
+ * @brief Same as the overload for a single kernel above, using a thread-local buffer, see the
+ * thread-local overloads of for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_simd().
+ */
+template <
+    CanonicalValidity Validity,
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceWithValidityType Seq, Layout L, typename Kernel, std::size_t MaxSpan,
+    typename Callback
+>
+    requires BitExtractKernel<Kernel> && (L == Seq::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_packed_checked_bytewise_simd(
+    Seq const& seq,
+    SpacedKmerMask<L, Kernel, MaxSpan> const& kernel,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_canonical_packed_checked_bytewise_simd<
+        Validity, ChunkSize, MaxCompiledPieces
+    >(
         seq, kernel, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
         std::forward<Callback>(callback)
     );

@@ -56,6 +56,9 @@ namespace fisk {
 // for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar() and
 // for_each_kmer_fw_rc_packed_checked_bytewise_scalar() run them chunk by chunk, see
 // for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp).
+// for_each_kmer_canonical_packed_unchecked_bytewise_scalar() and
+// for_each_kmer_canonical_packed_checked_bytewise_scalar() run those, and call back with the
+// canonical k-mer of each pair, see kmer_canonical_callback() (core/kmer_callback.hpp).
 
 namespace detail {
 
@@ -495,6 +498,98 @@ inline void for_each_kmer_fw_rc_packed_checked_bytewise_scalar(
     Seq const& seq, std::size_t k, Func&& func
 ) {
     for_each_kmer_fw_rc_packed_checked_bytewise_scalar<ChunkSize>(
+        seq, k, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Func>(func)
+    );
+}
+
+// -------------------------------------------------------------------------------------------------
+//     Canonical
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Extract all canonical k-mers for k in [1, 32] directly from a PackedSequence, and call a
+ * callback on each, using caller-provided temporary storage.
+ *
+ * As for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar(), calling back with the canonical k-mer
+ * of each pair, the smaller of the forward k-mer and its reverse complement as unsigned 64-bit
+ * values, see kmer_canonical_callback() (core/kmer_callback.hpp), instead of the pair. The
+ * canonical k-mers of a sequence and of its reverse complement are the same, at mirrored
+ * positions. A PackedSequenceWithValidity is taken as well, ignoring its validity bits.
+ *
+ * The callback receives a `Kmer<E, L>`, in the order of the forward k-mers, as for
+ * for_each_kmer_packed_unchecked_bytewise_scalar(): it may be called either as `func(pos, kmer)` or
+ * as `func(kmer)`, where `pos` is the start position of the forward k-mer in `seq`; see
+ * KmerCallback. `complement_scratch` is as for
+ * for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar().
+ *
+ * @tparam ChunkSize Number of nucleotides per complement buffer; a multiple of 32.
+ */
+template <std::size_t ChunkSize = kDefaultPackedChunkSize, PackedSequenceType Seq, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_canonical_packed_unchecked_bytewise_scalar(
+    Seq const& seq, std::size_t k,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch, Func&& func
+) {
+    for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar<ChunkSize>(
+        seq, k, complement_scratch,
+        detail::kmer_canonical_callback<Seq::encoding, Seq::layout>(func)
+    );
+}
+
+/**
+ * @brief Same as above, using a thread-local buffer, see the thread-local overload of
+ * for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar().
+ */
+template <std::size_t ChunkSize = kDefaultPackedChunkSize, PackedSequenceType Seq, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_canonical_packed_unchecked_bytewise_scalar(
+    Seq const& seq, std::size_t k, Func&& func
+) {
+    for_each_kmer_canonical_packed_unchecked_bytewise_scalar<ChunkSize>(
+        seq, k, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Func>(func)
+    );
+}
+
+/**
+ * @brief Extract the valid canonical k-mers for k in [1, 32] directly from a
+ * PackedSequenceWithValidity, and call a callback on each, using caller-provided temporary
+ * storage.
+ *
+ * As for_each_kmer_canonical_packed_unchecked_bytewise_scalar(), emitting only the k-mers whose
+ * nucleotides are all valid by the validity bits of `seq`, as
+ * for_each_kmer_fw_rc_packed_checked_bytewise_scalar() does. A k-mer and its reverse complement
+ * cover the same nucleotides, so that both are valid or neither.
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize, PackedSequenceWithValidityType Seq,
+    typename Func
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_canonical_packed_checked_bytewise_scalar(
+    Seq const& seq, std::size_t k,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch, Func&& func
+) {
+    for_each_kmer_fw_rc_packed_checked_bytewise_scalar<ChunkSize>(
+        seq, k, complement_scratch,
+        detail::kmer_canonical_callback<Seq::encoding, Seq::layout>(func)
+    );
+}
+
+/**
+ * @brief Same as above, using a thread-local buffer, see the thread-local overload of
+ * for_each_kmer_fw_rc_packed_unchecked_bytewise_scalar().
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize, PackedSequenceWithValidityType Seq,
+    typename Func
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_canonical_packed_checked_bytewise_scalar(
+    Seq const& seq, std::size_t k, Func&& func
+) {
+    for_each_kmer_canonical_packed_checked_bytewise_scalar<ChunkSize>(
         seq, k, detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
         std::forward<Func>(func)
     );

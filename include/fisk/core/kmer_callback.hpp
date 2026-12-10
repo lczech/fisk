@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cassert>
 #include <concepts>
 #include <cstddef>
@@ -803,6 +804,202 @@ inline void invoke_spaced_kmer_fw_rc_vector_valid_lanes_callback(
             "fw_spaced_kmers, rc_spaced_kmers, fw_lanes, rc_lanes)."
         );
     }
+}
+
+} // namespace detail
+
+// -------------------------------------------------------------------------------------------------
+//     Canonical K-mers
+// -------------------------------------------------------------------------------------------------
+
+// The canonical extraction runs the fw_rc extraction with one of the callbacks below, which takes
+// the k-mers of both strands, and calls the callback of the caller in a form of the forward
+// extraction, with the canonical k-mer, the smaller of the two as unsigned 64-bit values, in place
+// of the forward k-mer. For spaced k-mers from checked input, where the strands can differ in
+// their validity, see StrandValidity, `Validity` selects the positions to call back for, see
+// CanonicalValidity: with kBothStrands, the positions where both strands are valid, and with
+// kEitherStrand, those where at least one is, with the smaller of the valid ones, that is, the one
+// valid strand alone where only one is. The vector forms do the same per lane: the valid lanes are
+// those of both strands or of either, and lane `j` of the canonical vector is the minimum of the
+// lanes `j` of the two vectors, each replaced by the other where it is not valid, so that a lane
+// where only one strand is valid holds that strand twice.
+//
+// Each callback takes the full form of the fw_rc extraction, with `pos` and `mask_idx`, which every
+// fw_rc extraction function accepts, and leaves the choice of the form of the caller's callback,
+// including the shorthands of a single mask, to the invoke_*() functions above. The callbacks hold
+// a reference to that of the caller, and are made and used within one call of an extraction.
+
+namespace detail {
+
+/**
+ * @brief The callback of the fw_rc extraction of single k-mers that calls `callback`, see
+ * KmerCallback, with the canonical k-mer of each pair, see above.
+ */
+template <Encoding E, Layout L, typename Callback>
+FISK_ALWAYS_INLINE
+inline auto kmer_canonical_callback(Callback& callback)
+{
+    using K = Kmer<E, L>;
+    return [&callback](
+        std::size_t pos, K const& fw_kmer, K const& rc_kmer
+    ) FISK_ALWAYS_INLINE_LAMBDA {
+        invoke_kmer_callback<E, L>(callback, pos, std::min(fw_kmer.value, rc_kmer.value));
+    };
+}
+
+/**
+ * @brief The callback of the fw_rc extraction of vectors of k-mers that calls `callback`, see
+ * KmerVectorCallback and KmerVectorValidLanesCallback, with the vector of the canonical k-mers of
+ * each pair of vectors, see above, and their count of k-mers or valid lanes, which hold for both
+ * strands.
+ */
+template <Encoding E, Layout L, SimdArch Simd, typename Callback>
+FISK_ALWAYS_INLINE
+inline auto kmer_canonical_vector_callback(Callback& callback)
+{
+    using V = KmerVector<E, L, Simd>;
+    return [&callback]<typename Valid>(
+        std::size_t pos, V fw_kmers, V rc_kmers, Valid valid
+    ) FISK_ALWAYS_INLINE_LAMBDA -> void
+        requires std::same_as<Valid, std::size_t> || std::same_as<Valid, SimdVectorValidLanes<Simd>>
+    {
+        auto const kmers = kmer_vector_cast_unchecked<E, L, Simd>(
+            Simd::min_lanes(fw_kmers.value, rc_kmers.value)
+        );
+        if constexpr (std::same_as<Valid, std::size_t>) {
+            invoke_kmer_vector_callback(callback, pos, kmers, valid);
+        } else {
+            invoke_kmer_vector_valid_lanes_callback(callback, pos, kmers, valid);
+        }
+    };
+}
+
+/**
+ * @brief The callback of the fw_rc extraction of single spaced k-mers from unchecked input that
+ * calls `callback`, see SpacedKmerCallback, with the canonical spaced k-mer of each pair, see
+ * above.
+ */
+template <Encoding E, Layout L, bool SingleMask, typename Callback>
+FISK_ALWAYS_INLINE
+inline auto spaced_kmer_canonical_callback(Callback& callback)
+{
+    using K = SpacedKmer<E, L>;
+    return [&callback](
+        std::size_t pos, std::size_t mask_idx, K const& fw_spaced_kmer, K const& rc_spaced_kmer
+    ) FISK_ALWAYS_INLINE_LAMBDA {
+        invoke_spaced_kmer_callback<E, L, SingleMask>(
+            callback, mask_idx, pos, std::min(fw_spaced_kmer.value, rc_spaced_kmer.value)
+        );
+    };
+}
+
+/**
+ * @brief The callback of the fw_rc extraction of single spaced k-mers from checked input that
+ * calls `callback`, see SpacedKmerCallback, with the canonical spaced k-mer of each pair whose
+ * strands are valid as `Validity` asks, see above.
+ */
+template <
+    Encoding E, Layout L, bool SingleMask, CanonicalValidity Validity, typename Callback
+>
+FISK_ALWAYS_INLINE
+inline auto spaced_kmer_canonical_strand_validity_callback(Callback& callback)
+{
+    using K = SpacedKmer<E, L>;
+    return [&callback](
+        std::size_t pos, std::size_t mask_idx, K const& fw_spaced_kmer, K const& rc_spaced_kmer,
+        StrandValidity strand_validity
+    ) FISK_ALWAYS_INLINE_LAMBDA {
+        std::uint64_t const fw = fw_spaced_kmer.value;
+        std::uint64_t const rc = rc_spaced_kmer.value;
+        if constexpr (Validity == CanonicalValidity::kBothStrands) {
+            if (strand_validity.both_strands_valid()) {
+                invoke_spaced_kmer_callback<E, L, SingleMask>(
+                    callback, mask_idx, pos, std::min(fw, rc)
+                );
+            }
+        } else if constexpr (Validity == CanonicalValidity::kEitherStrand) {
+            // The fw_rc extraction calls back where at least one strand is valid.
+            invoke_spaced_kmer_callback<E, L, SingleMask>(
+                callback, mask_idx, pos, std::min(
+                    strand_validity.fw_strand_valid() ? fw : rc,
+                    strand_validity.rc_strand_valid() ? rc : fw
+                )
+            );
+        } else {
+            static_assert(
+                dependent_false_v<Validity>,
+                "Unhandled CanonicalValidity in spaced_kmer_canonical_strand_validity_callback()"
+            );
+        }
+    };
+}
+
+/**
+ * @brief The callback of the fw_rc extraction of vectors of spaced k-mers from unchecked input
+ * that calls `callback`, see SpacedKmerVectorCallback, with the vector of the canonical spaced
+ * k-mers of each pair of vectors, see above.
+ */
+template <Encoding E, Layout L, SimdArch Simd, bool SingleMask, typename Callback>
+FISK_ALWAYS_INLINE
+inline auto spaced_kmer_canonical_vector_callback(Callback& callback)
+{
+    using V = SpacedKmerVector<E, L, Simd>;
+    return [&callback](
+        std::size_t pos, std::size_t mask_idx, V fw_spaced_kmers, V rc_spaced_kmers,
+        std::size_t valid_count
+    ) FISK_ALWAYS_INLINE_LAMBDA {
+        invoke_spaced_kmer_vector_callback<E, L, Simd, SingleMask>(
+            callback, mask_idx, pos, spaced_kmer_vector_cast_unchecked<E, L, Simd>(
+                Simd::min_lanes(fw_spaced_kmers.value, rc_spaced_kmers.value)
+            ), valid_count
+        );
+    };
+}
+
+/**
+ * @brief The callback of the fw_rc extraction of vectors of spaced k-mers from checked input that
+ * calls `callback`, see SpacedKmerVectorValidLanesCallback, with the vector of the canonical
+ * spaced k-mers of each pair of vectors and the lanes whose strands are valid as `Validity` asks,
+ * see above.
+ */
+template <
+    Encoding E, Layout L, SimdArch Simd, bool SingleMask, CanonicalValidity Validity,
+    typename Callback
+>
+FISK_ALWAYS_INLINE
+inline auto spaced_kmer_canonical_vector_valid_lanes_callback(Callback& callback)
+{
+    using V = SpacedKmerVector<E, L, Simd>;
+    using Lanes = SimdVectorValidLanes<Simd>;
+    return [&callback](
+        std::size_t pos, std::size_t mask_idx, V fw_spaced_kmers, V rc_spaced_kmers,
+        Lanes fw_lanes, Lanes rc_lanes
+    ) FISK_ALWAYS_INLINE_LAMBDA {
+        auto const fw = fw_spaced_kmers.value;
+        auto const rc = rc_spaced_kmers.value;
+        if constexpr (Validity == CanonicalValidity::kBothStrands) {
+            invoke_spaced_kmer_vector_valid_lanes_callback<E, L, Simd, SingleMask>(
+                callback, mask_idx, pos,
+                spaced_kmer_vector_cast_unchecked<E, L, Simd>(Simd::min_lanes(fw, rc)),
+                Lanes{fw_lanes.bits & rc_lanes.bits}
+            );
+        } else if constexpr (Validity == CanonicalValidity::kEitherStrand) {
+            invoke_spaced_kmer_vector_valid_lanes_callback<E, L, Simd, SingleMask>(
+                callback, mask_idx, pos, spaced_kmer_vector_cast_unchecked<E, L, Simd>(
+                    Simd::min_lanes(
+                        Simd::select_lanes(fw_lanes.lane_mask(), fw, rc),
+                        Simd::select_lanes(rc_lanes.lane_mask(), rc, fw)
+                    )
+                ),
+                Lanes{fw_lanes.bits | rc_lanes.bits}
+            );
+        } else {
+            static_assert(
+                dependent_false_v<Validity>,
+                "Unhandled CanonicalValidity in spaced_kmer_canonical_vector_valid_lanes_callback()"
+            );
+        }
+    };
 }
 
 } // namespace detail

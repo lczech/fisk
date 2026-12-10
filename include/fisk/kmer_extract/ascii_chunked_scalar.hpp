@@ -333,4 +333,118 @@ inline void for_each_kmer_fw_rc_ascii_checked_chunked_scalar(
     );
 }
 
+// -------------------------------------------------------------------------------------------------
+//     for_each_kmer_canonical_ascii_unchecked_chunked_scalar()
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Extract all canonical k-mers for k in [1, 32] from an ASCII sequence that is known to
+ * contain only valid nucleotides, and call a callback on each, using caller-provided temporary
+ * storage.
+ *
+ * As for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar(), calling back with the canonical k-mer
+ * of each pair, the smaller of the forward k-mer and its reverse complement as unsigned 64-bit
+ * values, see kmer_canonical_callback() (core/kmer_callback.hpp), instead of the pair. The
+ * canonical k-mers of a sequence and of its reverse complement are the same, at mirrored positions.
+ *
+ * The callback receives a `Kmer<Encoder::encoding, Encoder::layout>`, in the order of the forward
+ * k-mers, as for for_each_kmer_ascii_unchecked_chunked_scalar(): it may be called either as
+ * `func(pos, kmer)` or as `func(kmer)`, where `pos` is the start position of the forward k-mer in
+ * `seq`; see KmerCallback. `scratch` and `complement_scratch` are as for
+ * for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ *
+ * @tparam ChunkSize         Number of nucleotides processed per chunk; must be > 0. A multiple of
+ *                           32, such as a power of two, keeps each chunk in whole blocks of the
+ *                           packed loops, see run_packed_bytewise_blocks().
+ *
+ * @param seq                Input sequence.
+ * @param k                  K-mer size, in [1, 32].
+ * @param encoder            Word encoder selecting the Encoding and Layout, e.g.
+ *                           WordEncoderButterfly or WordEncoderPext
+ *                           (sequence_pack/word_encoder.hpp).
+ * @param scratch            Reusable temporary packed storage for this call.
+ * @param complement_scratch Reusable temporary storage for the complement buffers of this call.
+ * @param func               Callback function to be called for each canonical k-mer.
+ */
+template <std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_canonical_ascii_unchecked_chunked_scalar(
+    std::string_view seq, std::size_t k, Encoder const& encoder,
+    PackedSequence<Encoder::encoding, Encoder::layout>& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch,
+    Func&& func
+) {
+    for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar<ChunkSize>(
+        seq, k, encoder, scratch, complement_scratch,
+        detail::kmer_canonical_callback<Encoder::encoding, Encoder::layout>(func)
+    );
+}
+
+/**
+ * @brief Same as above, using thread-local buffers, see the thread-local overload of
+ * for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ */
+template <std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_canonical_ascii_unchecked_chunked_scalar(
+    std::string_view seq, std::size_t k, Encoder const& encoder, Func&& func
+) {
+    for_each_kmer_canonical_ascii_unchecked_chunked_scalar<ChunkSize>(
+        seq, k, encoder,
+        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(),
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
+        std::forward<Func>(func)
+    );
+}
+
+// -------------------------------------------------------------------------------------------------
+//     for_each_kmer_canonical_ascii_checked_chunked_scalar()
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Extract the valid canonical k-mers for k in [1, 32] from an ASCII sequence, and call a
+ * callback on each, using caller-provided temporary storage.
+ *
+ * As for_each_kmer_canonical_ascii_unchecked_chunked_scalar(), packing each chunk with its
+ * validity, and emitting only the k-mers that consist of valid nucleotides, as
+ * for_each_kmer_fw_rc_ascii_checked_chunked_scalar() does. A k-mer and its reverse complement cover
+ * the same nucleotides, so that both are valid or neither.
+ *
+ * The callback, `scratch`, and `complement_scratch` are as for
+ * for_each_kmer_canonical_ascii_unchecked_chunked_scalar(), with a PackedSequenceWithValidity as
+ * `scratch`.
+ */
+template <std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_canonical_ascii_checked_chunked_scalar(
+    std::string_view seq, std::size_t k, Encoder const& encoder,
+    PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch,
+    Func&& func
+) {
+    for_each_kmer_fw_rc_ascii_checked_chunked_scalar<ChunkSize>(
+        seq, k, encoder, scratch, complement_scratch,
+        detail::kmer_canonical_callback<Encoder::encoding, Encoder::layout>(func)
+    );
+}
+
+/**
+ * @brief Same as above, using thread-local buffers, see the thread-local overload of
+ * for_each_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ */
+template <std::size_t ChunkSize = kDefaultAsciiChunkSize, WordEncoder Encoder, typename Func>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_kmer_canonical_ascii_checked_chunked_scalar(
+    std::string_view seq, std::size_t k, Encoder const& encoder, Func&& func
+) {
+    for_each_kmer_canonical_ascii_checked_chunked_scalar<ChunkSize>(
+        seq, k, encoder,
+        detail::ascii_chunked_buffer<
+            PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
+        >(),
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
+        std::forward<Func>(func)
+    );
+}
+
 } // namespace fisk

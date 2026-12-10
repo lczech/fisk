@@ -48,7 +48,10 @@ namespace fisk {
 // extract the spaced k-mers of both strands from the chunk with it, as the functions of both
 // strands from packed sequences do, see
 // for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(). Their overloads without a scratch
-// also use the thread-local complement buffer, see complement_chunk_buffer().
+// also use the thread-local complement buffer, see complement_chunk_buffer(). The canonical
+// functions, for_each_spaced_kmer_canonical_ascii_*, run those, and call back with the canonical
+// spaced k-mer of each pair, as the canonical functions from packed sequences do, see
+// for_each_spaced_kmer_canonical_packed_unchecked_bytewise_scalar().
 
 // -------------------------------------------------------------------------------------------------
 //     Internal Helpers
@@ -548,6 +551,252 @@ inline void for_each_spaced_kmer_fw_rc_ascii_checked_chunked_scalar(
     Callback&& callback
 ) {
     for_each_spaced_kmer_fw_rc_ascii_checked_chunked_scalar<ChunkSize, MaxCompiledPieces>(
+        seq, masks, encoder, std::forward<BitExtract>(bit_ext),
+        detail::ascii_chunked_buffer<
+            PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
+        >(),
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
+        std::forward<Callback>(callback)
+    );
+}
+
+// -------------------------------------------------------------------------------------------------
+//     for_each_spaced_kmer_canonical_ascii_unchecked_chunked_scalar()
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Extract all canonical spaced k-mers from an ASCII sequence that is known to contain only
+ * valid nucleotides, and call a callback on each, for a single mask, using caller-provided
+ * temporary storage.
+ *
+ * As for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar(), calling back with the canonical
+ * spaced k-mer of each pair, the smaller of the forward spaced k-mer and the rc spaced k-mer as
+ * unsigned 64-bit values, instead of the pair, see
+ * for_each_spaced_kmer_canonical_packed_unchecked_bytewise_scalar(). See above for the scratch and
+ * the chunk size.
+ *
+ * @param seq       Input sequence.
+ * @param mask      Spaced k-mer mask, in the form that `bit_ext` expects, see
+ *                  for_each_spaced_kmer_packed_unchecked_bytewise_scalar(). Its span must be in
+ *                  [1, Mask::max_span].
+ * @param encoder   Word encoder selecting the Encoding and Layout, e.g. WordEncoderButterfly
+ *                  or WordEncoderPext (sequence_pack/word_encoder.hpp).
+ * @param bit_ext   Bit extraction functor, called as bit_ext(word, piece) with the bit extraction
+ *                  mask of each piece of `mask`.
+ * @param scratch   Reusable temporary packed storage for this call.
+ * @param complement_scratch Reusable temporary storage for the complement buffers of this call.
+ * @param callback  Callback functor, called as callback(pos, mask_idx, spaced_kmer), or as
+ *                  callback(pos, spaced_kmer) or callback(spaced_kmer). See SpacedKmerCallback.
+ */
+template <
+    std::size_t ChunkSize = kDefaultAsciiChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, typename Mask,
+    typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<Mask> && (Mask::layout == Encoder::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_ascii_unchecked_chunked_scalar(
+    std::string_view seq, Mask const& mask, Encoder const& encoder, BitExtract&& bit_ext,
+    PackedSequence<Encoder::encoding, Encoder::layout>& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
+) {
+    for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar<ChunkSize, MaxCompiledPieces>(
+        seq, mask, encoder, std::forward<BitExtract>(bit_ext), scratch, complement_scratch,
+        detail::spaced_kmer_canonical_callback<Encoder::encoding, Encoder::layout, true>(callback)
+    );
+}
+
+/**
+ * @brief Same as above, for a set of masks, which all need to have the same span, as a std::span
+ * of compile-time size, see the multi-mask overload of
+ * for_each_spaced_kmer_packed_unchecked_bytewise_scalar(). The callback must be callable as
+ * callback(pos, mask_idx, spaced_kmer).
+ */
+template <
+    std::size_t ChunkSize = kDefaultAsciiChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, typename Mask,
+    std::size_t N, typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<Mask>> && (Mask::layout == Encoder::layout)
+        && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_ascii_unchecked_chunked_scalar(
+    std::string_view seq, std::span<Mask, N> masks, Encoder const& encoder, BitExtract&& bit_ext,
+    PackedSequence<Encoder::encoding, Encoder::layout>& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
+) {
+    for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar<ChunkSize, MaxCompiledPieces>(
+        seq, masks, encoder, std::forward<BitExtract>(bit_ext), scratch, complement_scratch,
+        detail::spaced_kmer_canonical_callback<Encoder::encoding, Encoder::layout, false>(callback)
+    );
+}
+
+/**
+ * @brief Same as the single-mask overload above, using thread-local buffers, see the thread-local
+ * overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ */
+template <
+    std::size_t ChunkSize = kDefaultAsciiChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, typename Mask,
+    typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<Mask> && (Mask::layout == Encoder::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_ascii_unchecked_chunked_scalar(
+    std::string_view seq, Mask const& mask, Encoder const& encoder, BitExtract&& bit_ext,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_canonical_ascii_unchecked_chunked_scalar<ChunkSize, MaxCompiledPieces>(
+        seq, mask, encoder, std::forward<BitExtract>(bit_ext),
+        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(),
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
+        std::forward<Callback>(callback)
+    );
+}
+
+/**
+ * @brief Same as the multi-mask overload above, using thread-local buffers, see the thread-local
+ * overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ */
+template <
+    std::size_t ChunkSize = kDefaultAsciiChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, typename Mask,
+    std::size_t N, typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<Mask>> && (Mask::layout == Encoder::layout)
+        && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_ascii_unchecked_chunked_scalar(
+    std::string_view seq, std::span<Mask, N> masks, Encoder const& encoder, BitExtract&& bit_ext,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_canonical_ascii_unchecked_chunked_scalar<ChunkSize, MaxCompiledPieces>(
+        seq, masks, encoder, std::forward<BitExtract>(bit_ext),
+        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(),
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
+        std::forward<Callback>(callback)
+    );
+}
+
+// -------------------------------------------------------------------------------------------------
+//     for_each_spaced_kmer_canonical_ascii_checked_chunked_scalar()
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Extract the canonical spaced k-mers of an ASCII sequence where the strands are valid as
+ * `Validity` asks, and call a callback on each, for a single mask, using caller-provided temporary
+ * storage.
+ *
+ * As for_each_spaced_kmer_canonical_ascii_unchecked_chunked_scalar(), packing each chunk with its
+ * validity, see pack_sequence_checked(), with the validity of each strand as for
+ * for_each_spaced_kmer_fw_rc_ascii_checked_chunked_scalar(): the forward spaced k-mer is valid if
+ * the positions that the mask keeps are valid nucleotides, and the rc spaced k-mer if the mirrored
+ * positions are. With CanonicalValidity::kBothStrands, the callback is called where both strands
+ * are valid, with the smaller of the two; with CanonicalValidity::kEitherStrand, where at least
+ * one is, with the smaller of the valid ones, see
+ * for_each_spaced_kmer_canonical_packed_checked_bytewise_scalar(). The callback forms are those of
+ * the unchecked function.
+ *
+ * @tparam Validity  Which positions to call back for, where only one strand is valid, see
+ *                   CanonicalValidity; to be given explicitly.
+ */
+template <
+    CanonicalValidity Validity,
+    std::size_t ChunkSize = kDefaultAsciiChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, typename Mask,
+    typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<Mask> && (Mask::layout == Encoder::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_ascii_checked_chunked_scalar(
+    std::string_view seq, Mask const& mask, Encoder const& encoder, BitExtract&& bit_ext,
+    PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
+) {
+    for_each_spaced_kmer_fw_rc_ascii_checked_chunked_scalar<ChunkSize, MaxCompiledPieces>(
+        seq, mask, encoder, std::forward<BitExtract>(bit_ext), scratch, complement_scratch,
+        detail::spaced_kmer_canonical_strand_validity_callback<
+            Encoder::encoding, Encoder::layout, true, Validity
+        >(callback)
+    );
+}
+
+/**
+ * @brief Same as above, for a set of masks, as for the multi-mask overload of
+ * for_each_spaced_kmer_canonical_ascii_unchecked_chunked_scalar(). The validity of each spaced
+ * k-mer is that of the positions that its own mask keeps, and the callback must be callable as
+ * callback(pos, mask_idx, spaced_kmer).
+ */
+template <
+    CanonicalValidity Validity,
+    std::size_t ChunkSize = kDefaultAsciiChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, typename Mask,
+    std::size_t N, typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<Mask>> && (Mask::layout == Encoder::layout)
+        && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_ascii_checked_chunked_scalar(
+    std::string_view seq, std::span<Mask, N> masks, Encoder const& encoder, BitExtract&& bit_ext,
+    PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>& scratch,
+    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
+) {
+    for_each_spaced_kmer_fw_rc_ascii_checked_chunked_scalar<ChunkSize, MaxCompiledPieces>(
+        seq, masks, encoder, std::forward<BitExtract>(bit_ext), scratch, complement_scratch,
+        detail::spaced_kmer_canonical_strand_validity_callback<
+            Encoder::encoding, Encoder::layout, false, Validity
+        >(callback)
+    );
+}
+
+/**
+ * @brief Same as the single-mask overload above, using thread-local buffers, see the thread-local
+ * overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ */
+template <
+    CanonicalValidity Validity,
+    std::size_t ChunkSize = kDefaultAsciiChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, typename Mask,
+    typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<Mask> && (Mask::layout == Encoder::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_ascii_checked_chunked_scalar(
+    std::string_view seq, Mask const& mask, Encoder const& encoder, BitExtract&& bit_ext,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_canonical_ascii_checked_chunked_scalar<
+        Validity, ChunkSize, MaxCompiledPieces
+    >(
+        seq, mask, encoder, std::forward<BitExtract>(bit_ext),
+        detail::ascii_chunked_buffer<
+            PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
+        >(),
+        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
+        std::forward<Callback>(callback)
+    );
+}
+
+/**
+ * @brief Same as the multi-mask overload above, using thread-local buffers, see the thread-local
+ * overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ */
+template <
+    CanonicalValidity Validity,
+    std::size_t ChunkSize = kDefaultAsciiChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, typename Mask,
+    std::size_t N, typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<Mask>> && (Mask::layout == Encoder::layout)
+        && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_canonical_ascii_checked_chunked_scalar(
+    std::string_view seq, std::span<Mask, N> masks, Encoder const& encoder, BitExtract&& bit_ext,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_canonical_ascii_checked_chunked_scalar<
+        Validity, ChunkSize, MaxCompiledPieces
+    >(
         seq, masks, encoder, std::forward<BitExtract>(bit_ext),
         detail::ascii_chunked_buffer<
             PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>

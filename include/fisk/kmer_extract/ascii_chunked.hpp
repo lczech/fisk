@@ -27,7 +27,9 @@ namespace fisk {
 // The extraction of the k-mers of both strands builds the complement buffer of each chunk, see
 // sequence_pack/complement.hpp, and runs the packed loop on the chunk with it. From packed input,
 // it runs in chunks as well, for the complement buffer only: the chunks read the codes and the
-// validity bits of the sequence in place, see for_each_packed_chunk_with_complement().
+// validity bits of the sequence in place, see for_each_packed_chunk_with_complement(). The
+// extraction of the canonical k-mers is that of both strands, with a callback that calls back with
+// the canonical k-mer of each pair, see kmer_canonical_callback() (core/kmer_callback.hpp).
 
 /**
  * @brief Default chunk size, in nucleotides, of the chunked k-mer extraction from ASCII.
