@@ -12,9 +12,9 @@ using namespace fisk;
 
 // The functions for the canonical spaced k-mers from packed input of packed_bytewise_scalar.hpp and
 // packed_bytewise_simd.hpp, for spans above 32, and their errors, see
-// spaced_kmer_extract/chunked_canonical_common.hpp: each mode with one family and Layout, as each
-// compiles the loops once more, see test_packed_bytewise_{scalar,simd}_canonical_chunked*.cpp for
-// spans up to 32.
+// spaced_kmer_extract/chunked_canonical_common.hpp: each mode with some of the families and one
+// Layout, as each compiles the loops once more, see
+// test_packed_bytewise_{scalar,simd}_canonical_chunked*.cpp for spans up to 32.
 
 // =================================================================================================
 //     Helpers
@@ -42,6 +42,11 @@ static void check_functions()
 TEST(SpacedKmerExtractPackedBytewiseCanonicalChunked, UncheckedWideScalar)
 {
     check_functions<ScalarFamily, false, CanonicalValidity::kBothStrands, Layout::kMSB>();
+}
+
+TEST(SpacedKmerExtractPackedBytewiseCanonicalChunked, CheckedBothStrandsWideScalar)
+{
+    check_functions<ScalarFamily, true, CanonicalValidity::kBothStrands, Layout::kMSB>();
 }
 
 TEST(SpacedKmerExtractPackedBytewiseCanonicalChunked, CheckedEitherStrandWideScalar)

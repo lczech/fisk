@@ -15,7 +15,8 @@ using namespace fisk;
 // input with CanonicalValidity::kEitherStrand, for spans up to 32, see
 // spaced_kmer_extract/chunked_canonical_common.hpp. The tests are split into
 // test_packed_bytewise_simd_canonical_chunked_unchecked.cpp, _checked_both_strands.cpp, and
-// _checked_either_strand.cpp, as each compiles the loops once more.
+// _checked_either_strand.cpp, as each compiles the loops once more, and ACTG in kLSB is in
+// _actg.cpp.
 
 // =================================================================================================
 //     Helpers

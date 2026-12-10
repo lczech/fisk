@@ -373,15 +373,55 @@ struct CanonicalChunkedCollect
 };
 
 // -------------------------------------------------------------------------------------------------
-//     Sequences
+//     Masks and Sequences
 // -------------------------------------------------------------------------------------------------
+
+// The sets of masks of the checks against the oracle: those of the functions of both strands, see
+// fw_rc_chunked_mask_sets() and, for spans above 32, `wide`, fw_rc_chunked_wide_mask_sets(), and
+// masks that keep 32 positions, whose spaced k-mers use all 64 bits, so that the top bits of the
+// values of the two strands differ in some windows, which the minimum has to compare as unsigned:
+// for spans up to 32, the mask of 32 ones, alone and with two random masks; for spans above 32,
+// masks that keep the first and the last position and 30 others at random, alone and with their
+// mirror image and a random mask, and one that is its own mirror image.
+inline std::vector<std::vector<std::string>> const& spaced_canonical_mask_sets(bool wide)
+{
+    static std::vector<std::vector<std::string>> const narrow_sets = [] {
+        std::vector<std::vector<std::string>> out = fw_rc_chunked_mask_sets();
+        fisk::Splitmix64 rng(14235);
+        std::string const ones(32, '1');
+        out.push_back({ones});
+        out.push_back({random_fw_rc_mask(rng, 32), ones, random_fw_rc_mask(rng, 32)});
+        return out;
+    }();
+    static std::vector<std::vector<std::string>> const wide_sets = [] {
+        std::vector<std::vector<std::string>> out = fw_rc_chunked_wide_mask_sets();
+        fisk::Splitmix64 rng(14236);
+        for (std::size_t const span_k : std::initializer_list<std::size_t>{40, 61, 100}) {
+            std::string mask = std::string("1").append(span_k - 2, '0').append("1");
+            for (std::size_t kept = 2; kept < 32;) {
+                char& c = mask[1 + rng.get_uint64() % (span_k - 2)];
+                kept += c == '0';
+                c = '1';
+            }
+            out.push_back({mask});
+            out.push_back({
+                mask, std::string(mask.rbegin(), mask.rend()), random_fw_rc_mask(rng, span_k, 20)
+            });
+        }
+        out.push_back({std::string(16, '1').append(32, '0').append(16, '1')});
+        return out;
+    }();
+    return wide ? wide_sets : narrow_sets;
+}
 
 // Reverse palindromes, which are their own reverse complement: a random sequence followed by its
 // reverse complement, of several lengths. With a mask that is its own mirror image, the window at
-// the center is its own rc strand, so that the values of both strands tie there.
-inline std::vector<std::string> const& spaced_canonical_palindrome_sequences()
+// the center is its own rc strand, so that the values of both strands tie there. For checked
+// input, `checked`, also palindromes with N, which is its own complement: at the center of a
+// sequence of odd length, and at a position and its mirror image.
+inline std::vector<std::string> const& spaced_canonical_palindrome_sequences(bool checked)
 {
-    static std::vector<std::string> const seqs = [] {
+    static std::vector<std::string> const unchecked_seqs = [] {
         std::vector<std::string> out{"ACGT", "GAATTC"};
         fisk::Splitmix64 rng(14231);
         for (std::size_t const half : std::initializer_list<std::size_t>{1, 4, 16, 33, 70}) {
@@ -390,7 +430,21 @@ inline std::vector<std::string> const& spaced_canonical_palindrome_sequences()
         }
         return out;
     }();
-    return seqs;
+    static std::vector<std::string> const checked_seqs = [] {
+        std::vector<std::string> out = unchecked_seqs;
+        fisk::Splitmix64 rng(14237);
+        for (std::size_t const half : std::initializer_list<std::size_t>{3, 16, 33, 70}) {
+            std::string const seq = random_sequence(rng, half, "ACGT");
+            std::string const rc = oracle_reverse_complement_string(seq);
+            out.push_back(seq + "N" + rc);
+            std::string pair = seq + rc;
+            pair[half / 3] = 'N';
+            pair[2 * half - 1 - half / 3] = 'N';
+            out.push_back(std::move(pair));
+        }
+        return out;
+    }();
+    return checked ? checked_seqs : unchecked_seqs;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -429,13 +483,16 @@ inline void check_spaced_canonical_chunked_oracle(
 
 // Checks `collect` around the ends of the chunks and on the invalid characters against the oracle,
 // for each mask of `masks`, alone and with its mirror image, on the sequences of
-// fw_rc_chunk_edge_spaced_sequences(), and checked also alone on those of
-// fw_rc_n_stress_sequences(). Checked, for the masks that are not their own mirror image, some
-// windows have to be valid on the forward strand only, and some on the rc strand only: with
-// kEitherStrand, the canonical function calls back for them, with the value of the valid strand,
-// and with kBothStrands, it does not. Both are in the oracle, see
-// oracle_spaced_canonical_events(); the counts here make sure that the sequences have such
-// windows, and that the calls differ from those of the other `Validity` by them.
+// fw_rc_chunk_edge_spaced_sequences(), and checked also on those of fw_rc_n_stress_sequences().
+// Checked, for the masks that are not their own mirror image, some windows have to be valid on the
+// forward strand only, and some on the rc strand only: with kEitherStrand, the canonical function
+// calls back for them, with the value of the valid strand, and with kBothStrands, it does not.
+// Both are in the oracle, see oracle_spaced_canonical_events(); the counts here make sure that the
+// sequences have such windows, and that the calls differ from those of the other `Validity` by
+// them. The rc strand of a mask reads the positions of its mirror image, so that with both masks,
+// where one is valid on one strand only, the other one is valid on the other strand only, at the
+// same position: the function calls back for both there with kEitherStrand, and for neither with
+// kBothStrands.
 template <
     fisk::Encoding E, fisk::Layout L, bool Checked, fisk::CanonicalValidity Validity,
     typename ChunkSizes, typename Collect
@@ -454,7 +511,7 @@ inline void check_spaced_canonical_chunked_edges(
             collect, mask_sets, edge_seqs
         );
         check_spaced_canonical_chunked_oracle<E, L, Checked, Validity, ChunkSizes>(
-            collect, {mask_sets.front()}, n_stress_seqs
+            collect, mask_sets, n_stress_seqs
         );
         if (!Checked || mask == mirror) {
             continue;
@@ -464,6 +521,8 @@ inline void check_spaced_canonical_chunked_edges(
         std::size_t either_calls = 0;
         std::size_t both_calls = 0;
         std::size_t got_calls = 0;
+        std::size_t opposite = 0;
+        std::size_t got_opposite = 0;
         for (auto const& seq : n_stress_seqs) {
             auto const fw_rc = oracle_spaced_fw_rc_events<E, L>(seq, mask_sets.front(), true);
             for (auto const& e : fw_rc) {
@@ -478,12 +537,34 @@ inline void check_spaced_canonical_chunked_edges(
                     .size();
             got_calls
                 += collect.template operator()<E, L, 32>(seq, mask_sets.front()).front().size();
+
+            // The positions where the mask is valid on one strand only, and its mirror image on
+            // the other strand only, and the calls of the function with both masks there.
+            auto const pair = oracle_spaced_fw_rc_events<E, L>(seq, mask_sets.back(), true);
+            std::vector<bool> opposite_at(seq.size(), false);
+            for (std::size_t i = 0; i + 1 < pair.size(); ++i) {
+                auto const& a = pair[i];
+                auto const& b = pair[i + 1];
+                if (
+                    a.pos == b.pos && a.mask_idx == 0 && b.mask_idx == 1 &&
+                    a.strands != kBothStrands && b.strands == (kBothStrands ^ a.strands)
+                ) {
+                    opposite_at[a.pos] = true;
+                    ++opposite;
+                }
+            }
+            auto const got = collect.template operator()<E, L, 32>(seq, mask_sets.back());
+            for (auto const& e : got.front()) {
+                got_opposite += opposite_at[e.pos];
+            }
         }
         bool const either = Validity == CanonicalValidity::kEitherStrand;
         EXPECT_TRUE(fw_only > 0);
         EXPECT_TRUE(rc_only > 0);
         EXPECT_EQ(either_calls, both_calls + fw_only + rc_only);
         EXPECT_EQ(got_calls, either ? either_calls : both_calls);
+        EXPECT_TRUE(opposite > 0);
+        EXPECT_EQ(got_opposite, either ? 2 * opposite : 0);
     }
 }
 
@@ -668,9 +749,10 @@ inline void check_spaced_canonical_chunked_throws()
 
 // All checks of the canonical functions of `Family` for unchecked or checked input, `Checked`,
 // with `Validity`, with `E` in `L`, for spans up to 32, with the chunk sizes `ChunkSizes` and the
-// default chunk size `DefaultChunkSize`: against the oracle, also on the palindromes above, around
-// the ends of the chunks and on the invalid characters with the asymmetric masks, with the default
-// chunk size, the strand invariance, also on the palindromes, and a nested call.
+// default chunk size `DefaultChunkSize`: against the oracle with the masks of
+// spaced_canonical_mask_sets(), also on the palindromes above, around the ends of the chunks and
+// on the invalid characters with the asymmetric masks, with the default chunk size, the strand
+// invariance, also on the palindromes, and a nested call.
 template <
     typename Family, bool Checked, fisk::CanonicalValidity Validity, typename ChunkSizes,
     std::size_t DefaultChunkSize, fisk::Encoding E, fisk::Layout L
@@ -679,11 +761,11 @@ inline void check_spaced_canonical_chunked()
 {
     constexpr std::size_t MaxSpan = kNarrowMaxSpan;
     CanonicalChunkedCollect<Family, Checked, Validity, MaxSpan> const collect;
-    auto const& mask_sets = fw_rc_chunked_mask_sets();
+    auto const& mask_sets = spaced_canonical_mask_sets(false);
     auto seqs = Checked ? fw_rc_checked_spaced_sequences(false)
         : Family::kPacked ? fw_rc_unchecked_spaced_sequences(false)
         : fw_rc_ascii_unchecked_spaced_sequences(false);
-    auto const& palindromes = spaced_canonical_palindrome_sequences();
+    auto const& palindromes = spaced_canonical_palindrome_sequences(Checked);
     seqs.insert(seqs.end(), palindromes.begin(), palindromes.end());
     check_spaced_canonical_chunked_oracle<E, L, Checked, Validity, ChunkSizes>(
         collect, mask_sets, seqs
@@ -701,9 +783,9 @@ inline void check_spaced_canonical_chunked()
     );
 }
 
-// The checks above for spans above 32, with the masks of fw_rc_chunked_wide_mask_sets(), through
-// the overload for a std::span of masks with `mask_idx` only, as the other overloads and callback
-// forms are those for spans up to 32.
+// The checks above for spans above 32, with the masks of spaced_canonical_mask_sets(), also on the
+// palindromes, through the overload for a std::span of masks with `mask_idx` only, as the other
+// overloads and callback forms are those for spans up to 32.
 template <
     typename Family, bool Checked, fisk::CanonicalValidity Validity, typename ChunkSizes,
     std::size_t DefaultChunkSize, fisk::Encoding E, fisk::Layout L
@@ -712,11 +794,13 @@ inline void check_spaced_canonical_chunked_wide()
 {
     constexpr std::size_t MaxSpan = 128;
     CanonicalChunkedCollect<Family, Checked, Validity, MaxSpan, false> const collect;
-    auto const& mask_sets = fw_rc_chunked_wide_mask_sets();
+    auto const& mask_sets = spaced_canonical_mask_sets(true);
     auto const singles = fw_rc_single_masks(mask_sets);
-    auto const seqs = Checked ? fw_rc_checked_spaced_sequences(true)
+    auto seqs = Checked ? fw_rc_checked_spaced_sequences(true)
         : Family::kPacked ? fw_rc_unchecked_spaced_sequences(true)
         : fw_rc_ascii_unchecked_spaced_sequences(true);
+    auto const& palindromes = spaced_canonical_palindrome_sequences(Checked);
+    seqs.insert(seqs.end(), palindromes.begin(), palindromes.end());
     check_spaced_canonical_chunked_oracle<E, L, Checked, Validity, ChunkSizes>(
         collect, mask_sets, seqs
     );

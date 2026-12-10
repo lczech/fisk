@@ -22,7 +22,8 @@ using namespace fisk;
 // one, against a scalar reference: the smaller of the two values where both strands are valid,
 // and the value of the valid strand where only one is. For the spaced k-mers from checked input,
 // with both CanonicalValidity values, for all pairs of valid lanes of the two strands, on every
-// arch.
+// arch. The callbacks of the spaced k-mers for a single mask, `SingleMask`, also in the shorthand
+// forms of the caller's callback without `mask_idx`.
 
 // =================================================================================================
 //     Helpers
@@ -95,8 +96,9 @@ static bool canonical_reference(
 // The callback of the vectors of spaced k-mers from checked input with `Validity`, for every pair
 // of valid lanes of the two strands, given as SimdVectorValidLanes as the fw_rc extraction does:
 // one call, with `pos` and `mask_idx` as they come, the valid lanes of the reference, and in each,
-// the value of the reference.
-template <SimdArch Simd, CanonicalValidity Validity>
+// the value of the reference. For a single mask, `SingleMask`, with mask 0, through the shorthand
+// `callback(pos, kmers, lanes)`.
+template <SimdArch Simd, CanonicalValidity Validity, bool SingleMask>
 static void check_spaced_vector_valid_lanes()
 {
     using V = SpacedKmerVector<E, L, Simd>;
@@ -113,16 +115,24 @@ static void check_spaced_vector_valid_lanes()
                 std::size_t calls = 0;
                 LaneValues<Simd> got{};
                 std::uint64_t got_bits = 0;
-                auto callback = [&](std::size_t pos, std::size_t mask_idx, V kmers, Lanes lanes) {
+                auto record = [&](std::size_t pos, std::size_t mask_idx, V kmers, Lanes lanes) {
                     ++calls;
-                    mismatches += pos != 5 || mask_idx != 2;
+                    mismatches += pos != 5 || mask_idx != (SingleMask ? 0 : 2);
                     got = store_lanes<Simd>(kmers.value);
                     got_bits = lanes.bits;
                 };
-                auto const canonical = detail::spaced_kmer_canonical_vector_valid_lanes_callback<
-                    E, L, Simd, false, Validity
-                >(callback);
-                canonical(5, 2, fw_kmers, rc_kmers, Lanes{fw_bits}, Lanes{rc_bits});
+                if constexpr (SingleMask) {
+                    auto callback = [&](std::size_t pos, V kmers, Lanes lanes) {
+                        record(pos, 0, kmers, lanes);
+                    };
+                    detail::spaced_kmer_canonical_vector_valid_lanes_callback<
+                        E, L, Simd, true, Validity
+                    >(callback)(5, 0, fw_kmers, rc_kmers, Lanes{fw_bits}, Lanes{rc_bits});
+                } else {
+                    detail::spaced_kmer_canonical_vector_valid_lanes_callback<
+                        E, L, Simd, false, Validity
+                    >(record)(5, 2, fw_kmers, rc_kmers, Lanes{fw_bits}, Lanes{rc_bits});
+                }
                 mismatches += calls != 1;
                 std::uint64_t expected_bits = 0;
                 for (std::size_t j = 0; j < Simd::lanes; ++j) {
@@ -141,7 +151,8 @@ static void check_spaced_vector_valid_lanes()
 }
 
 // The callbacks of the vectors without validity per strand, of contiguous k-mers in both forms and
-// of spaced k-mers from unchecked input: one call with the minimum of each lane, and the count or
+// of spaced k-mers from unchecked input, also for a single mask through the shorthand
+// `callback(pos, kmers, valid_count)`: one call with the minimum of each lane, and the count or
 // the valid lanes as they come.
 template <SimdArch Simd>
 static void check_vectors_min()
@@ -197,15 +208,28 @@ static void check_vectors_min()
             7, 1, spaced_kmer_vector_cast_unchecked<E, L, Simd>(fw_vec),
             spaced_kmer_vector_cast_unchecked<E, L, Simd>(rc_vec), count
         );
-        EXPECT_EQ(calls, std::size_t{3});
+
+        auto single_mask_callback = [&](std::size_t pos, SV kmers, std::size_t valid_count) {
+            ++calls;
+            EXPECT_EQ(pos, std::size_t{7});
+            EXPECT_TRUE(store_lanes<Simd>(kmers.value) == expected);
+            EXPECT_EQ(valid_count, count);
+        };
+        detail::spaced_kmer_canonical_vector_callback<E, L, Simd, true>(single_mask_callback)(
+            7, 0, spaced_kmer_vector_cast_unchecked<E, L, Simd>(fw_vec),
+            spaced_kmer_vector_cast_unchecked<E, L, Simd>(rc_vec), count
+        );
+        EXPECT_EQ(calls, std::size_t{4});
     }
 }
 
 template <SimdArch Simd>
 static void check_arch()
 {
-    check_spaced_vector_valid_lanes<Simd, CanonicalValidity::kBothStrands>();
-    check_spaced_vector_valid_lanes<Simd, CanonicalValidity::kEitherStrand>();
+    check_spaced_vector_valid_lanes<Simd, CanonicalValidity::kBothStrands, false>();
+    check_spaced_vector_valid_lanes<Simd, CanonicalValidity::kEitherStrand, false>();
+    check_spaced_vector_valid_lanes<Simd, CanonicalValidity::kBothStrands, true>();
+    check_spaced_vector_valid_lanes<Simd, CanonicalValidity::kEitherStrand, true>();
     check_vectors_min<Simd>();
 }
 
@@ -248,8 +272,9 @@ TEST(CoreKmerCallbackCanonical, VectorsNeon)
 
 // The callback of single spaced k-mers from checked input with `Validity`, for each StrandValidity
 // that the fw_rc extraction calls back with: one call with the value of the reference, with `pos`
-// and `mask_idx` as they come, or none.
-template <CanonicalValidity Validity>
+// and `mask_idx` as they come, or none. For a single mask, `SingleMask`, with mask 0, through the
+// shorthands `callback(pos, spaced_kmer)` and `callback(spaced_kmer)`, one call each.
+template <CanonicalValidity Validity, bool SingleMask>
 static void check_spaced_strand_validity()
 {
     using S = SpacedKmer<E, L>;
@@ -260,24 +285,34 @@ static void check_spaced_strand_validity()
     for (auto const& [fw, rc] : pairs) {
         for (std::uint8_t bits = 1; bits <= 3; ++bits) {
             std::size_t calls = 0;
-            auto callback = [&](std::size_t pos, std::size_t mask_idx, S const& spaced_kmer) {
+            auto record = [&](std::size_t pos, std::size_t mask_idx, S const& spaced_kmer) {
                 ++calls;
                 EXPECT_EQ(pos, std::size_t{3});
-                EXPECT_EQ(mask_idx, std::size_t{1});
+                EXPECT_EQ(mask_idx, std::size_t{SingleMask ? 0 : 1});
                 std::uint64_t value = 0;
                 canonical_reference<Validity>(fw, rc, bits & 1u, bits & 2u, value);
                 EXPECT_EQ(spaced_kmer.value, value);
             };
-            auto const canonical
-                = detail::spaced_kmer_canonical_strand_validity_callback<E, L, false, Validity>(
-                    callback
+            auto const run = [&](auto& callback, std::size_t mask_idx) {
+                detail::spaced_kmer_canonical_strand_validity_callback<
+                    E, L, SingleMask, Validity
+                >(callback)(
+                    3, mask_idx, spaced_kmer_cast_unchecked<E, L>(fw),
+                    spaced_kmer_cast_unchecked<E, L>(rc), StrandValidity{bits}
                 );
-            canonical(
-                3, 1, spaced_kmer_cast_unchecked<E, L>(fw), spaced_kmer_cast_unchecked<E, L>(rc),
-                StrandValidity{bits}
-            );
+            };
+            if constexpr (SingleMask) {
+                auto with_pos = [&](std::size_t pos, S const& spaced_kmer) {
+                    record(pos, 0, spaced_kmer);
+                };
+                auto without_pos = [&](S const& spaced_kmer) { record(3, 0, spaced_kmer); };
+                run(with_pos, 0);
+                run(without_pos, 0);
+            } else {
+                run(record, 1);
+            }
             std::uint64_t value = 0;
-            EXPECT_EQ(calls, std::size_t{
+            EXPECT_EQ(calls, (SingleMask ? 2 : 1) * std::size_t{
                 canonical_reference<Validity>(fw, rc, bits & 1u, bits & 2u, value)
             });
         }
@@ -286,12 +321,15 @@ static void check_spaced_strand_validity()
 
 TEST(CoreKmerCallbackCanonical, SpacedStrandValidity)
 {
-    check_spaced_strand_validity<CanonicalValidity::kBothStrands>();
-    check_spaced_strand_validity<CanonicalValidity::kEitherStrand>();
+    check_spaced_strand_validity<CanonicalValidity::kBothStrands, false>();
+    check_spaced_strand_validity<CanonicalValidity::kEitherStrand, false>();
+    check_spaced_strand_validity<CanonicalValidity::kBothStrands, true>();
+    check_spaced_strand_validity<CanonicalValidity::kEitherStrand, true>();
 }
 
 // The callbacks of single k-mers without validity per strand, of contiguous k-mers and of spaced
-// k-mers from unchecked input, in the forms with `pos`: one call with the smaller value.
+// k-mers from unchecked input, in the forms with `pos`, and of spaced k-mers for a single mask
+// also through the shorthands without `mask_idx`: one call with the smaller value.
 TEST(CoreKmerCallbackCanonical, SingleMin)
 {
     using K = Kmer<E, L>;
@@ -319,6 +357,21 @@ TEST(CoreKmerCallbackCanonical, SingleMin)
         detail::spaced_kmer_canonical_callback<E, L, false>(spaced_callback)(
             4, 2, spaced_kmer_cast_unchecked<E, L>(fw), spaced_kmer_cast_unchecked<E, L>(rc)
         );
-        EXPECT_EQ(calls, std::size_t{2});
+        auto single_mask_callback = [&](std::size_t pos, S const& spaced_kmer) {
+            ++calls;
+            EXPECT_EQ(pos, std::size_t{4});
+            EXPECT_EQ(spaced_kmer.value, std::min(fw, rc));
+        };
+        detail::spaced_kmer_canonical_callback<E, L, true>(single_mask_callback)(
+            4, 0, spaced_kmer_cast_unchecked<E, L>(fw), spaced_kmer_cast_unchecked<E, L>(rc)
+        );
+        auto value_callback = [&](S const& spaced_kmer) {
+            ++calls;
+            EXPECT_EQ(spaced_kmer.value, std::min(fw, rc));
+        };
+        detail::spaced_kmer_canonical_callback<E, L, true>(value_callback)(
+            4, 0, spaced_kmer_cast_unchecked<E, L>(fw), spaced_kmer_cast_unchecked<E, L>(rc)
+        );
+        EXPECT_EQ(calls, std::size_t{4});
     }
 }

@@ -12,9 +12,9 @@ using namespace fisk;
 
 // The functions for the canonical spaced k-mers from ASCII input of ascii_chunked_scalar.hpp and
 // ascii_chunked_simd.hpp, for spans above 32, and their errors, see
-// spaced_kmer_extract/chunked_canonical_common.hpp: each mode with one family and Layout, as each
-// compiles the loops once more, see test_ascii_chunked_{scalar,simd}_canonical*.cpp for spans up to
-// 32.
+// spaced_kmer_extract/chunked_canonical_common.hpp: each mode with some of the families and one
+// Layout, as each compiles the loops once more, see test_ascii_chunked_{scalar,simd}_canonical*.cpp
+// for spans up to 32.
 
 // =================================================================================================
 //     Helpers
@@ -49,6 +49,11 @@ TEST(SpacedKmerExtractAsciiChunkedCanonical, CheckedBothStrandsWideScalar)
     check_functions<ScalarFamily, true, CanonicalValidity::kBothStrands, Layout::kMSB>();
 }
 
+TEST(SpacedKmerExtractAsciiChunkedCanonical, CheckedEitherStrandWideScalar)
+{
+    check_functions<ScalarFamily, true, CanonicalValidity::kEitherStrand, Layout::kLSB>();
+}
+
 TEST(SpacedKmerExtractAsciiChunkedCanonical, CheckedEitherStrandWideSimdScalar)
 {
     check_functions<SimdFamily<SimdScalar>, true, CanonicalValidity::kEitherStrand, Layout::kLSB>();
@@ -58,6 +63,11 @@ TEST(SpacedKmerExtractAsciiChunkedCanonical, CheckedEitherStrandWideSimdScalar)
 TEST(SpacedKmerExtractAsciiChunkedCanonical, UncheckedWideAvx2)
 {
     check_functions<SimdFamily<SimdAVX2>, false, CanonicalValidity::kBothStrands, Layout::kMSB>();
+}
+
+TEST(SpacedKmerExtractAsciiChunkedCanonical, CheckedEitherStrandWideAvx2)
+{
+    check_functions<SimdFamily<SimdAVX2>, true, CanonicalValidity::kEitherStrand, Layout::kMSB>();
 }
 #endif
 
