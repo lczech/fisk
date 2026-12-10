@@ -68,11 +68,7 @@ inline auto extraction_test_input(std::string const& seq)
 template <fisk::InputCheck C, fisk::Encoding E, fisk::Layout L>
 inline std::vector<ExpectedKmer> extraction_test_expected(std::string const& seq, std::size_t k)
 {
-    if constexpr (C == fisk::InputCheck::kChecked) {
-        return oracle_kmers_skipping_invalid<E, L>(seq, k);
-    } else {
-        return oracle_kmers_all_windows<E, L>(seq, k);
-    }
+    return oracle_kmers<E, L, C == fisk::InputCheck::kChecked>(seq, k);
 }
 
 // A callback of single k-mers that records them.

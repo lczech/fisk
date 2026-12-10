@@ -7,7 +7,6 @@
 #include <stdexcept>
 #include <span>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -109,9 +108,7 @@ inline std::vector<SpacedEvent> collect_vector_events(std::size_t mask_count, Ex
         extract(on_vector);
     }
     EXPECT_EQ(expected_mask, std::size_t{0});
-    std::sort(events.begin(), events.end(), [](auto const& lhs, auto const& rhs) {
-        return std::tie(lhs.pos, lhs.mask_idx) < std::tie(rhs.pos, rhs.mask_idx);
-    });
+    sort_spaced_events_by_position(events);
     return events;
 }
 

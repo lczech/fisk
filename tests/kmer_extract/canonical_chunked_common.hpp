@@ -1,7 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -60,28 +59,6 @@ struct CanonicalKmers
 
     bool operator==(CanonicalKmers const&) const = default;
 };
-
-// The canonical k-mers of the windows of length k in `seq`, in order: the smaller of the values of
-// the forward k-mer and its reverse complement of the oracle, see oracle_kmers_all_windows() and
-// oracle_rc_kmers_all_windows(), and nullopt where either is. Checked, only the windows of
-// nucleotides only.
-template <fisk::Encoding E, fisk::Layout L, bool Checked>
-inline std::vector<ExpectedKmer> oracle_canonical_kmers(std::string const& seq, std::size_t k)
-{
-    auto const fw = oracle_kmers_all_windows<E, L>(seq, k);
-    auto const rc = oracle_rc_kmers_all_windows<E, L>(seq, k);
-    std::vector<ExpectedKmer> out;
-    for (std::size_t i = 0; i < fw.size(); ++i) {
-        std::optional<std::uint64_t> value;
-        if (fw[i].value && rc[i].value) {
-            value = std::min(*fw[i].value, *rc[i].value);
-        }
-        if (!Checked || value) {
-            out.push_back({fw[i].pos, value});
-        }
-    }
-    return out;
-}
 
 // Checks the `runs` of a canonical function for one k against the expected canonical k-mers.
 inline void check_canonical_runs(
@@ -227,12 +204,8 @@ inline void check_canonical_chunked_strand_invariance(Collect const& collect)
         invariance_seqs.push_back(seqs[i]);
     }
     for (auto const& seq : invariance_seqs) {
-        std::string upper = seq;
-        for (char& c : upper) {
-            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        }
-        std::string const rc_seq = oracle_reverse_complement_string(upper);
-        std::size_t const n = upper.size();
+        std::string const rc_seq = oracle_reverse_complement_string(oracle_upper_string(seq));
+        std::size_t const n = seq.size();
         for (std::size_t k = 1; k <= 32 && k <= n; ++k) {
             for_each_fw_rc_chunk_size(ChunkSizes{}, [&](auto chunk_size) {
                 constexpr std::size_t ChunkSize = decltype(chunk_size)::value;

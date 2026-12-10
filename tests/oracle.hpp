@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -95,6 +96,15 @@ inline std::string oracle_reverse_string(std::string seq)
 inline std::string oracle_reverse_complement_string(std::string const& seq)
 {
     return oracle_reverse_string(oracle_complement_string(seq));
+}
+
+// `seq` in upper case, as the functions above take it.
+inline std::string oracle_upper_string(std::string seq)
+{
+    for (char& c : seq) {
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    return seq;
 }
 
 // =================================================================================================
@@ -204,6 +214,45 @@ inline std::vector<ExpectedKmer> oracle_rc_kmers_skipping_invalid(
     return oracle_drop_invalid(oracle_rc_kmers_all_windows<E, L>(seq, k));
 }
 
+// The k-mers that an extractor of checked input emits, oracle_kmers_skipping_invalid(), with
+// `Checked`, and those of unchecked input, oracle_kmers_all_windows(), otherwise.
+template <fisk::Encoding E, fisk::Layout L, bool Checked>
+inline std::vector<ExpectedKmer> oracle_kmers(std::string_view seq, std::size_t k)
+{
+    return Checked ? oracle_kmers_skipping_invalid<E, L>(seq, k)
+        : oracle_kmers_all_windows<E, L>(seq, k);
+}
+
+// The same for the reverse complements.
+template <fisk::Encoding E, fisk::Layout L, bool Checked>
+inline std::vector<ExpectedKmer> oracle_rc_kmers(std::string_view seq, std::size_t k)
+{
+    return Checked ? oracle_rc_kmers_skipping_invalid<E, L>(seq, k)
+        : oracle_rc_kmers_all_windows<E, L>(seq, k);
+}
+
+// The canonical k-mers of the windows of length k in `seq`, in order: the smaller of the values of
+// the forward k-mer and its reverse complement of the oracle, see oracle_kmers_all_windows() and
+// oracle_rc_kmers_all_windows(), and nullopt where either is. Checked, only the windows of
+// nucleotides only.
+template <fisk::Encoding E, fisk::Layout L, bool Checked>
+inline std::vector<ExpectedKmer> oracle_canonical_kmers(std::string_view seq, std::size_t k)
+{
+    auto const fw = oracle_kmers_all_windows<E, L>(seq, k);
+    auto const rc = oracle_rc_kmers_all_windows<E, L>(seq, k);
+    std::vector<ExpectedKmer> out;
+    for (std::size_t i = 0; i < fw.size(); ++i) {
+        std::optional<std::uint64_t> value;
+        if (fw[i].value && rc[i].value) {
+            value = std::min(*fw[i].value, *rc[i].value);
+        }
+        if (!Checked || value) {
+            out.push_back({fw[i].pos, value});
+        }
+    }
+    return out;
+}
+
 // =================================================================================================
 //     K-mer Checks
 // =================================================================================================
@@ -266,6 +315,16 @@ struct SpacedEvent
     std::size_t mask_idx;
     std::uint64_t value;
 };
+
+// Sorts the calls of a run, such as SpacedEvent, by position and mask, as the vector callbacks emit
+// the lanes of the masks one vector after the other.
+template <typename Event>
+inline void sort_spaced_events_by_position(std::vector<Event>& events)
+{
+    std::sort(events.begin(), events.end(), [](auto const& lhs, auto const& rhs) {
+        return std::tie(lhs.pos, lhs.mask_idx) < std::tie(rhs.pos, rhs.mask_idx);
+    });
+}
 
 // Builds the public spaced-k-mer contract from characters, without any rolling word or bit-extract
 // helper: each output event is (full-span start position, mask index, packed selected nucleotides),

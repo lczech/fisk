@@ -1,12 +1,10 @@
 #pragma once
 
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -74,15 +72,6 @@ inline std::vector<SpacedEvent> oracle_spaced_canonical_events(
     return oracle_spaced_canonical_events<Checked, Validity>(
         oracle_spaced_fw_rc_events<E, L>(seq, mask_strings, Checked)
     );
-}
-
-// Sorts calls by position and mask, as the vector callbacks emit the lanes of the masks one vector
-// after the other.
-inline void sort_spaced_canonical_events(std::vector<SpacedEvent>& events)
-{
-    std::sort(events.begin(), events.end(), [](auto const& lhs, auto const& rhs) {
-        return std::tie(lhs.pos, lhs.mask_idx) < std::tie(rhs.pos, rhs.mask_idx);
-    });
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -262,17 +251,7 @@ inline std::vector<SpacedEvent> collect_canonical_chunked_run(
             vectors.positions = positions;
             vectors.check_shape = ChunkSize % 32 == 0;
             run(SpacedCanonicalVectorCollector<Simd, E, L, Checked>{&vectors});
-            EXPECT_EQ(vectors.expected_mask, std::size_t{0});
-            for (std::size_t const end : vectors.next_pos) {
-                if (!vectors.check_shape) {
-                    continue;
-                }
-                if (Checked) {
-                    EXPECT_TRUE(end >= (positions + Simd::lanes - 1) / Simd::lanes * Simd::lanes);
-                } else {
-                    EXPECT_EQ(end, positions);
-                }
-            }
+            SpacedFwRcVectorCollector<Simd, E, L, Checked>{&vectors}.check_end();
             for (auto const& e : vectors.events) {
                 events.push_back({e.pos, e.mask_idx, e.fw_value});
             }
@@ -280,7 +259,7 @@ inline std::vector<SpacedEvent> collect_canonical_chunked_run(
             ChunkedSpacedPosCollector<E, L> const single{&events};
             run(SpacedLaneShorthandCallback<ChunkedSpacedPosCollector<E, L>>{single});
         }
-        sort_spaced_canonical_events(events);
+        sort_spaced_events_by_position(events);
     }
     return events;
 }
@@ -584,11 +563,7 @@ inline void check_spaced_canonical_chunked_strand_invariance(
             if (seq.size() < span_k) {
                 continue;
             }
-            std::string upper = seq;
-            for (char& c : upper) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            }
-            std::string const rc_seq = oracle_reverse_complement_string(upper);
+            std::string const rc_seq = oracle_reverse_complement_string(oracle_upper_string(seq));
             for_each_spaced_fw_rc_chunk_size(ChunkSizes{}, [&](auto chunk_size) {
                 constexpr std::size_t ChunkSize = decltype(chunk_size)::value;
                 if (fisk_testing::detail::current_test_failed()) {
@@ -600,7 +575,7 @@ inline void check_spaced_canonical_chunked_strand_invariance(
                 for (auto const& e : a.front()) {
                     mirrored.push_back({seq.size() - span_k - e.pos, e.mask_idx, e.value});
                 }
-                sort_spaced_canonical_events(mirrored);
+                sort_spaced_events_by_position(mirrored);
                 check_spaced_events(b.front(), mirrored);
             });
         }
@@ -697,7 +672,7 @@ inline void check_spaced_canonical_chunked_nested(std::vector<std::string> const
             for (auto const& e : vectors.events) {
                 events.push_back({e.pos, e.mask_idx, e.fw_value});
             }
-            sort_spaced_canonical_events(events);
+            sort_spaced_events_by_position(events);
         } else {
             using Callback = ChunkedSpacedEventCollector<E, L>;
             Family::template canonical<E, L, 32, Checked, Validity>(

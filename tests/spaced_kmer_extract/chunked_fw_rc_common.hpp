@@ -9,7 +9,6 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -134,81 +133,6 @@ struct SpacedFwRcValueCollector
     }
 };
 
-// The calls of a run of a vector callback of the spaced k-mers of both strands, as the calls of
-// their lanes, see SpacedFwRcVectorCollector, for `mask_count` masks and `positions` windows.
-// With `check_shape`, the vectors of each mask follow each other without gaps, as for chunk sizes
-// that are multiples of 32.
-struct SpacedFwRcVectorRun
-{
-    std::vector<SpacedFwRcEvent> events;
-    std::vector<std::size_t> next_pos;
-    std::size_t expected_mask = 0;
-    std::size_t positions = 0;
-    bool check_shape = true;
-};
-
-// The vector callback of the spaced k-mers of both strands of the arch `Simd`, with `mask_idx`, for
-// unchecked or checked input, `Checked`, which appends the lanes to `run`. Checks the shape of the
-// vectors on the way, as collect_spaced_fw_rc_vector_events() (packed_fw_rc_common.hpp) does: the
-// masks in order per vector of positions, with `check_shape` consecutive positions per mask,
-// unchecked a count of 1 to all lanes, and checked, no lanes set above the lanes of the arch or at
-// positions past the last window. Checked, a lane is a call if it is set in `fw_lanes` or
-// `rc_lanes`, with these as its strands. A named type, as SpacedFwRcCollector.
-template <typename Simd, fisk::Encoding E, fisk::Layout L, bool Checked>
-struct SpacedFwRcVectorCollector
-{
-    using V = fisk::SpacedKmerVector<E, L, Simd>;
-    using Lanes = fisk::SimdVectorValidLanes<Simd>;
-    SpacedFwRcVectorRun* run;
-
-    void operator()(std::size_t pos, std::size_t mask_idx, V fw, V rc, std::size_t count) const
-        requires (!Checked)
-    {
-        EXPECT_TRUE(count >= 1 && count <= Simd::lanes);
-        std::uint64_t const bits = (std::uint64_t{1} << std::min(count, Simd::lanes)) - 1u;
-        on_vector(pos, mask_idx, fw, rc, bits, bits, count);
-    }
-
-    void operator()(
-        std::size_t pos, std::size_t mask_idx, V fw, V rc, Lanes fw_lanes, Lanes rc_lanes
-    ) const requires Checked {
-        on_vector(pos, mask_idx, fw, rc, fw_lanes.bits, rc_lanes.bits, Simd::lanes);
-    }
-
-    // Not inlined into each step of the unrolled loops, as that multiplies the compile time.
-    FISK_NOINLINE void on_vector(
-        std::size_t pos, std::size_t mask_idx, V fw, V rc, std::uint64_t fw_bits,
-        std::uint64_t rc_bits, std::size_t advance
-    ) const {
-        constexpr std::size_t lanes = Simd::lanes;
-        std::size_t const mask_count = run->next_pos.size();
-        EXPECT_EQ(mask_idx, run->expected_mask);
-        run->expected_mask = (run->expected_mask + 1) % mask_count;
-        if (mask_idx >= mask_count) {
-            return;
-        }
-        if (run->check_shape) {
-            EXPECT_EQ(pos, run->next_pos[mask_idx]);
-        }
-        run->next_pos[mask_idx] = pos + advance;
-        EXPECT_EQ(fw_bits >> lanes, std::uint64_t{0});
-        EXPECT_EQ(rc_bits >> lanes, std::uint64_t{0});
-        alignas(64) std::uint64_t fw_buf[lanes];
-        alignas(64) std::uint64_t rc_buf[lanes];
-        Simd::store_aligned(fw.value, fw_buf);
-        Simd::store_aligned(rc.value, rc_buf);
-        for (std::size_t j = 0; j < lanes; ++j) {
-            auto const strands = static_cast<std::uint8_t>(
-                ((fw_bits >> j) & 1u) | (((rc_bits >> j) & 1u) << 1)
-            );
-            if (strands != 0) {
-                EXPECT_TRUE(pos + j < run->positions);
-                run->events.push_back({pos + j, mask_idx, fw_buf[j], rc_buf[j], strands});
-            }
-        }
-    }
-};
-
 // The vector callback of the spaced k-mers of both strands of a single kernel, without `mask_idx`,
 // which hands the pairs of its valid lanes on to SpacedFwRcPosCollector, with
 // for_each_valid_lane_fw_rc(). A named type, as SpacedFwRcCollector.
@@ -234,15 +158,6 @@ struct SpacedFwRcLaneCollector
         );
     }
 };
-
-// Sorts the calls of a run by position and mask, as the vector callbacks emit the lanes of the
-// masks one vector after the other.
-inline void sort_spaced_fw_rc_events(std::vector<SpacedFwRcEvent>& events)
-{
-    std::sort(events.begin(), events.end(), [](auto const& lhs, auto const& rhs) {
-        return std::tie(lhs.pos, lhs.mask_idx) < std::tie(rhs.pos, rhs.mask_idx);
-    });
-}
 
 // A callback that calls `callback` and then `nested()`, for check_spaced_fw_rc_chunked_nested().
 template <typename Callback, typename Nested>
@@ -553,22 +468,12 @@ inline std::vector<SpacedFwRcEvent> collect_fw_rc_chunked_run(
             vectors.positions = positions;
             vectors.check_shape = ChunkSize % 32 == 0;
             run(SpacedFwRcVectorCollector<Simd, E, L, Checked>{&vectors});
-            EXPECT_EQ(vectors.expected_mask, std::size_t{0});
-            for (std::size_t const end : vectors.next_pos) {
-                if (!vectors.check_shape) {
-                    continue;
-                }
-                if (Checked) {
-                    EXPECT_TRUE(end >= (positions + Simd::lanes - 1) / Simd::lanes * Simd::lanes);
-                } else {
-                    EXPECT_EQ(end, positions);
-                }
-            }
+            SpacedFwRcVectorCollector<Simd, E, L, Checked>{&vectors}.check_end();
             events = std::move(vectors.events);
         } else {
             run(SpacedFwRcLaneCollector<Simd, E, L, Checked>{&events});
         }
-        sort_spaced_fw_rc_events(events);
+        sort_spaced_events_by_position(events);
     }
     return events;
 }
@@ -657,9 +562,7 @@ struct FwRcChunkedForward
                 input, mask_span, ChunkedSpacedEventCollector<E, L>{&events}
             );
         });
-        std::sort(events.begin(), events.end(), [](auto const& lhs, auto const& rhs) {
-            return std::tie(lhs.pos, lhs.mask_idx) < std::tie(rhs.pos, rhs.mask_idx);
-        });
+        sort_spaced_events_by_position(events);
         return events;
     }
 };
@@ -892,11 +795,7 @@ inline void check_spaced_fw_rc_chunked_symmetry(
             if (seq.size() < span_k) {
                 continue;
             }
-            std::string upper = seq;
-            for (char& c : upper) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            }
-            std::string const rc_seq = oracle_reverse_complement_string(upper);
+            std::string const rc_seq = oracle_reverse_complement_string(oracle_upper_string(seq));
             for_each_spaced_fw_rc_chunk_size(ChunkSizes{}, [&](auto chunk_size) {
                 constexpr std::size_t ChunkSize = decltype(chunk_size)::value;
                 if (fisk_testing::detail::current_test_failed()) {
@@ -904,17 +803,9 @@ inline void check_spaced_fw_rc_chunked_symmetry(
                 }
                 auto const a = collect.template operator()<E, L, ChunkSize>(seq, mask_strings);
                 auto const b = collect.template operator()<E, L, ChunkSize>(rc_seq, mask_strings);
-                std::vector<SpacedFwRcEvent> mirrored;
-                for (auto const& e : a.front()) {
-                    auto const strands = static_cast<std::uint8_t>(
-                        ((e.strands & 1u) << 1) | ((e.strands >> 1) & 1u)
-                    );
-                    mirrored.push_back({
-                        seq.size() - span_k - e.pos, e.mask_idx, e.rc_value, e.fw_value, strands
-                    });
-                }
-                sort_spaced_fw_rc_events(mirrored);
-                check_spaced_fw_rc_events(b.front(), mirrored);
+                check_spaced_fw_rc_events(
+                    b.front(), mirror_spaced_fw_rc_events(a.front(), seq.size(), span_k)
+                );
             });
         }
     }
@@ -1080,7 +971,7 @@ inline void check_spaced_fw_rc_chunked_nested(std::vector<std::string> const& ma
                 SpacedFwRcNestingCallback<Callback, decltype(nested)>{{&vectors}, &nested}
             );
             events = std::move(vectors.events);
-            sort_spaced_fw_rc_events(events);
+            sort_spaced_events_by_position(events);
         } else {
             using Callback = SpacedFwRcCollector<E, L, Checked>;
             Family::template run<E, L, 32, Checked>(

@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <span>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -494,39 +493,83 @@ inline std::vector<std::vector<SpacedFwRcEvent>> collect_spaced_fw_rc_forms(Extr
     return runs;
 }
 
-// Runs `extract`, called as `extract(callback)` with a callback for vectors of spaced k-mers of
-// both strands, and returns the calls of its lanes, sorted by position and mask. Checks the shape
-// of the vectors on the way: per mask, consecutive positions, the masks in order per vector of
-// positions, unchecked a count of 1 to all lanes, and checked, no lanes set above the lanes of the
-// arch or at positions past the last of the `positions` windows. Checked, a lane is a call if it
-// is set in `fw_lanes` or `rc_lanes`, with these as its strands, which are hence checked exactly.
-// With `Shorthand`, the callback is the single-mask form without `mask_idx`.
-template <
-    typename Simd, fisk::Encoding E, fisk::Layout L, bool Checked, bool Shorthand = false,
-    typename Extract
->
-inline std::vector<SpacedFwRcEvent> collect_spaced_fw_rc_vector_events(
-    std::size_t mask_count, std::size_t positions, Extract&& extract
-) {
+// The calls of a run of a vector callback of the spaced k-mers of both strands, as the calls of
+// their lanes, see SpacedFwRcVectorCollector, for `mask_count` masks and `positions` windows.
+// With `check_shape`, the vectors of each mask follow each other without gaps, as for chunk sizes
+// that are multiples of 32.
+struct SpacedFwRcVectorRun
+{
+    std::vector<SpacedFwRcEvent> events;
+    std::vector<std::size_t> next_pos;
+    std::size_t expected_mask = 0;
+    std::size_t positions = 0;
+    bool check_shape = true;
+};
+
+// The vector callback of the spaced k-mers of both strands of the arch `Simd`, with `mask_idx`, for
+// unchecked or checked input, `Checked`, which appends the lanes to `run`. Checks the shape of the
+// vectors on the way: the masks in order per vector of positions, with `check_shape` consecutive
+// positions per mask, unchecked a count of 1 to all lanes, and checked, no lanes set above the
+// lanes of the arch or at positions past the last window. Checked, a lane is a call if it is set
+// in `fw_lanes` or `rc_lanes`, with these as its strands, which are hence checked exactly. A named
+// type, as SpacedFwRcCollector (chunked_fw_rc_common.hpp).
+template <typename Simd, fisk::Encoding E, fisk::Layout L, bool Checked>
+struct SpacedFwRcVectorCollector
+{
     using V = fisk::SpacedKmerVector<E, L, Simd>;
     using Lanes = fisk::SimdVectorValidLanes<Simd>;
-    constexpr std::size_t lanes = Simd::lanes;
-    std::vector<SpacedFwRcEvent> events;
-    std::vector<std::size_t> next_pos(mask_count, 0);
-    std::size_t expected_mask = 0;
+    SpacedFwRcVectorRun* run;
+
+    void operator()(std::size_t pos, std::size_t mask_idx, V fw, V rc, std::size_t count) const
+        requires (!Checked)
+    {
+        EXPECT_TRUE(count >= 1 && count <= Simd::lanes);
+        std::uint64_t const bits = (std::uint64_t{1} << std::min(count, Simd::lanes)) - 1u;
+        on_vector(pos, mask_idx, fw, rc, bits, bits, count);
+    }
+
+    void operator()(
+        std::size_t pos, std::size_t mask_idx, V fw, V rc, Lanes fw_lanes, Lanes rc_lanes
+    ) const requires Checked {
+        on_vector(pos, mask_idx, fw, rc, fw_lanes.bits, rc_lanes.bits, Simd::lanes);
+    }
+
+    // Checks the end of the run: the last vector is one of the last mask, and with `check_shape`,
+    // the vectors of each mask end after the last window, unchecked right after it, and checked
+    // not before the end of its vector.
+    void check_end() const
+    {
+        EXPECT_EQ(run->expected_mask, std::size_t{0});
+        for (std::size_t const end : run->next_pos) {
+            if (!run->check_shape) {
+                continue;
+            }
+            if (Checked) {
+                EXPECT_TRUE(
+                    end >= (run->positions + Simd::lanes - 1) / Simd::lanes * Simd::lanes
+                );
+            } else {
+                EXPECT_EQ(end, run->positions);
+            }
+        }
+    }
 
     // Not inlined into each step of the unrolled loops, as that multiplies the compile time.
-    auto const on_vector = [&](
+    FISK_NOINLINE void on_vector(
         std::size_t pos, std::size_t mask_idx, V fw, V rc, std::uint64_t fw_bits,
-        std::uint64_t rc_bits, std::size_t count
-    ) FISK_NOINLINE_LAMBDA {
-        EXPECT_EQ(mask_idx, expected_mask);
-        expected_mask = (expected_mask + 1) % mask_count;
+        std::uint64_t rc_bits, std::size_t advance
+    ) const {
+        constexpr std::size_t lanes = Simd::lanes;
+        std::size_t const mask_count = run->next_pos.size();
+        EXPECT_EQ(mask_idx, run->expected_mask);
+        run->expected_mask = (run->expected_mask + 1) % mask_count;
         if (mask_idx >= mask_count) {
             return;
         }
-        EXPECT_EQ(pos, next_pos[mask_idx]);
-        next_pos[mask_idx] = pos + (Checked ? lanes : count);
+        if (run->check_shape) {
+            EXPECT_EQ(pos, run->next_pos[mask_idx]);
+        }
+        run->next_pos[mask_idx] = pos + advance;
         EXPECT_EQ(fw_bits >> lanes, std::uint64_t{0});
         EXPECT_EQ(rc_bits >> lanes, std::uint64_t{0});
         alignas(64) std::uint64_t fw_buf[lanes];
@@ -538,51 +581,44 @@ inline std::vector<SpacedFwRcEvent> collect_spaced_fw_rc_vector_events(
                 ((fw_bits >> j) & 1u) | (((rc_bits >> j) & 1u) << 1)
             );
             if (strands != 0) {
-                EXPECT_TRUE(pos + j < positions);
-                events.push_back({pos + j, mask_idx, fw_buf[j], rc_buf[j], strands});
+                EXPECT_TRUE(pos + j < run->positions);
+                run->events.push_back({pos + j, mask_idx, fw_buf[j], rc_buf[j], strands});
             }
         }
-    };
-    if constexpr (Checked) {
-        if constexpr (Shorthand) {
-            extract([&](std::size_t pos, V fw, V rc, Lanes fw_lanes, Lanes rc_lanes) {
-                on_vector(pos, 0, fw, rc, fw_lanes.bits, rc_lanes.bits, 0);
-            });
-        } else {
-            extract([&](
-                std::size_t pos, std::size_t mask_idx, V fw, V rc, Lanes fw_lanes, Lanes rc_lanes
-            ) {
-                on_vector(pos, mask_idx, fw, rc, fw_lanes.bits, rc_lanes.bits, 0);
-            });
-        }
+    }
+};
+
+// Runs `extract`, called as `extract(callback)` with a SpacedFwRcVectorCollector for `mask_count`
+// masks and `positions` windows, and returns the calls of its lanes, sorted by position and mask,
+// after the checks of the shape of the vectors. With `Shorthand`, the callback is the single-mask
+// form without `mask_idx`.
+template <
+    typename Simd, fisk::Encoding E, fisk::Layout L, bool Checked, bool Shorthand = false,
+    typename Extract
+>
+inline std::vector<SpacedFwRcEvent> collect_spaced_fw_rc_vector_events(
+    std::size_t mask_count, std::size_t positions, Extract&& extract
+) {
+    using V = fisk::SpacedKmerVector<E, L, Simd>;
+    using Lanes = fisk::SimdVectorValidLanes<Simd>;
+    SpacedFwRcVectorRun vectors;
+    vectors.next_pos.assign(mask_count, 0);
+    vectors.positions = positions;
+    SpacedFwRcVectorCollector<Simd, E, L, Checked> const collector{&vectors};
+    if constexpr (!Shorthand) {
+        extract(collector);
+    } else if constexpr (Checked) {
+        extract([&](std::size_t pos, V fw, V rc, Lanes fw_lanes, Lanes rc_lanes) {
+            collector(pos, 0, fw, rc, fw_lanes, rc_lanes);
+        });
     } else {
-        auto const on_count = [&](
-            std::size_t pos, std::size_t mask_idx, V fw, V rc, std::size_t count
-        ) {
-            EXPECT_TRUE(count >= 1 && count <= lanes);
-            std::uint64_t const bits = (std::uint64_t{1} << std::min(count, lanes)) - 1u;
-            on_vector(pos, mask_idx, fw, rc, bits, bits, count);
-        };
-        if constexpr (Shorthand) {
-            extract([&](std::size_t pos, V fw, V rc, std::size_t count) {
-                on_count(pos, 0, fw, rc, count);
-            });
-        } else {
-            extract(on_count);
-        }
+        extract([&](std::size_t pos, V fw, V rc, std::size_t count) {
+            collector(pos, 0, fw, rc, count);
+        });
     }
-    EXPECT_EQ(expected_mask, std::size_t{0});
-    for (std::size_t const end : next_pos) {
-        if (Checked) {
-            EXPECT_TRUE(end >= (positions + lanes - 1) / lanes * lanes);
-        } else {
-            EXPECT_EQ(end, positions);
-        }
-    }
-    std::sort(events.begin(), events.end(), [](auto const& lhs, auto const& rhs) {
-        return std::tie(lhs.pos, lhs.mask_idx) < std::tie(rhs.pos, rhs.mask_idx);
-    });
-    return events;
+    collector.check_end();
+    sort_spaced_events_by_position(vectors.events);
+    return vectors.events;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -833,6 +869,23 @@ inline void check_spaced_fw_rc_n_stress(
     }
 }
 
+// The calls `events` of a sequence of length `n` as its reverse complement has them, for masks of
+// the span `span_k`: at the mirrored positions `n - span_k - pos`, with the values of the two
+// strands and their validity swapped, sorted by position and mask.
+inline std::vector<SpacedFwRcEvent> mirror_spaced_fw_rc_events(
+    std::vector<SpacedFwRcEvent> const& events, std::size_t n, std::size_t span_k
+) {
+    std::vector<SpacedFwRcEvent> mirrored;
+    for (auto const& e : events) {
+        auto const strands = static_cast<std::uint8_t>(
+            ((e.strands & 1u) << 1) | ((e.strands >> 1) & 1u)
+        );
+        mirrored.push_back({n - span_k - e.pos, e.mask_idx, e.rc_value, e.fw_value, strands});
+    }
+    sort_spaced_events_by_position(mirrored);
+    return mirrored;
+}
+
 // Checks the symmetry of the strands, which holds for every mask, with invalid characters as well:
 // the reverse complement `rc_seq` of a sequence `seq` of length `n`, with invalid characters as N,
 // has the calls of `seq` at the mirrored positions `n - span_k - pos`, with the values of the two
@@ -849,11 +902,7 @@ inline void check_spaced_fw_rc_symmetry(
             if (seq.size() < span_k) {
                 continue;
             }
-            std::string upper = seq;
-            for (char& c : upper) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            }
-            std::string const rc_seq = oracle_reverse_complement_string(upper);
+            std::string const rc_seq = oracle_reverse_complement_string(oracle_upper_string(seq));
             std::vector<SpacedFwRcEvent> a;
             std::vector<SpacedFwRcEvent> b;
             with_fw_rc_view<E, L, Checked>(seq, 0, false, [&](auto const& view, auto&) {
@@ -862,19 +911,7 @@ inline void check_spaced_fw_rc_symmetry(
             with_fw_rc_view<E, L, Checked>(rc_seq, 0, false, [&](auto const& view, auto&) {
                 b = collect(view, mask_strings).front();
             });
-            std::vector<SpacedFwRcEvent> mirrored;
-            for (auto const& e : a) {
-                auto const strands = static_cast<std::uint8_t>(
-                    ((e.strands & 1u) << 1) | ((e.strands >> 1) & 1u)
-                );
-                mirrored.push_back({
-                    seq.size() - span_k - e.pos, e.mask_idx, e.rc_value, e.fw_value, strands
-                });
-            }
-            std::sort(mirrored.begin(), mirrored.end(), [](auto const& lhs, auto const& rhs) {
-                return std::tie(lhs.pos, lhs.mask_idx) < std::tie(rhs.pos, rhs.mask_idx);
-            });
-            check_spaced_fw_rc_events(b, mirrored);
+            check_spaced_fw_rc_events(b, mirror_spaced_fw_rc_events(a, seq.size(), span_k));
         }
     }
 }

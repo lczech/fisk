@@ -686,9 +686,7 @@ inline void check_ascii_chunked(std::vector<std::string> const& seqs, Extract co
     std::vector<std::uint64_t> values;
     for (auto const& seq : seqs) {
         for (std::size_t k = 1; k <= 32; ++k) {
-            auto const expected = Checked
-                ? oracle_kmers_skipping_invalid<E, L>(seq, k)
-                : oracle_kmers_all_windows<E, L>(seq, k);
+            auto const expected = oracle_kmers<E, L, Checked>(seq, k);
             for_each_chunk_size([&](auto chunk_size) {
                 constexpr std::size_t ChunkSize = decltype(chunk_size)::value;
                 for (Scratch* const s : {static_cast<Scratch*>(nullptr), &scratch}) {
@@ -901,17 +899,9 @@ template <fisk::Encoding E, fisk::Layout L, bool Checked>
 inline void check_fw_rc_oracle_for_k(
     std::string const& seq, std::size_t k, std::vector<FwRcKmers> const& runs
 ) {
-    if constexpr (Checked) {
-        check_fw_rc_runs(
-            oracle_kmers_skipping_invalid<E, L>(seq, k),
-            oracle_rc_kmers_skipping_invalid<E, L>(seq, k), k, runs
-        );
-    } else {
-        check_fw_rc_runs(
-            oracle_kmers_all_windows<E, L>(seq, k), oracle_rc_kmers_all_windows<E, L>(seq, k), k,
-            runs
-        );
-    }
+    check_fw_rc_runs(
+        oracle_kmers<E, L, Checked>(seq, k), oracle_rc_kmers<E, L, Checked>(seq, k), k, runs
+    );
 }
 
 // Checks the runs that `collect_k(k)` returns for `seq` against the oracle, see
@@ -1126,11 +1116,7 @@ inline void check_fw_rc_symmetry(Collect const& collect)
     auto const& seqs = Checked ? fw_rc_checked_sequences() : fw_rc_unchecked_sequences();
     for (std::size_t i = 0; i < seqs.size(); i += 3) {
         std::string const& seq = seqs[i];
-        std::string upper = seq;
-        for (char& c : upper) {
-            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        }
-        std::string const rc_seq = oracle_reverse_complement_string(upper);
+        std::string const rc_seq = oracle_reverse_complement_string(oracle_upper_string(seq));
         std::size_t const n = seq.size();
         for (std::size_t k = 1; k <= 32 && k <= n; ++k) {
             FwRcKmers a;
@@ -1339,12 +1325,8 @@ inline void check_fw_rc_chunked_sequence(
     std::string const& seq, Collect const& collect, std::size_t k_min = 1
 ) {
     for (std::size_t k = k_min; k <= 32 && !fisk_testing::detail::current_test_failed(); ++k) {
-        auto const fw = Checked
-            ? oracle_kmers_skipping_invalid<E, L>(seq, k)
-            : oracle_kmers_all_windows<E, L>(seq, k);
-        auto const rc = Checked
-            ? oracle_rc_kmers_skipping_invalid<E, L>(seq, k)
-            : oracle_rc_kmers_all_windows<E, L>(seq, k);
+        auto const fw = oracle_kmers<E, L, Checked>(seq, k);
+        auto const rc = oracle_rc_kmers<E, L, Checked>(seq, k);
         std::optional<FwRcKmers> first;
         for_each_fw_rc_chunk_size(ChunkSizes{}, [&](auto chunk_size) {
             constexpr std::size_t ChunkSize = decltype(chunk_size)::value;
@@ -1402,10 +1384,7 @@ inline void check_fw_rc_chunked_symmetry(Collect const& collect)
 {
     auto const& seqs = Checked ? fw_rc_checked_sequences() : fw_rc_unchecked_sequences();
     for (std::size_t i = 0; i < seqs.size(); i += 3) {
-        std::string upper = seqs[i];
-        for (char& c : upper) {
-            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        }
+        std::string const upper = oracle_upper_string(seqs[i]);
         std::string const rc_seq = oracle_reverse_complement_string(upper);
         std::size_t const n = upper.size();
         for (std::size_t k = 1; k <= 32 && k <= n; ++k) {
@@ -1481,19 +1460,9 @@ inline void check_fw_rc_chunked_nested(Run const& run, Scratch&... scratch)
     std::string inner_seq = random_sequence(rng, 100);
     inject_invalid(outer_seq, rng, 0.05, kHandPickedInvalid);
     inject_invalid(inner_seq, rng, 0.05, kHandPickedInvalid);
-    auto const fw_ = [](std::string const& seq, std::size_t k) {
-        return Checked
-            ? oracle_kmers_skipping_invalid<E, L>(seq, k)
-            : oracle_kmers_all_windows<E, L>(seq, k);
-    };
-    auto const rc_ = [](std::string const& seq, std::size_t k) {
-        return Checked
-            ? oracle_rc_kmers_skipping_invalid<E, L>(seq, k)
-            : oracle_rc_kmers_all_windows<E, L>(seq, k);
-    };
     for (std::size_t const k : {std::size_t{5}, std::size_t{31}}) {
-        auto const inner_fw = fw_(inner_seq, k);
-        auto const inner_rc = rc_(inner_seq, k);
+        auto const inner_fw = oracle_kmers<E, L, Checked>(inner_seq, k);
+        auto const inner_rc = oracle_rc_kmers<E, L, Checked>(inner_seq, k);
         std::size_t inner_runs = 0;
         auto const nested = [&] {
             if (fisk_testing::detail::current_test_failed()) {
@@ -1506,7 +1475,10 @@ inline void check_fw_rc_chunked_nested(Run const& run, Scratch&... scratch)
         };
         FwRcKmers outer;
         run(outer_seq, k, FwRcNestingCollector<E, L, decltype(nested)>{&outer, &nested});
-        check_fw_rc_runs(fw_(outer_seq, k), rc_(outer_seq, k), k, {outer});
+        check_fw_rc_runs(
+            oracle_kmers<E, L, Checked>(outer_seq, k), oracle_rc_kmers<E, L, Checked>(outer_seq, k),
+            k, {outer}
+        );
         EXPECT_EQ(inner_runs, outer.positions.size());
     }
 }
@@ -1515,10 +1487,11 @@ inline void check_fw_rc_chunked_nested(Run const& run, Scratch&... scratch)
 // `run(seq, k, callback, buffers...)` runs the function under test as for
 // check_fw_rc_chunked_nested(), with the chunk size `ChunkSize`, and the buffers are those of
 // FwRcChunkedBuffers (complement_views.hpp), of the functions from packed input with `Packed`.
-// Filled with other sequences before each run with them, they have to hold its last chunk after
-// it, and still after a run with the thread-local buffers on another sequence. The runs with them
-// have to give the k-mers of the oracle, on sequences around one and two chunks long with invalid
-// characters, and an invalid k throws with them as well.
+// First, the nested call of check_fw_rc_chunked_nested() with them. Filled with other sequences
+// before each run with them, they have to hold its last chunk after it, and still after a run with
+// the thread-local buffers on another sequence. The runs with them have to give the k-mers of the
+// oracle, on sequences around one and two chunks long with invalid characters, and an invalid k
+// throws with them as well.
 template <
     fisk::Encoding E, fisk::Layout L, bool Checked, bool Packed, std::size_t ChunkSize,
     typename Run
@@ -1527,6 +1500,9 @@ inline void check_fw_rc_chunked_buffers(Run const& run)
 {
     fisk::Splitmix64 rng(14024);
     FwRcChunkedBuffers<E, L, Checked, Packed> buffers;
+    buffers.apply([&](auto&... b) {
+        check_fw_rc_chunked_nested<E, L, Checked>(run, b...);
+    });
     std::string const other = random_sequence(rng, 3 * ChunkSize + 40);
     for (std::size_t const len : {
         std::size_t{1}, ChunkSize - 1, ChunkSize, ChunkSize + 1, 2 * ChunkSize + 33,

@@ -1,4 +1,3 @@
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -107,12 +106,8 @@ TEST(CoreKmer, DecodeOracleWindows)
         for (auto const k : test_ks()) {
             auto const windows = oracle_kmers_all_windows<Encoding::kACGT, Layout::kMSB>(seq, k);
             for (auto const& window : windows) {
-                std::string upper = seq.substr(window.pos, k);
-                for (auto& c : upper) {
-                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                }
                 auto const kmer = kmer_cast<Encoding::kACGT, Layout::kMSB>(window.value.value(), k);
-                EXPECT_EQ(kmer_decode(kmer, k), upper);
+                EXPECT_EQ(kmer_decode(kmer, k), oracle_upper_string(seq.substr(window.pos, k)));
             }
         }
     }

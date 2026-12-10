@@ -1,10 +1,8 @@
 #pragma once
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
-#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -83,32 +81,13 @@ struct SpacedFwRcRecorder
 // algorithms guarantee, see for_each_spaced_kmer().
 inline std::vector<SpacedFwRcEvent> fw_rc_by_mask(std::vector<SpacedFwRcEvent> events)
 {
-    std::stable_sort(events.begin(), events.end(), [](auto const& lhs, auto const& rhs) {
-        return lhs.mask_idx < rhs.mask_idx;
-    });
+    stable_sort_spaced_events(events, [](SpacedFwRcEvent const& e) { return e.mask_idx; });
     return events;
 }
 
 // -------------------------------------------------------------------------------------------------
 //     Runs
 // -------------------------------------------------------------------------------------------------
-
-// The canonical k-mers of the oracle: the smaller of each pair of the expected forward k-mers `fw`
-// and their expected reverse complements `rc`, where both are valid.
-inline std::vector<ExpectedKmer> oracle_canonical_kmers(
-    std::vector<ExpectedKmer> const& fw, std::vector<ExpectedKmer> const& rc
-) {
-    EXPECT_EQ(fw.size(), rc.size());
-    std::vector<ExpectedKmer> out;
-    for (std::size_t i = 0; i < std::min(fw.size(), rc.size()); ++i) {
-        std::optional<std::uint64_t> value;
-        if (fw[i].value && rc[i].value) {
-            value = std::min(*fw[i].value, *rc[i].value);
-        }
-        out.push_back({fw[i].pos, value});
-    }
-    return out;
-}
 
 // Checks `run(callback)`, which runs a function of the k-mers of both strands of length `k`,
 // against the expected forward k-mers `fw` and their reverse complements `rc`: with a callback of
@@ -286,9 +265,7 @@ inline void check_for_each_kmer_fw_rc()
     for (std::size_t k : std::initializer_list<std::size_t>{1, 15, 31, 32}) {
         for (auto const& seq : seqs) {
             auto const fw_expected = extraction_test_expected<C, E, L>(seq, k);
-            auto const rc_expected = C == InputCheck::kChecked
-                ? oracle_rc_kmers_skipping_invalid<E, L>(seq, k)
-                : oracle_rc_kmers_all_windows<E, L>(seq, k);
+            auto const rc_expected = oracle_rc_kmers<E, L, C == InputCheck::kChecked>(seq, k);
             auto const input = extraction_test_input<I, C, E, L>(seq);
 
             // Both strands, with a callback of single pairs, and with one that takes vectors.
@@ -300,7 +277,7 @@ inline void check_for_each_kmer_fw_rc()
             // Canonical: the smaller of each pair of the oracle.
             auto const canonical = check_kmer_canonical_run<E, L>([&](auto& callback) {
                 for_each_kmer_canonical<C, E, L>(input, k, callback);
-            }, oracle_canonical_kmers(fw_expected, rc_expected), k, simd);
+            }, oracle_canonical_kmers<E, L, C == InputCheck::kChecked>(seq, k), k, simd);
             EXPECT_EQ(
                 (for_each_kmer_canonical_algorithm_name<C, E, L>(input, k)), canonical_estimate
             );
@@ -523,16 +500,17 @@ inline void check_kmer_fw_rc_candidates()
             bool const simd = name.find("simd") != std::string::npos;
             for (auto const& seq : seqs) {
                 auto const fw_expected = extraction_test_expected<C, E, L>(seq, k);
-                auto const rc_expected = C == fisk::InputCheck::kChecked
-                    ? oracle_rc_kmers_skipping_invalid<E, L>(seq, k)
-                    : oracle_rc_kmers_all_windows<E, L>(seq, k);
+                auto const rc_expected = oracle_rc_kmers<E, L, C == fisk::InputCheck::kChecked>(
+                    seq, k
+                );
                 auto const input = extraction_test_input<I, C, E, L>(seq);
                 auto const run = [&](auto& callback) {
                     candidate.run(k, input, callback);
                 };
                 if constexpr (Canonical) {
                     check_kmer_canonical_run<E, L>(
-                        run, oracle_canonical_kmers(fw_expected, rc_expected), k, simd
+                        run, oracle_canonical_kmers<E, L, C == fisk::InputCheck::kChecked>(seq, k),
+                        k, simd
                     );
                 } else {
                     check_kmer_fw_rc_run<E, L>(run, fw_expected, rc_expected, k, simd);

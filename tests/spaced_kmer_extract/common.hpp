@@ -328,11 +328,11 @@ inline void for_each_spaced_chunk_size(F&& f)
     }(std::index_sequence<1, 7, 32, 33, 1000>{});
 }
 
-// Sorts `events` by `key`, such as their position or mask, keeping their order for equal keys.
-// Not with std::stable_sort(), whose temporary buffer is deprecated in some libstdc++ versions;
-// instead, the index of each event breaks the ties.
-template <typename Key>
-inline void stable_sort_spaced_events(std::vector<SpacedEvent>& events, Key key)
+// Sorts `events`, such as SpacedEvent, by `key`, such as their position or mask, keeping their
+// order for equal keys. Not with std::stable_sort(), whose temporary buffer is deprecated in some
+// libstdc++ versions; instead, the index of each event breaks the ties.
+template <typename Event, typename Key>
+inline void stable_sort_spaced_events(std::vector<Event>& events, Key key)
 {
     std::vector<std::size_t> order(events.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
@@ -341,7 +341,7 @@ inline void stable_sort_spaced_events(std::vector<SpacedEvent>& events, Key key)
         auto const key_b = key(events[b]);
         return key_a != key_b ? key_a < key_b : a < b;
     });
-    std::vector<SpacedEvent> sorted;
+    std::vector<Event> sorted;
     sorted.reserve(events.size());
     for (std::size_t const i : order) {
         sorted.push_back(events[i]);

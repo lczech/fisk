@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -245,8 +244,6 @@ inline std::vector<SpacedEvent> collect_valid_lanes_events(
     } else {
         EXPECT_EQ(next_pos, (positions + lanes - 1) / lanes * lanes);
     }
-    std::sort(events.begin(), events.end(), [](auto const& lhs, auto const& rhs) {
-        return std::tie(lhs.pos, lhs.mask_idx) < std::tie(rhs.pos, rhs.mask_idx);
-    });
+    sort_spaced_events_by_position(events);
     return events;
 }
