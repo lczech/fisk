@@ -363,8 +363,8 @@ void bench_for_each_spaced_kmer_canonical(
             input, sink_buffer, suite_title, "callback=scalars" + mask_label, names, mask.span,
             mask.mask_forms, run_var_spaced_kmer_canonical_ascii_checked,
             run_var_spaced_kmer_canonical_packed_checked, csv_os,
-            bench("naive_both_strands", [&](std::size_t i) {
-                return run_var_spaced_kmer_canonical_naive_both_strands(
+            bench("rolling_both_strands", [&](std::size_t i) {
+                return run_var_spaced_kmer_canonical_rolling_both_strands(
                     input.ascii[i], mask, sink_buffer
                 );
             }),

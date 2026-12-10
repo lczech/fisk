@@ -82,7 +82,7 @@ void bench_for_each_kmer_canonical(
 /**
  * @brief Benchmark for_each_spaced_kmer_canonical() with CanonicalValidity::kBothStrands and each
  * of `single_masks` on its own, see bench_for_each_kmer_canonical(), with the baselines
- * naive_both_strands, by_hand, and two_passes.
+ * rolling_both_strands, by_hand, and two_passes.
  */
 void bench_for_each_spaced_kmer_canonical(
     std::vector<InputSequence> const& sequences,
@@ -105,7 +105,7 @@ std::size_t find_mask_set(
 /**
  * @brief One mask of bench_for_each_spaced_kmer_canonical(), prepared once, outside of the timed
  * calls: its forms, for the loops of the wrapper and for two_passes; the forms of the mask and its
- * reverse, for by_hand; and its span and kept positions, for naive_both_strands. The MaxMasks of
+ * reverse, for by_hand; and its span and kept positions, for rolling_both_strands. The MaxMasks of
  * each forms is the number of masks it holds, as for ScalingMaskForms.
  */
 struct ForEachCanonicalMask
@@ -204,7 +204,7 @@ std::uint64_t run_var_kmer_canonical_rc_per_kmer(
 std::uint64_t run_var_kmer_canonical_two_passes(
     std::string_view seq, std::size_t k, TwoPassesBuffers& buffers, SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_spaced_kmer_canonical_naive_both_strands(
+std::uint64_t run_var_spaced_kmer_canonical_rolling_both_strands(
     std::string_view seq, ForEachCanonicalMask const& mask, SinkBuffer& sink_buffer
 );
 std::uint64_t run_var_spaced_kmer_canonical_by_hand(

@@ -14,6 +14,7 @@
 #include "fisk/core/kmer.hpp"
 #include "fisk/core/types.hpp"
 #include "fisk/extraction/for_each.hpp"
+#include "fisk/bit_extract/bit_extract.hpp"
 #include "seq_data.hpp"
 
 // =================================================================================================
@@ -83,31 +84,49 @@ inline void rc_per_kmer_canonical(std::string_view seq, std::size_t k, Sink& sin
 // -------------------------------------------------------------------------------------------------
 
 /**
- * @brief The textbook loop of the spaced k-mers, as the baseline `naive` of the spaced suites, for
- * both strands: at each position, the forward spaced k-mer takes the codes at the kept `positions`
- * of the window, and the rc spaced k-mer the complements at the mirrored positions, in the same
- * loop. Where both are valid, the smaller of the two goes into the sink.
+ * @brief The spaced k-mers of both strands, taken out of the windows of both strands, as CLARK-S
+ * takes its spaced seeds out of the k-mers of both strands: the window of the mask, of `span`
+ * nucleotides, and its reverse complement roll in two registers, as in
+ * rolling_both_strands_canonical(), and `bit_ext` takes the kept `positions` out of both, as the
+ * rc spaced k-mer is the mask applied to the rc window. Where both are valid, the smaller of the
+ * two goes into the sink. `make_mask` makes the mask of `bit_ext` from the bits of the kept
+ * positions, such as make_bit_extract_butterfly_mask().
+ *
+ * A third register marks the invalid characters of the window. As the rc spaced k-mer keeps the
+ * mirrored positions, both strands are valid where neither the kept positions nor their mirrors
+ * are invalid. This union is symmetric, so that its bit order does not matter. Invalid characters
+ * enter the k-mer registers with the low bits of their code, which the bit extraction takes only
+ * where a strand is invalid.
  */
-template <typename Sink>
-inline void naive_both_strands_canonical(
-    std::string_view seq, std::size_t span, std::vector<std::size_t> const& positions, Sink& sink
+template <typename BitExtract, typename MakeMask, typename Sink>
+inline void rolling_both_strands_spaced_kmer_canonical(
+    std::string_view seq, std::size_t span, std::vector<std::size_t> const& positions,
+    BitExtract const& bit_ext, MakeMask const& make_mask, Sink& sink
 ) {
+    assert(span >= 1 && span <= 32);
     fisk::CharEncoderTable<fisk::Encoding::kACGT> const encoder;
-    for (std::size_t start = 0; start + span <= seq.size(); ++start) {
-        std::uint64_t fw = 0;
-        std::uint64_t rc = 0;
-        bool valid = true;
-        for (std::size_t i = 0; i < positions.size(); ++i) {
-            auto const c = static_cast<std::uint64_t>(encoder(seq[start + positions[i]]));
-            auto const m = static_cast<std::uint64_t>(
-                encoder(seq[start + span - 1 - positions[i]])
-            );
-            valid &= (c < 4) && (m < 4);
-            fw |= c << (2 * i);
-            rc |= (3 - m) << (2 * i);
-        }
-        if (valid) {
-            sink.consume(std::min(fw, rc));
+    std::uint64_t kept_bits = 0;
+    std::uint64_t kept_both_strands = 0;
+    for (auto const p : positions) {
+        kept_bits |= std::uint64_t{3} << (2 * p);
+        kept_both_strands |= (std::uint64_t{1} << p) | (std::uint64_t{1} << (span - 1 - p));
+    }
+    auto const mask = make_mask(kept_bits);
+    std::size_t const last = 2 * (span - 1);
+
+    // The bit extraction takes only the bits of the window, so that the rc register need not be
+    // cut to it.
+    std::uint64_t fw = 0;
+    std::uint64_t rc = 0;
+    std::uint64_t invalid = 0;
+    for (std::size_t i = 0; i < seq.size(); ++i) {
+        auto const code = static_cast<std::uint64_t>(encoder(seq[i]));
+        auto const c = code & 3;
+        fw = (fw >> 2) | (c << last);
+        rc = (rc << 2) | (3 - c);
+        invalid = (invalid << 1) | static_cast<std::uint64_t>(code > 3);
+        if (i + 1 >= span && (invalid & kept_both_strands) == 0) {
+            sink.consume(std::min(bit_ext(fw, mask), bit_ext(rc, mask)));
         }
     }
 }
