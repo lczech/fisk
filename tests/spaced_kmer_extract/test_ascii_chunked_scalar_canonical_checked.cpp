@@ -6,10 +6,11 @@
 
 using namespace fisk;
 
-// The functions for the canonical spaced k-mers from ASCII input of ascii_chunked_scalar.hpp, for
-// spans up to 32, see spaced_kmer_extract/chunked_canonical_common.hpp. Each mode with some of the
-// Encodings and Layouts, as each combination compiles the loops once more. Spans above 32 are in
-// test_ascii_chunked_canonical_wide.cpp.
+// The functions for the canonical spaced k-mers from checked ASCII input of
+// ascii_chunked_scalar.hpp, for spans up to 32, see
+// spaced_kmer_extract/chunked_canonical_common.hpp, and _unchecked.cpp for unchecked input. Each
+// mode with some of the Encodings and Layouts, as each combination compiles the loops once more.
+// Spans above 32 are in test_ascii_chunked_scalar_canonical_wide.cpp.
 
 // =================================================================================================
 //     Helpers
@@ -24,20 +25,6 @@ static void check_functions()
         CanonicalAsciiScalarFamily<BitExtractBitLoop>, Checked, Validity,
         SpacedFwRcAsciiChunkSizes, kDefaultAsciiChunkSize, E, L
     >();
-}
-
-// =================================================================================================
-//     for_each_spaced_kmer_canonical_ascii_unchecked_chunked_scalar()
-// =================================================================================================
-
-TEST(SpacedKmerExtractAsciiChunkedScalarCanonical, UncheckedAcgtLsb)
-{
-    check_functions<false, CanonicalValidity::kBothStrands, Encoding::kACGT, Layout::kLSB>();
-}
-
-TEST(SpacedKmerExtractAsciiChunkedScalarCanonical, UncheckedActgMsb)
-{
-    check_functions<false, CanonicalValidity::kBothStrands, Encoding::kACTG, Layout::kMSB>();
 }
 
 // =================================================================================================

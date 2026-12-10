@@ -1,38 +1,83 @@
+#pragma once
+
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
 #include <vector>
 
-#include "fisk/core/cast.hpp"
 #include "fisk/core/kmer.hpp"
 #include "fisk/core/kmer_callback.hpp"
-#include "fisk/simd/simd.hpp"
-#include "fisk/simd/avx2.hpp"
-#include "fisk/simd/avx512.hpp"
-#include "fisk/simd/neon.hpp"
-#include "fisk/simd/scalar.hpp"
-#include "fisk/simd/sse2.hpp"
 #include "fisk/core/types.hpp"
+#include "fisk/kmer_extract/packed_bytewise_scalar.hpp"
 #include "fisk/kmer_extract/packed_bytewise_simd.hpp"
+#include "fisk/simd/simd.hpp"
 #include "kmer_extract/common.hpp"
 #include "testing.hpp"
 
-using namespace fisk;
-
-// The extraction of the k-mers of both strands by the loops of packed_bytewise_simd.hpp, see
-// test_packed_bytewise_simd.cpp for the forward k-mers. A file of its own, as its checks compile
-// the loops once more for each arch.
-
 // =================================================================================================
-//     Helpers
+//     K-mer Extraction of Both Strands from a PackedSequence: Shared Test Helpers
 // =================================================================================================
+
+// The loops of the k-mers of both strands of packed_bytewise_scalar.hpp and
+// packed_bytewise_simd.hpp, see kmer_extract/common.hpp for the checks. The tests are split into
+// test_packed_bytewise_{scalar,simd}_fw_rc_msb.cpp and _lsb.cpp, as their checks compile the loops
+// once more for each Layout, and for each arch.
+
+// -------------------------------------------------------------------------------------------------
+//     Scalar
+// -------------------------------------------------------------------------------------------------
+
+// The loops of the k-mers of both strands, through the dispatch of the forward loops, with a
+// sequence and its complement buffer, see kmer_extract/common.hpp, in both callback forms.
+inline constexpr auto fw_rc_packed_scalar = [](auto const& seq, std::size_t k) {
+    using namespace fisk;
+    using Seq = std::remove_cvref_t<decltype(seq)>;
+    constexpr Encoding E = Seq::encoding;
+    constexpr Layout L = Seq::layout;
+    std::vector<FwRcKmers> runs(2);
+    detail::for_each_kmer_packed_bytewise_scalar(seq, k, FwRcKmerCollector<E, L>{&runs[0]});
+    runs[1].with_positions = false;
+    detail::for_each_kmer_packed_bytewise_scalar(seq, k, FwRcKmerValueCollector<E, L>{&runs[1]});
+    return runs;
+};
+
+// The same in the callback form with positions only, for the checks of the ranges, whose views
+// compile the loops once more.
+inline constexpr auto fw_rc_packed_scalar_positions = [](auto const& seq, std::size_t k) {
+    using namespace fisk;
+    using Seq = std::remove_cvref_t<decltype(seq)>;
+    std::vector<FwRcKmers> runs(1);
+    detail::for_each_kmer_packed_bytewise_scalar(
+        seq, k, FwRcKmerCollector<Seq::encoding, Seq::layout>{&runs[0]}
+    );
+    return runs;
+};
+
+// The forward loops, on the forward sequence alone.
+inline constexpr auto fw_rc_packed_scalar_forward = [](auto const& packed, std::size_t k) {
+    using namespace fisk;
+    using Seq = std::remove_cvref_t<decltype(packed)>;
+    FwRcKmers out;
+    detail::for_each_kmer_packed_bytewise_scalar(
+        packed, k, [&](std::size_t pos, Kmer<Seq::encoding, Seq::layout> kmer) {
+            out.positions.push_back(pos);
+            out.fw_values.push_back(kmer_value(kmer));
+        }
+    );
+    return out;
+};
+
+// -------------------------------------------------------------------------------------------------
+//     SIMD
+// -------------------------------------------------------------------------------------------------
 
 // The loops of the k-mers of both strands of the arch `Simd`, with a sequence and its complement
 // buffer, see kmer_extract/common.hpp: the dispatch, with the vectors of both strands, and with the
 // pairs of single k-mers from for_each_valid_lane_fw_rc() in both callback forms, and the
 // narrow-width (k up to 29) and full-width loops, with their vectors as they emit them.
-template <SimdArch Simd>
-static constexpr auto fw_rc_simd = [](auto const& seq, std::size_t k) {
+template <fisk::SimdArch Simd>
+inline constexpr auto fw_rc_packed_simd = [](auto const& seq, std::size_t k) {
+    using namespace fisk;
     using Seq = std::remove_cvref_t<decltype(seq)>;
     constexpr Encoding E = Seq::encoding;
     constexpr Layout L = Seq::layout;
@@ -99,8 +144,9 @@ static constexpr auto fw_rc_simd = [](auto const& seq, std::size_t k) {
 
 // The dispatch of the arch `Simd` with the vectors of both strands only, for the checks of the
 // ranges, whose views compile the loops once more.
-template <SimdArch Simd>
-static constexpr auto fw_rc_simd_vectors = [](auto const& seq, std::size_t k) {
+template <fisk::SimdArch Simd>
+inline constexpr auto fw_rc_packed_simd_vectors = [](auto const& seq, std::size_t k) {
+    using namespace fisk;
     std::size_t const num_kmers = seq.length() >= k ? seq.length() - k + 1 : 0;
     std::size_t next_pos = 0;
     std::vector<FwRcKmers> runs(1);
@@ -112,8 +158,9 @@ static constexpr auto fw_rc_simd_vectors = [](auto const& seq, std::size_t k) {
 };
 
 // The forward loops of the arch `Simd`, on the forward sequence alone.
-template <SimdArch Simd>
-static constexpr auto fw_rc_forward_simd = [](auto const& packed, std::size_t k) {
+template <fisk::SimdArch Simd>
+inline constexpr auto fw_rc_packed_simd_forward = [](auto const& packed, std::size_t k) {
+    using namespace fisk;
     using Seq = std::remove_cvref_t<decltype(packed)>;
     FwRcKmers out;
     auto const single = [&](std::size_t pos, Kmer<Seq::encoding, Seq::layout> kmer) {
@@ -139,19 +186,20 @@ static constexpr auto fw_rc_forward_simd = [](auto const& packed, std::size_t k)
 // All checks of kmer_extract/common.hpp for the arch `Simd` and the Layout `L`, unchecked and
 // checked: the oracle, the other Encoding, ranges, with the vectors only, and symmetry for both
 // Encodings, the forward k-mers, and an invalid k.
-template <SimdArch Simd, Layout L>
-static void check_fw_rc_simd_arch()
+template <fisk::SimdArch Simd, fisk::Layout L>
+inline void check_fw_rc_packed_simd_arch()
 {
-    auto const& collect = fw_rc_simd<Simd>;
-    auto const& forward = fw_rc_forward_simd<Simd>;
+    using namespace fisk;
+    auto const& collect = fw_rc_packed_simd<Simd>;
+    auto const& forward = fw_rc_packed_simd_forward<Simd>;
     check_fw_rc_oracle<Encoding::kACGT, L, false>(collect);
     check_fw_rc_oracle<Encoding::kACGT, L, true>(collect);
     check_fw_rc_oracle_short<Encoding::kACTG, L, false>(collect);
     check_fw_rc_oracle_short<Encoding::kACTG, L, true>(collect);
-    check_fw_rc_ranges<Encoding::kACGT, L, false>(fw_rc_simd_vectors<Simd>);
-    check_fw_rc_ranges<Encoding::kACGT, L, true>(fw_rc_simd_vectors<Simd>);
-    check_fw_rc_ranges<Encoding::kACTG, L, false>(fw_rc_simd_vectors<Simd>);
-    check_fw_rc_ranges<Encoding::kACTG, L, true>(fw_rc_simd_vectors<Simd>);
+    check_fw_rc_ranges<Encoding::kACGT, L, false>(fw_rc_packed_simd_vectors<Simd>);
+    check_fw_rc_ranges<Encoding::kACGT, L, true>(fw_rc_packed_simd_vectors<Simd>);
+    check_fw_rc_ranges<Encoding::kACTG, L, false>(fw_rc_packed_simd_vectors<Simd>);
+    check_fw_rc_ranges<Encoding::kACTG, L, true>(fw_rc_packed_simd_vectors<Simd>);
     check_fw_rc_symmetry<Encoding::kACGT, L, false>(collect);
     check_fw_rc_symmetry<Encoding::kACGT, L, true>(collect);
     check_fw_rc_symmetry<Encoding::kACTG, L, false>(collect);
@@ -161,73 +209,3 @@ static void check_fw_rc_simd_arch()
     check_fw_rc_throws<Encoding::kACGT, L, false>(collect);
     check_fw_rc_throws<Encoding::kACGT, L, true>(collect);
 }
-
-// =================================================================================================
-//     Archs
-// =================================================================================================
-
-TEST(KmerExtractPackedBytewiseSimdFwRc, ScalarMsb)
-{
-    check_fw_rc_simd_arch<SimdScalar, Layout::kMSB>();
-}
-
-TEST(KmerExtractPackedBytewiseSimdFwRc, ScalarLsb)
-{
-    check_fw_rc_simd_arch<SimdScalar, Layout::kLSB>();
-}
-
-#if defined(FISK_HAS_SSE2)
-
-TEST(KmerExtractPackedBytewiseSimdFwRc, Sse2Msb)
-{
-    check_fw_rc_simd_arch<SimdSSE2, Layout::kMSB>();
-}
-
-TEST(KmerExtractPackedBytewiseSimdFwRc, Sse2Lsb)
-{
-    check_fw_rc_simd_arch<SimdSSE2, Layout::kLSB>();
-}
-
-#endif
-
-#if defined(FISK_HAS_AVX2)
-
-TEST(KmerExtractPackedBytewiseSimdFwRc, Avx2Msb)
-{
-    check_fw_rc_simd_arch<SimdAVX2, Layout::kMSB>();
-}
-
-TEST(KmerExtractPackedBytewiseSimdFwRc, Avx2Lsb)
-{
-    check_fw_rc_simd_arch<SimdAVX2, Layout::kLSB>();
-}
-
-#endif
-
-#if defined(FISK_HAS_AVX512)
-
-TEST(KmerExtractPackedBytewiseSimdFwRc, Avx512Msb)
-{
-    check_fw_rc_simd_arch<SimdAVX512, Layout::kMSB>();
-}
-
-TEST(KmerExtractPackedBytewiseSimdFwRc, Avx512Lsb)
-{
-    check_fw_rc_simd_arch<SimdAVX512, Layout::kLSB>();
-}
-
-#endif
-
-#if defined(FISK_HAS_NEON)
-
-TEST(KmerExtractPackedBytewiseSimdFwRc, NeonMsb)
-{
-    check_fw_rc_simd_arch<SimdNEON, Layout::kMSB>();
-}
-
-TEST(KmerExtractPackedBytewiseSimdFwRc, NeonLsb)
-{
-    check_fw_rc_simd_arch<SimdNEON, Layout::kLSB>();
-}
-
-#endif

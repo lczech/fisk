@@ -1166,6 +1166,38 @@ inline void check_spaced_fw_rc_chunked_fresh_buffers_all()
     );
 }
 
+// Checks the functions of `Family` for unchecked or checked input, `Checked`, with `E` in `L`, for
+// spans up to 32, with the chunk sizes `ChunkSizes` and the default chunk size `DefaultChunkSize`:
+// against the oracle, around the ends of the chunks, with the default chunk size, the symmetry of
+// the strands, the masks with their mirror image, the forward spaced k-mers, and nested calls. For
+// the scalar families, whose test files split the input checks.
+template <
+    typename Family, bool Checked, typename ChunkSizes, std::size_t DefaultChunkSize,
+    fisk::Encoding E, fisk::Layout L
+>
+inline void check_spaced_fw_rc_chunked()
+{
+    FwRcChunkedCollect<Family, Checked, kNarrowMaxSpan> const collect;
+    auto const& mask_sets = fw_rc_chunked_mask_sets();
+    auto const seqs = Checked ? fw_rc_checked_spaced_sequences(false)
+        : Family::kPacked ? fw_rc_unchecked_spaced_sequences(false)
+        : fw_rc_ascii_unchecked_spaced_sequences(false);
+    check_spaced_fw_rc_chunked_oracle<E, L, Checked, ChunkSizes>(collect, mask_sets, seqs);
+    check_spaced_fw_rc_chunked_edges<E, L, Checked, ChunkSizes>(collect, fw_rc_asymmetric_masks());
+    check_spaced_fw_rc_chunked_default<E, L, Checked, DefaultChunkSize>(collect, mask_sets);
+    check_spaced_fw_rc_chunked_symmetry<E, L, Checked, ChunkSizes>(collect, mask_sets, seqs);
+    check_spaced_fw_rc_chunked_mirror<E, L, Checked, ChunkSizes>(
+        collect, fw_rc_single_masks(mask_sets), seqs
+    );
+    check_spaced_fw_rc_chunked_forward_unchanged<E, L, ChunkSizes>(
+        collect, FwRcChunkedForward<Family, Checked, kNarrowMaxSpan>{}, mask_sets, seqs
+    );
+    check_spaced_fw_rc_chunked_nested<Family, Checked, kNarrowMaxSpan, E, L>({"1101011"});
+    check_spaced_fw_rc_chunked_nested<Family, Checked, kNarrowMaxSpan, E, L>(
+        {"110111", "101011", "111001"}
+    );
+}
+
 // Checks the functions of `Family` for unchecked or checked input, `Checked`, with `L`, for spans
 // above 32, with the chunk sizes `ChunkSizes` and the default chunk size `DefaultChunkSize`:
 // against the oracle, around the ends of the chunks, with the default chunk size, the symmetry of

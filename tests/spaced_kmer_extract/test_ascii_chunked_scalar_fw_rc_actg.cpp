@@ -15,8 +15,8 @@ using namespace fisk;
 
 // The functions for the spaced k-mers of both strands from ASCII input of ascii_chunked_scalar.hpp
 // and from packed input of packed_bytewise_scalar.hpp, with Encoding::kACTG, whose complement
-// buffers differ from those of Encoding::kACGT, see test_ascii_chunked_scalar_fw_rc.cpp and
-// test_packed_bytewise_scalar_fw_rc_chunked.cpp for the other checks. Through the overload for a
+// buffers differ from those of Encoding::kACGT, see check_spaced_fw_rc_chunked()
+// (spaced_kmer_extract/chunked_fw_rc_common.hpp) for the other checks. Through the overload for a
 // std::span of masks with `mask_idx` only.
 
 // =================================================================================================

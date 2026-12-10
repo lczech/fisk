@@ -14,8 +14,8 @@ using namespace fisk;
 
 // The functions for the spaced k-mers of both strands from unchecked packed input of
 // packed_bytewise_scalar.hpp, for spans above 32, and their errors, see
-// test_packed_bytewise_scalar_fw_rc_chunked.cpp for spans up to 32, and _wide_checked.cpp for
-// checked input.
+// test_packed_bytewise_scalar_fw_rc_chunked_unchecked.cpp for spans up to 32, and _wide_checked.cpp
+// for checked input.
 
 // =================================================================================================
 //     Helpers

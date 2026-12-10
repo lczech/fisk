@@ -10,4 +10,5 @@ using namespace fisk;
 TEST(KmerExtractAsciiChunkedScalarFwRc, Unchecked)
 {
     check_fw_rc_ascii_scalar<false>();
+    check_fw_rc_ascii_scalar_chunks<false>();
 }

@@ -25,10 +25,9 @@
 
 // The helpers of the tests of the extraction of the k-mers of both strands by the functions of
 // packed_bytewise_scalar.hpp and packed_bytewise_simd.hpp, which run the loops of
-// test_packed_bytewise_{scalar,simd}_fw_rc.cpp chunk by chunk, on the ranges of the sequence. The
-// tests are in test_packed_bytewise_scalar_fw_rc_chunked.cpp, and split into
-// test_packed_bytewise_simd_fw_rc_chunked_unchecked.cpp and _checked.cpp, as each compiles the
-// loops once more for the ranges.
+// kmer_extract/packed_bytewise_fw_rc_common.hpp chunk by chunk, on the ranges of the sequence. The
+// tests are split into test_packed_bytewise_{scalar,simd}_fw_rc_chunked_unchecked.cpp and
+// _checked.cpp, as each compiles the loops once more for the ranges.
 
 // -------------------------------------------------------------------------------------------------
 //     Scalar

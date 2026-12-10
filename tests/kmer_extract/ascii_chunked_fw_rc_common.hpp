@@ -24,8 +24,8 @@
 
 // The helpers of the tests of the extraction of the k-mers of both strands by the functions of
 // ascii_chunked_scalar.hpp and ascii_chunked_simd.hpp, which are split into
-// test_ascii_chunked_{scalar,simd}_fw_rc_unchecked.cpp and _checked.cpp, as each compiles the
-// loops of test_packed_bytewise_{scalar,simd}_fw_rc.cpp once more. See
+// test_ascii_chunked_{scalar,simd}_fw_rc_unchecked.cpp and _checked.cpp, as each compiles the loops
+// of kmer_extract/packed_bytewise_fw_rc_common.hpp once more. See
 // test_ascii_chunked_scalar_unchecked.cpp, test_ascii_chunked_scalar_checked.cpp, and
 // test_ascii_chunked_simd.cpp for the forward k-mers.
 
@@ -302,13 +302,20 @@ inline void check_fw_rc_ascii_simd_fresh_buffers()
 // The checks above for the scalar function and for the function of the arch `Simd`: through
 // check_fw_rc_ascii(), the nested call and the buffers with ACGT in kMSB with chunks of 32
 // nucleotides, and with ACTG in kLSB with chunks of 7, and the call form without a chunk size,
-// see check_fw_rc_chunked_default_chunk_size().
+// see check_fw_rc_chunked_default_chunk_size(). The scalar function has the first part in
+// check_fw_rc_ascii_scalar() and the others in check_fw_rc_ascii_scalar_chunks(), so that a test
+// file can take each on its own.
 template <bool Checked>
 inline void check_fw_rc_ascii_scalar()
 {
+    check_fw_rc_ascii<Checked>(fw_rc_ascii_scalar<Checked>, forward_ascii_scalar<Checked>);
+}
+
+template <bool Checked>
+inline void check_fw_rc_ascii_scalar_chunks()
+{
     using fisk::Encoding;
     using fisk::Layout;
-    check_fw_rc_ascii<Checked>(fw_rc_ascii_scalar<Checked>, forward_ascii_scalar<Checked>);
     check_fw_rc_ascii_scalar_buffers<Checked, Encoding::kACGT, Layout::kMSB, 32>();
     check_fw_rc_ascii_scalar_buffers<Checked, Encoding::kACTG, Layout::kLSB, 7>();
     check_fw_rc_chunked_default_chunk_size<

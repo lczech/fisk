@@ -14,8 +14,8 @@ using namespace fisk;
 
 // The functions for the spaced k-mers of both strands from unchecked ASCII input of
 // ascii_chunked_scalar.hpp, for spans above 32, and their errors, see
-// test_ascii_chunked_scalar_fw_rc.cpp for spans up to 32, and _wide_checked.cpp for checked
-// input.
+// test_ascii_chunked_scalar_fw_rc_unchecked.cpp for spans up to 32, and _wide_checked.cpp for
+// checked input.
 
 // =================================================================================================
 //     Helpers
