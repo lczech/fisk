@@ -1,14 +1,11 @@
-#include <algorithm>
 #include <cstddef>
 #include <initializer_list>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
 
-#include "fisk/core/kmer_callback.hpp"
 #include "fisk/extraction/for_each.hpp"
 #include "extraction/common.hpp"
 #include "extraction/fw_rc_common.hpp"
@@ -56,60 +53,17 @@ static void check_for_each_kmer_fw_rc()
             auto const input = extraction_test_input<I, C, E, L>(seq);
 
             // Both strands, with a callback of single pairs, and with one that takes vectors.
-            KmerFwRcRecorder single;
-            for_each_kmer_fw_rc<C, E, L>(input, k, single);
-            check_emitted_kmers(fw_expected, k, single.fw_values, &single.positions);
-            check_emitted_kmers(rc_expected, k, single.rc_values, &single.positions);
+            auto const single = check_kmer_fw_rc_run<E, L>([&](auto& callback) {
+                for_each_kmer_fw_rc<C, E, L>(input, k, callback);
+            }, fw_expected, rc_expected, k, simd);
             EXPECT_EQ((for_each_kmer_fw_rc_algorithm_name<C, E, L>(input, k)), fw_rc_estimate);
 
-            KmerFwRcRecorder unpacked;
-            std::size_t vectors = 0;
-            auto const both = callback_overload{
-                [&](std::size_t pos, Kmer<E, L> fw_kmer, Kmer<E, L> rc_kmer) {
-                    unpacked(pos, fw_kmer, rc_kmer);
-                },
-                [&](std::size_t pos, auto fw_kmers, auto rc_kmers, auto valid) {
-                    ++vectors;
-                    for_each_valid_lane_fw_rc(pos, fw_kmers, rc_kmers, valid, unpacked);
-                }
-            };
-            for_each_kmer_fw_rc<C, E, L>(input, k, both);
-            check_emitted_kmers(fw_expected, k, unpacked.fw_values, &unpacked.positions);
-            check_emitted_kmers(rc_expected, k, unpacked.rc_values, &unpacked.positions);
-            EXPECT_TRUE(simd ? (vectors > 0 || fw_expected.empty()) : vectors == 0);
-
             // Canonical: the smaller of each pair of the oracle.
-            ASSERT_EQ(fw_expected.size(), rc_expected.size());
-            std::vector<ExpectedKmer> canonical_expected;
-            for (std::size_t i = 0; i < fw_expected.size(); ++i) {
-                std::optional<std::uint64_t> value;
-                if (fw_expected[i].value && rc_expected[i].value) {
-                    value = std::min(*fw_expected[i].value, *rc_expected[i].value);
-                }
-                canonical_expected.push_back({fw_expected[i].pos, value});
-            }
-            KmerRecorder canonical;
-            for_each_kmer_canonical<C, E, L>(input, k, canonical);
-            check_emitted_kmers(canonical_expected, k, canonical.values, &canonical.positions);
+            auto const canonical = check_kmer_canonical_run<E, L>([&](auto& callback) {
+                for_each_kmer_canonical<C, E, L>(input, k, callback);
+            }, oracle_canonical_kmers(fw_expected, rc_expected), k, simd);
             EXPECT_EQ(
                 (for_each_kmer_canonical_algorithm_name<C, E, L>(input, k)), canonical_estimate
-            );
-
-            KmerRecorder canonical_unpacked;
-            std::size_t canonical_vectors = 0;
-            auto const canonical_both = callback_overload{
-                [&](std::size_t pos, Kmer<E, L> kmer) { canonical_unpacked(pos, kmer); },
-                [&](std::size_t pos, auto kmers, auto valid) {
-                    ++canonical_vectors;
-                    for_each_valid_lane(pos, kmers, valid, canonical_unpacked);
-                }
-            };
-            for_each_kmer_canonical<C, E, L>(input, k, canonical_both);
-            check_emitted_kmers(
-                canonical_expected, k, canonical_unpacked.values, &canonical_unpacked.positions
-            );
-            EXPECT_TRUE(
-                simd ? (canonical_vectors > 0 || fw_expected.empty()) : canonical_vectors == 0
             );
 
             // Packed input gives the template arguments by its type.

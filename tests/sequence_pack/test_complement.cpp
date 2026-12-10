@@ -194,6 +194,42 @@ static void check_build_complement_buffer_all()
     check_build_complement_buffer<Simd, Encoding::kACTG, Layout::kMSB>();
 }
 
+// Builds the complement buffer with the arch `Simd` into a new buffer for each range, so that its
+// storage has the size of that range, and the reads and writes past it show under a sanitizer:
+// for sequences of the lengths around the ends of a word and of the vectors of each arch, packed
+// for each case, the ranges of complement_ranges() that end at the end of the sequence or one
+// nucleotide before it, checked with check_complement_codes().
+template <SimdArch Simd, Encoding E, Layout L>
+static void check_build_complement_buffer_exact_size()
+{
+    Splitmix64 rng(2416 + static_cast<std::uint64_t>(E) * 2 + static_cast<std::uint64_t>(L));
+    for (std::size_t const base : std::initializer_list<std::size_t>{4, 32, 64, 128, 256}) {
+        for (std::size_t const n : {base - 1, base, base + 1}) {
+            for (auto const& [start, len] : complement_ranges(n)) {
+                if (start + len + 1 < n) {
+                    continue;
+                }
+                std::string seq = random_sequence(rng, n);
+                inject_invalid(seq, rng, 0.05, all_invalid_bytes());
+                auto const checked = pack_sequence_checked<E, L>(seq);
+                PackedSequence<E, detail::complement_buffer_layout<L>> out;
+                detail::build_complement_buffer<Simd>(checked, start, len, out);
+                check_complement_codes(seq, checked, start, len, out);
+            }
+        }
+    }
+}
+
+// Runs check_build_complement_buffer_exact_size() for all four combinations of Encoding and Layout.
+template <SimdArch Simd>
+static void check_build_complement_buffer_exact_size_all()
+{
+    check_build_complement_buffer_exact_size<Simd, Encoding::kACGT, Layout::kLSB>();
+    check_build_complement_buffer_exact_size<Simd, Encoding::kACGT, Layout::kMSB>();
+    check_build_complement_buffer_exact_size<Simd, Encoding::kACTG, Layout::kLSB>();
+    check_build_complement_buffer_exact_size<Simd, Encoding::kACTG, Layout::kMSB>();
+}
+
 // =================================================================================================
 //     Build the Complement Buffer
 // =================================================================================================
@@ -238,6 +274,43 @@ TEST(SequencePackComplement, BuildNeon)
     check_build_complement_buffer_all<SimdNEON>();
 }
 
+#endif
+
+// =================================================================================================
+//     Build into a Buffer of the Exact Size
+// =================================================================================================
+
+TEST(SequencePackComplement, BuildExactSizeScalar)
+{
+    check_build_complement_buffer_exact_size_all<SimdScalar>();
+}
+
+#if defined(FISK_HAS_SSE2)
+TEST(SequencePackComplement, BuildExactSizeSse2)
+{
+    check_build_complement_buffer_exact_size_all<SimdSSE2>();
+}
+#endif
+
+#if defined(FISK_HAS_AVX2)
+TEST(SequencePackComplement, BuildExactSizeAvx2)
+{
+    check_build_complement_buffer_exact_size_all<SimdAVX2>();
+}
+#endif
+
+#if defined(FISK_HAS_AVX512)
+TEST(SequencePackComplement, BuildExactSizeAvx512)
+{
+    check_build_complement_buffer_exact_size_all<SimdAVX512>();
+}
+#endif
+
+#if defined(FISK_HAS_NEON)
+TEST(SequencePackComplement, BuildExactSizeNeon)
+{
+    check_build_complement_buffer_exact_size_all<SimdNEON>();
+}
 #endif
 
 // =================================================================================================

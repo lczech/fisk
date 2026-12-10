@@ -331,9 +331,32 @@ inline std::vector<std::string> fw_rc_single_masks(
 //     Sequences
 // -------------------------------------------------------------------------------------------------
 
+// The lengths of one, two, four, eight, and sixteen blocks of 32 positions, each also one
+// nucleotide shorter and longer, which the lists of sequences below have for any span.
+inline constexpr std::size_t kFwRcBlockEdgeLengths[] = {
+    31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257, 511, 512, 513
+};
+
+// Appends a random sequence of each length of kFwRcBlockEdgeLengths that `out` does not have yet,
+// with invalid characters at the `invalid_rate`.
+inline void add_fw_rc_block_edge_sequences(
+    std::vector<std::string>& out, fisk::Splitmix64& rng, double invalid_rate
+) {
+    for (std::size_t const len : kFwRcBlockEdgeLengths) {
+        bool const present = std::any_of(out.begin(), out.end(), [len](std::string const& seq) {
+            return seq.size() == len;
+        });
+        if (!present) {
+            std::string seq = random_sequence(rng, len);
+            inject_invalid(seq, rng, invalid_rate, kHandPickedInvalid);
+            out.push_back(std::move(seq));
+        }
+    }
+}
+
 // The sequences of the unchecked checks: the lengths 0..100 and two longer ones of the forward
 // tests, see packed_test_sequences(), and every third of them for spans above 32, as those have
-// more masks to check.
+// more masks to check, and the lengths of kFwRcBlockEdgeLengths.
 inline std::vector<std::string> fw_rc_unchecked_spaced_sequences(bool wide)
 {
     auto const& all = packed_test_sequences();
@@ -343,13 +366,15 @@ inline std::vector<std::string> fw_rc_unchecked_spaced_sequences(bool wide)
             out.push_back(all[i]);
         }
     }
+    fisk::Splitmix64 rng(14105);
+    add_fw_rc_block_edge_sequences(out, rng, 0.0);
     return out;
 }
 
 // The sequences of the checked checks: the random ones of the forward tests with invalid characters
 // at three densities, see packed_checked_test_sequences(), every second or, for spans above 32,
-// every fourth one, plus runs of N at the start, at the end, and across the edges of the blocks of
-// 32 positions, and of lengths around the span.
+// every fourth one, the lengths of kFwRcBlockEdgeLengths, plus runs of N at the start, at the end,
+// and across the edges of the blocks of 32 positions, and of lengths around the span.
 inline std::vector<std::string> fw_rc_checked_spaced_sequences(bool wide)
 {
     auto const& all = packed_checked_test_sequences();
@@ -367,6 +392,7 @@ inline std::vector<std::string> fw_rc_checked_spaced_sequences(bool wide)
             );
         }
     }
+    add_fw_rc_block_edge_sequences(out, rng, 0.02);
     return out;
 }
 

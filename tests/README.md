@@ -23,6 +23,6 @@ The test files mostly mirror the library: `tests/<dir>/test_<header>.cpp` tests 
  - `oracle.hpp`: the ground truth that the results are checked against, built from the characters with plain per-character rules, independent of the encoders, packers, and extraction functions under test.
  - `corpus.hpp`: random sequences, and the placement of invalid characters in them.
  - `simd_lanes.hpp`: SIMD vectors of raw k-mer words, for the checks of the vectors of k-mers.
- - `test_public_headers.cpp`: that `fisk/fisk.hpp` compiles on its own.
+ - `test_public_headers.cpp`: that `fisk/fisk.hpp` compiles on its own, and gives each family of the functions of both strands.
 
 The tests define `FISK_ALWAYS_INLINE_FOR_EACH` as empty, as forcing the many instantiations of the extraction loops inline costs too much compile time. The `extraction/test_forced_inline_*.cpp` files compile each loop once forced inline, as programs that use fisk get them.

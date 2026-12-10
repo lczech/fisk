@@ -7,6 +7,7 @@
 #include <initializer_list>
 #include <optional>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -1552,6 +1553,39 @@ inline void check_fw_rc_chunked_buffers(Run const& run)
             run(seq, k, FwRcKmerCollector<E, L>{&ignored}, b...);
         });
     });
+}
+
+// Checks the function under test with buffers that have not been used before, so that their
+// storage has the size of their first chunk, and the reads and writes past it show under a
+// sanitizer: `run(seq, k, callback, buffers...)` runs it as for check_fw_rc_chunked_buffers(),
+// with the chunk size `ChunkSize`, once with new buffers of FwRcChunkedBuffers, and once on a new
+// thread with the thread-local buffers of that thread, against the oracle, on sequences of the
+// lengths `32 * m - 1`, `32 * m`, and `32 * m + 1` for `m` in [1, 4], with invalid characters.
+template <
+    fisk::Encoding E, fisk::Layout L, bool Checked, bool Packed, std::size_t ChunkSize,
+    typename Run
+>
+inline void check_fw_rc_chunked_fresh_buffers(Run const& run)
+{
+    fisk::Splitmix64 rng(14027 + ChunkSize);
+    for (std::size_t m = 1; m <= 4; ++m) {
+        for (std::size_t const len : {32 * m - 1, 32 * m, 32 * m + 1}) {
+            std::string seq = random_sequence(rng, len);
+            inject_invalid(seq, rng, 0.03, kHandPickedInvalid);
+            check_fw_rc_oracle_runs<E, L, Checked>(seq, [&](std::size_t k) {
+                std::vector<FwRcKmers> runs(2);
+                FwRcChunkedBuffers<E, L, Checked, Packed> buffers;
+                buffers.apply([&](auto&... b) {
+                    run(seq, k, FwRcKmerCollector<E, L>{&runs[0]}, b...);
+                });
+                buffers.template check<ChunkSize>(seq, k);
+                std::thread([&] {
+                    run(seq, k, FwRcKmerCollector<E, L>{&runs[1]});
+                }).join();
+                return runs;
+            });
+        }
+    }
 }
 
 // Checks the function under test in its call form without a chunk size, `run(seq, k, callback)`

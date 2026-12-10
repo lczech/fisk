@@ -211,18 +211,38 @@ inline void check_fw_rc_ascii(Collect const& collect, Forward const& forward)
     );
 }
 
+// The scalar function for unchecked or checked input, `Checked`, under the conventions of `E` and
+// `L`, with the chunk size `ChunkSize`, called as `run(seq, k, callback, buffers...)` with a
+// callback of single pairs of k-mers, see check_fw_rc_chunked_nested().
+template <bool Checked, fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize>
+inline constexpr auto fw_rc_ascii_scalar_pairs_run = [](
+    std::string const& seq, std::size_t k, auto const& callback, auto&... buffers
+) {
+    fisk::WordEncoderButterfly<E, L> const encoder;
+    fw_rc_ascii_scalar_run<Checked, ChunkSize>(seq, k, encoder, callback, buffers...);
+};
+
+// The same for the function of the arch `Simd`.
+template <
+    fisk::SimdArch Simd, bool Checked, fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize
+>
+inline constexpr auto fw_rc_ascii_simd_pairs_run = [](
+    std::string const& seq, std::size_t k, auto const& callback, auto&... buffers
+) {
+    fisk::WordEncoderButterfly<E, L> const encoder;
+    fw_rc_ascii_simd_run<Simd, Checked, ChunkSize>(
+        seq, k, encoder, FwRcLaneCallback<std::remove_cvref_t<decltype(callback)>>{callback},
+        buffers...
+    );
+};
+
 // The nested call and the buffers of the scalar function for unchecked or checked input,
 // `Checked`, under the conventions of `E` and `L`, with the chunk size `ChunkSize`, see
 // check_fw_rc_chunked_nested() and check_fw_rc_chunked_buffers().
 template <bool Checked, fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize>
 inline void check_fw_rc_ascii_scalar_buffers()
 {
-    auto const run = [](
-        std::string const& seq, std::size_t k, auto const& callback, auto&... buffers
-    ) {
-        fisk::WordEncoderButterfly<E, L> const encoder;
-        fw_rc_ascii_scalar_run<Checked, ChunkSize>(seq, k, encoder, callback, buffers...);
-    };
+    auto const& run = fw_rc_ascii_scalar_pairs_run<Checked, E, L, ChunkSize>;
     FwRcChunkedBuffers<E, L, Checked, false> buffers;
     buffers.apply([&](auto&... b) {
         check_fw_rc_chunked_nested<E, L, Checked>(run, b...);
@@ -236,20 +256,47 @@ template <
 >
 inline void check_fw_rc_ascii_simd_buffers()
 {
-    auto const run = [](
-        std::string const& seq, std::size_t k, auto const& callback, auto&... buffers
-    ) {
-        fisk::WordEncoderButterfly<E, L> const encoder;
-        fw_rc_ascii_simd_run<Simd, Checked, ChunkSize>(
-            seq, k, encoder, FwRcLaneCallback<std::remove_cvref_t<decltype(callback)>>{callback},
-            buffers...
-        );
-    };
+    auto const& run = fw_rc_ascii_simd_pairs_run<Simd, Checked, E, L, ChunkSize>;
     FwRcChunkedBuffers<E, L, Checked, false> buffers;
     buffers.apply([&](auto&... b) {
         check_fw_rc_chunked_nested<E, L, Checked>(run, b...);
     });
     check_fw_rc_chunked_buffers<E, L, Checked, false, ChunkSize>(run);
+}
+
+// New buffers of the scalar function and of the function of the arch `Simd` for unchecked or
+// checked input, `Checked`, with ACGT in kMSB and chunks of 32, 64, and 96 nucleotides, see
+// check_fw_rc_chunked_fresh_buffers().
+template <bool Checked>
+inline void check_fw_rc_ascii_scalar_fresh_buffers()
+{
+    constexpr fisk::Encoding E = fisk::Encoding::kACGT;
+    constexpr fisk::Layout L = fisk::Layout::kMSB;
+    check_fw_rc_chunked_fresh_buffers<E, L, Checked, false, 32>(
+        fw_rc_ascii_scalar_pairs_run<Checked, E, L, 32>
+    );
+    check_fw_rc_chunked_fresh_buffers<E, L, Checked, false, 64>(
+        fw_rc_ascii_scalar_pairs_run<Checked, E, L, 64>
+    );
+    check_fw_rc_chunked_fresh_buffers<E, L, Checked, false, 96>(
+        fw_rc_ascii_scalar_pairs_run<Checked, E, L, 96>
+    );
+}
+
+template <fisk::SimdArch Simd, bool Checked>
+inline void check_fw_rc_ascii_simd_fresh_buffers()
+{
+    constexpr fisk::Encoding E = fisk::Encoding::kACGT;
+    constexpr fisk::Layout L = fisk::Layout::kMSB;
+    check_fw_rc_chunked_fresh_buffers<E, L, Checked, false, 32>(
+        fw_rc_ascii_simd_pairs_run<Simd, Checked, E, L, 32>
+    );
+    check_fw_rc_chunked_fresh_buffers<E, L, Checked, false, 64>(
+        fw_rc_ascii_simd_pairs_run<Simd, Checked, E, L, 64>
+    );
+    check_fw_rc_chunked_fresh_buffers<E, L, Checked, false, 96>(
+        fw_rc_ascii_simd_pairs_run<Simd, Checked, E, L, 96>
+    );
 }
 
 // The checks above for the scalar function and for the function of the arch `Simd`: through
