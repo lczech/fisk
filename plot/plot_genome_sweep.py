@@ -111,6 +111,14 @@ def load(csv_path: str) -> pd.DataFrame:
                         f"got {len(part)}"
                     )
                 row = part.iloc[0]
+                # The estimate names the wrapper of the kind, from the input of the case, checked.
+                wrapper = "spaced_kmer" if kind.startswith("spaced") else "kmer"
+                prefix = f"for_each_{wrapper}_{inp}_checked_"
+                if not str(row["estimate"]).startswith(prefix):
+                    raise SystemExit(
+                        f"{csv_path}: the estimate {row['estimate']} of {kind} from {inp} is no "
+                        f"{prefix}* algorithm"
+                    )
                 rows.append({"cpu": cpu, "compiler": compiler, "sink": row["sink"], "input": inp,
                              "kind": kind, "form": form, "benchmark": row["benchmark"],
                              "estimate": row["estimate"], "ns_per_op": row["ns_per_op"]})

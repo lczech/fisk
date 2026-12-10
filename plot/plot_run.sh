@@ -244,6 +244,14 @@ for EXT in ${PLOT_FORMATS:-png pdf}; do
     run_plot "$CSV" python ./plot/plot_genome_sweep.py --file "$CSV" \
       --file "${DIR}/for_each_spaced_kmer_single.csv" "${US[@]}" --out "${OUT}/for_each.${EXT}"
 
+    # The default algorithm through the wrappers and the fastest variant, as S-pf and S-pp, which
+    # read all three suites of the wrappers.
+
+    for INPUT in ascii packed; do
+      run_plot "${DIR}/for_each_spaced_kmer_multi.csv" python ./plot/plot_picks.py --dir "$DIR" \
+        --input "$INPUT" "${US[@]}" --out "${OUT}/for_each_picks_${INPUT}.${EXT}"
+    done
+
   done
 done
 
