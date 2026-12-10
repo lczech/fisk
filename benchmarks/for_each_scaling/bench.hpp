@@ -9,9 +9,11 @@
 #include "sink.hpp"
 
 // The k of the k-mers, and the masks of the spaced k-mers, see bench_for_each_scaling(). From
-// ASCII with ACGT and LSB, the fastest encoding and layout.
+// ASCII with ACGT and LSB, the fastest encoding and layout. The masks are one mask at a time, also
+// in the one-mask rows of the suites of the wrappers and the genome sweep, so their MaxMasks is 1,
+// the number of masks used, as SpacedKmerMaskForms advises.
 inline constexpr std::size_t kScalingK = 31;
-using ScalingMaskForms = fisk::SpacedKmerMaskForms<fisk::Layout::kLSB>;
+using ScalingMaskForms = fisk::SpacedKmerMaskForms<fisk::Layout::kLSB, 1>;
 
 /**
  * @brief Benchmark for_each_kmer() and for_each_spaced_kmer() over the length of the input, from 64
