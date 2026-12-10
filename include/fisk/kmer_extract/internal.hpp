@@ -221,7 +221,20 @@ inline void run_packed_bytewise_blocks(Seq const& seq, std::size_t k, Step&& ste
         }
     } else {
         std::uint8_t const* const valid = seq.validity().data();
-        std::uint64_t const block_mask = Wide ? 0 : (std::uint64_t{1} << (31 + k)) - 1u;
+        std::uint64_t block_mask = Wide ? 0 : (std::uint64_t{1} << (31 + k)) - 1u;
+
+        // Clang only: for a k known at compile time, the mask is a 64-bit constant. In a large
+        // function, such as for_each_spaced_kmer() with all its loops inlined, Clang hoists that
+        // constant and then tests the block with BZHI and a compare instead of with a shift. On
+        // Intel, BZHI runs on the same port as PEXT, which the steps of the PEXT loops keep busy.
+        // Other forms of the test, such as a shift of the inverted window, do not help: Clang
+        // turns them into this one. Hidden from Clang by the empty asm, the mask is no constant
+        // to it, and the block is tested with ANDN.
+        #if defined(__clang__)
+        if constexpr (!Wide) {
+            __asm__("" : "+r"(block_mask));
+        }
+        #endif
 
         // The validity window at `pos`, from the 8 bytes at `pos / 8`. At least its lower 57 bits
         // hold nucleotides.
