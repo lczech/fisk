@@ -71,7 +71,9 @@ struct spaced_kmer_mask_forms_tuple<L, MaxMasks, MaxSpan, TypeList<Simd...>>
  * get() returns all masks of the set in one of the forms, as a std::span of SpacedKmerMask:
  * BitExtractMask, the masks as given, for PEXT; BitExtractButterflyMask; and
  * BitExtractKernelButterfly of the SIMD arch of the algorithms, see CandidateSimdArchs. For other
- * forms, see the functions of spaced_kmer_extract/mask.hpp.
+ * forms, see the functions of spaced_kmer_extract/mask.hpp. rc_validity() returns the positions
+ * that the reverse complement spaced k-mers of each mask keep, see SpacedKmerRcValidity, for the
+ * extraction of the spaced k-mers of both strands from checked input.
  *
  * @tparam L Layout of the spaced k-mers.
  * @tparam MaxMasks The largest number of masks of the set. The extraction compiles its loops for
@@ -128,6 +130,9 @@ public:
     {
         check_(masks);
         std::apply([&](auto&... forms) { (prepare_(masks, forms), ...); }, forms_);
+        for (std::size_t i = 0; i < masks.size(); ++i) {
+            rc_validity_[i] = make_spaced_kmer_rc_validity(masks[i]);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -154,6 +159,15 @@ public:
             "functions of spaced_kmer_extract/mask.hpp, such as make_spaced_kmer_kernels()."
         );
         return { std::get<MaskForms<BitExtractForm>>(forms_).data(), size_ };
+    }
+
+    /**
+     * @brief The positions that the reverse complement spaced k-mers of each mask keep, in the
+     * order of the masks, see SpacedKmerRcValidity.
+     */
+    std::span<SpacedKmerRcValidity<MaxSpan> const> rc_validity() const noexcept
+    {
+        return { rc_validity_.data(), size_ };
     }
 
 private:
@@ -207,6 +221,7 @@ private:
 
     std::size_t size_;
     Forms forms_;
+    std::array<SpacedKmerRcValidity<MaxSpan>, MaxMasks> rc_validity_{};
 };
 
 } // namespace fisk

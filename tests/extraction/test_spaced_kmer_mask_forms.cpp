@@ -61,6 +61,16 @@ static void check_forms(std::size_t span)
         }
     }
 
+    // The positions that the reverse complement spaced k-mers keep, see
+    // make_spaced_kmer_rc_validity().
+    ASSERT_EQ(masks.rc_validity().size(), raw.size());
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        EXPECT_EQ(
+            masks.rc_validity()[i].validity_pieces,
+            make_spaced_kmer_rc_validity(raw[i]).validity_pieces
+        );
+    }
+
     // The butterfly kernels of the SIMD arch of the candidates.
     [&]<typename... Simd>(detail::TypeList<Simd...>) {
         (

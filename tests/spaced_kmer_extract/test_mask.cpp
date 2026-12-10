@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -248,6 +249,51 @@ TEST(SpacedKmerExtractMask, Pieces)
 {
     check_pieces<Layout::kMSB>();
     check_pieces<Layout::kLSB>();
+}
+
+// =================================================================================================
+//     Reverse Complement Validity
+// =================================================================================================
+
+// The positions that the reverse complement spaced k-mers keep are those of the mirror image of
+// the mask, in the pieces of its validity: equal to the validity of the mask of the mirror image,
+// and to the bits of the mirror image itself, for each form of the mask.
+template <Layout L>
+static void check_rc_validity()
+{
+    std::vector<std::string> mask_strings = valid_spaced_kmer_masks();
+    mask_strings.insert(mask_strings.end(), wide_test_masks().begin(), wide_test_masks().end());
+    for (auto const& mask_string : mask_strings) {
+        auto const mask = make_spaced_kmer_mask<L, 128>(mask_string);
+        std::string const mirror(mask_string.rbegin(), mask_string.rend());
+        std::size_t const last = detail::spaced_kmer_mask_piece_count(mask_string.size()) - 1;
+        decltype(mask.validity_pieces) from_string{};
+        for (std::size_t i = 0; i < mirror.size(); ++i) {
+            if (mirror[i] == '1') {
+                std::size_t const piece = std::min(i / 28, last);
+                from_string[piece] |= std::uint32_t{1} << (i - 28 * piece);
+            }
+        }
+        auto const expected = make_spaced_kmer_mask<L, 128>(mirror).validity_pieces;
+        EXPECT_EQ(expected, from_string);
+        EXPECT_EQ(make_spaced_kmer_rc_validity(mask).validity_pieces, expected);
+        EXPECT_EQ(
+            make_spaced_kmer_rc_validity(make_spaced_kmer_butterfly_mask(mask)).validity_pieces,
+            expected
+        );
+        EXPECT_EQ(
+            make_spaced_kmer_rc_validity(
+                make_spaced_kmer_kernel<BitExtractKernelButterfly<SimdScalar>>(mask)
+            ).validity_pieces,
+            expected
+        );
+    }
+}
+
+TEST(SpacedKmerExtractMask, RcValidity)
+{
+    check_rc_validity<Layout::kMSB>();
+    check_rc_validity<Layout::kLSB>();
 }
 
 // The sizes of the masks, with the piece members ordered by their alignment.

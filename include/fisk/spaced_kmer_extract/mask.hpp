@@ -289,5 +289,34 @@ inline std::vector<SpacedKmerMask<L, Kernel, MaxSpan>> make_spaced_kmer_kernels(
     });
 }
 
+// -------------------------------------------------------------------------------------------------
+//     Reverse Complement Validity
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * @brief Get the positions that the reverse complement spaced k-mers of a spaced k-mer mask keep,
+ * see SpacedKmerRcValidity, from the validity pieces of the mask, in any of its forms.
+ */
+template <Layout L, typename BitExtractForm, std::size_t MaxSpan>
+inline SpacedKmerRcValidity<MaxSpan> make_spaced_kmer_rc_validity(
+    SpacedKmerMask<L, BitExtractForm, MaxSpan> const& mask
+) {
+    // Position `i` of the window is in piece `min(i / 28, count - 1)`, as the leading pieces have
+    // 28 positions, and the tail the rest. The rc spaced k-mer keeps position `i` if the mask keeps
+    // position `span_k - 1 - i`.
+    std::size_t const span_k = mask.span_k;
+    std::size_t const last = detail::spaced_kmer_mask_piece_count(span_k) - 1;
+    SpacedKmerRcValidity<MaxSpan> result;
+    for (std::size_t i = 0; i < span_k; ++i) {
+        std::size_t const kept = span_k - 1 - i;
+        std::size_t const kept_piece = std::min(kept / 28, last);
+        if ((mask.validity_pieces[kept_piece] >> (kept - 28 * kept_piece)) & 1u) {
+            std::size_t const piece = std::min(i / 28, last);
+            result.validity_pieces[piece] |= std::uint32_t{1} << (i - 28 * piece);
+        }
+    }
+    return result;
+}
+
 
 } // namespace fisk

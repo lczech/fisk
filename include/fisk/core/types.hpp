@@ -727,6 +727,31 @@ struct is_spaced_kmer_mask<SpacedKmerMask<L, BitExtractForm, MaxSpan>> : std::tr
 template <typename T>
 concept SpacedKmerMaskType = detail::is_spaced_kmer_mask<T>::value;
 
+/**
+ * @brief The positions of the window that the reverse complement (rc) spaced k-mer of a
+ * SpacedKmerMask keeps, for the validity of the spaced k-mers of both strands from checked input,
+ * see StrandValidity.
+ *
+ * The rc spaced k-mer keeps the mirrored positions of the window, those of the mask read backwards.
+ * These are its validity pieces, cut into pieces as those of the mask, see SpacedKmerMask: bit `i`
+ * of piece `j` is set if the mask keeps position `span_k - 1 - (28 * j + i)` of the window, so that
+ * the rc spaced k-mer of a window at `pos` is valid if the validity bits from `pos + 28 * j` on
+ * have all bits of piece `j` set, as for the forward spaced k-mer and the validity pieces of its
+ * mask. Independent of the Layout, as the validity pieces of the mask are.
+ *
+ * Create via make_spaced_kmer_rc_validity() (spaced_kmer_extract/mask.hpp).
+ */
+template <std::size_t MaxSpan = kDefaultMaxSpan>
+struct SpacedKmerRcValidity
+{
+    static constexpr std::size_t max_span = MaxSpan;
+    static constexpr std::size_t max_pieces = detail::spaced_kmer_mask_piece_count(MaxSpan);
+
+    // Per piece, in the order of the window: the positions of the piece that the rc spaced k-mer
+    // keeps.
+    std::array<std::uint32_t, max_pieces> validity_pieces{};
+};
+
 // =================================================================================================
 //     K-mer Vectors
 // =================================================================================================
