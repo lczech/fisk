@@ -59,7 +59,7 @@ inline constexpr auto fw_rc_packed_scalar_run = [](
 // (complement_views.hpp). The function for unchecked input also runs on `seq` packed with its
 // validity, which it ignores.
 template <bool Checked>
-inline constexpr auto fw_rc_packed_scalar = []<
+inline constexpr auto fw_rc_packed_scalar_chunked = []<
     fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize
 >(std::string const& seq, std::size_t k) {
     static FwRcChunkedBuffers<E, L, Checked, true> buffers;
@@ -116,13 +116,13 @@ inline constexpr auto fw_rc_packed_simd_run = [](
 };
 
 // The function of the arch `Simd` for unchecked or checked input, `Checked`, as a `collect` for the
-// checks of kmer_extract/common.hpp, on `seq` packed as for fw_rc_packed_scalar: with the vectors
-// as they come, which follow each other without gaps, as the chunks are multiples of 32, and with
-// the pairs of single k-mers of their valid lanes, in both callback forms. It also runs with a
-// complement buffer of its own, as fw_rc_packed_scalar does. The function for unchecked input also
-// runs on `seq` packed with its validity, which it ignores.
+// checks of kmer_extract/common.hpp, on `seq` packed as for fw_rc_packed_scalar_chunked: with the
+// vectors as they come, which follow each other without gaps, as the chunks are multiples of 32,
+// and with the pairs of single k-mers of their valid lanes, in both callback forms. It also runs
+// with a complement buffer of its own, as fw_rc_packed_scalar_chunked does. The function for
+// unchecked input also runs on `seq` packed with its validity, which it ignores.
 template <fisk::SimdArch Simd, bool Checked>
-inline constexpr auto fw_rc_packed_simd = []<
+inline constexpr auto fw_rc_packed_simd_chunked = []<
     fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize
 >(std::string const& seq, std::size_t k) {
     static FwRcChunkedBuffers<E, L, Checked, true> buffers;
@@ -346,7 +346,9 @@ inline void check_fw_rc_packed_scalar()
     using fisk::Layout;
     constexpr Encoding E = Encoding::kACGT;
     constexpr Layout L = Layout::kMSB;
-    check_fw_rc_packed<Checked>(fw_rc_packed_scalar<Checked>, forward_packed_scalar<Checked>);
+    check_fw_rc_packed<Checked>(
+        fw_rc_packed_scalar_chunked<Checked>, forward_packed_scalar<Checked>
+    );
     check_fw_rc_packed_scalar_buffers<Checked, E, L, 32>();
     check_fw_rc_packed_scalar_buffers<Checked, Encoding::kACTG, Layout::kLSB, 64>();
     check_fw_rc_chunked_default_chunk_size<E, L, Checked, fisk::kDefaultPackedChunkSize>(
@@ -373,7 +375,7 @@ inline void check_fw_rc_packed_simd()
     constexpr Encoding E = Encoding::kACGT;
     constexpr Layout L = Layout::kMSB;
     check_fw_rc_packed<Checked>(
-        fw_rc_packed_simd<Simd, Checked>, forward_packed_simd<Simd, Checked>
+        fw_rc_packed_simd_chunked<Simd, Checked>, forward_packed_simd<Simd, Checked>
     );
     check_fw_rc_packed_simd_buffers<Simd, Checked, E, L, 32>();
     check_fw_rc_packed_simd_buffers<Simd, Checked, Encoding::kACTG, Layout::kLSB, 64>();
