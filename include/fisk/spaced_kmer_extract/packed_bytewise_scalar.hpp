@@ -13,9 +13,11 @@
 #include "fisk/core/kmer_callback.hpp"
 #include "fisk/core/kmer_spaced.hpp"
 #include "fisk/core/types.hpp"
+#include "fisk/kmer_extract/ascii_chunked.hpp"
 #include "fisk/kmer_extract/internal.hpp"
 #include "fisk/sequence_pack/complement.hpp"
 #include "fisk/spaced_kmer_extract/internal.hpp"
+#include "fisk/spaced_kmer_extract/mask.hpp"
 
 namespace fisk {
 
@@ -71,7 +73,8 @@ namespace fisk {
 // buffer where their bits are extracted, at the byte of their own start, so that they are within
 // their word. Checked, the rc spaced k-mer is valid if the positions that it keeps are, see
 // SpacedKmerRcValidity, and the spaced k-mers of a position are emitted where at least one strand
-// is valid, with the StrandValidity of both.
+// is valid, with the StrandValidity of both. The functions of both strands below run the loop chunk
+// by chunk, see for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp).
 
 // -------------------------------------------------------------------------------------------------
 //     Helpers
@@ -758,6 +761,306 @@ inline void for_each_spaced_kmer_packed_checked_bytewise_scalar(
     static_assert(N > 0, "Need at least one mask.");
     detail::for_each_spaced_kmer_packed_bytewise_scalar<MaxCompiledPieces, false>(
         seq, detail::common_spaced_kmer_span<Mask::max_span>(masks), masks, bit_ext, callback
+    );
+}
+
+// -------------------------------------------------------------------------------------------------
+//     Forward and Reverse Complement
+// -------------------------------------------------------------------------------------------------
+
+namespace detail {
+
+/**
+ * @brief Shared implementation behind the overloads of
+ * for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar() and
+ * for_each_spaced_kmer_fw_rc_packed_checked_bytewise_scalar() below.
+ *
+ * Runs the loop of both strands on `seq` chunk by chunk, see
+ * for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp), with `span_k` the
+ * common span of the masks, so that the chunks overlap by `span_k - 1` nucleotides, and with
+ * validity bits, with the SpacedKmerRcValidity of each mask, see with_spaced_kmer_rc_validity()
+ * (mask.hpp).
+ */
+template <
+    std::size_t ChunkSize, std::size_t MaxCompiledPieces, bool SingleMask, PackedSequenceType Seq,
+    typename MaskOrMasks, typename BitExtract, typename Callback
+>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_fw_rc_packed_bytewise_scalar(
+    Seq const& seq, std::size_t span_k, MaskOrMasks const& masks, BitExtract& bit_ext,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch, Callback& callback
+) {
+    with_spaced_kmer_rc_validity<PackedSequenceWithValidityType<Seq>>(
+        masks, [&](auto const&... rc_validity) FISK_ALWAYS_INLINE_LAMBDA {
+            for_each_packed_chunk_with_complement<ChunkSize>(
+                seq, span_k, complement_scratch, callback,
+                [&](auto const& chunk, auto const& chunk_func) FISK_ALWAYS_INLINE_LAMBDA {
+                    for_each_spaced_kmer_packed_bytewise_scalar<MaxCompiledPieces, SingleMask>(
+                        chunk, span_k, masks, bit_ext, chunk_func, rc_validity...
+                    );
+                }
+            );
+        }
+    );
+}
+
+} // namespace detail
+
+/**
+ * @brief Iterate a PackedSequence, extract all spaced k-mers from it, each with its reverse
+ * complement, and call a callback on each pair, for a single mask, using caller-provided temporary
+ * storage.
+ *
+ * As for_each_spaced_kmer_packed_unchecked_bytewise_scalar(), with the spaced k-mers of both
+ * strands, see above: the complement buffer of the sequence, see sequence_pack/complement.hpp, is
+ * built chunk by chunk of `ChunkSize` nucleotides into `complement_scratch`, and the spaced k-mers
+ * of each chunk are read from the codes of `seq`, and their reverse complements, the rc spaced
+ * k-mers, with the same mask from the complement buffer at the same positions. A
+ * PackedSequenceWithValidity is taken as well, ignoring its validity bits.
+ *
+ * The callback receives two `SpacedKmer<E, L>`, the forward spaced k-mer and the rc spaced k-mer,
+ * in the order of the forward spaced k-mers. It may be called as
+ * `callback(pos, mask_idx, fw_spaced_kmer, rc_spaced_kmer)`, `callback(pos, fw_spaced_kmer,
+ * rc_spaced_kmer)`, or `callback(fw_spaced_kmer, rc_spaced_kmer)`, where `pos` is the start
+ * position of the span of the forward spaced k-mer in `seq`; see SpacedKmerFwRcCallback.
+ * `complement_scratch` is reusable temporary storage; its contents after the call are unspecified.
+ * Overlapping, nested, or concurrent calls must use distinct scratch buffers.
+ *
+ * @tparam ChunkSize Number of nucleotides per complement buffer; a multiple of 32.
+ * @tparam MaxCompiledPieces Largest number of pieces of the mask, see SpacedKmerMask, for which
+ *                  the loop has a copy of its own, see kDefaultMaxCompiledPieces.
+ * @tparam Mask     Spaced k-mer mask, see SpacedKmerMask and make_spaced_kmer_mask(), whose Layout
+ *                  has to be the one of the sequence.
+ *
+ * @param seq       Input sequence.
+ * @param mask      Spaced k-mer mask, in the form that `bit_ext` expects, see
+ *                  for_each_spaced_kmer_packed_unchecked_bytewise_scalar(). Its span must be in
+ *                  [1, Mask::max_span].
+ * @param bit_ext   Bit extraction functor, called as bit_ext(word, piece) with the bit extraction
+ *                  mask of each piece of `mask`, see
+ *                  for_each_spaced_kmer_packed_unchecked_bytewise_scalar().
+ * @param complement_scratch Reusable temporary storage for the complement buffers of this call.
+ * @param callback  Callback functor, called with each spaced k-mer and its reverse complement.
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceType Seq, typename Mask, typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<Mask> && (Mask::layout == Seq::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(
+    Seq const& seq,
+    Mask const& mask,
+    BitExtract&& bit_ext,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch,
+    Callback&& callback
+) {
+    // `callback` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces, true>(
+        detail::without_validity(seq), detail::check_spaced_kmer_span<Mask::max_span>(mask.span_k),
+        mask, bit_ext, complement_scratch, callback
+    );
+}
+
+/**
+ * @brief Same as above, for a set of masks, which all need to have the same span, as a std::span
+ * of compile-time size, see the multi-mask overload of
+ * for_each_spaced_kmer_packed_unchecked_bytewise_scalar(). The callback must be callable as
+ * callback(pos, mask_idx, fw_spaced_kmer, rc_spaced_kmer).
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceType Seq, typename Mask, std::size_t N, typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<Mask>> && (Mask::layout == Seq::layout)
+        && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(
+    Seq const& seq,
+    std::span<Mask, N> masks,
+    BitExtract&& bit_ext,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch,
+    Callback&& callback
+) {
+    static_assert(N > 0, "Need at least one mask.");
+    // `callback` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces, false>(
+        detail::without_validity(seq), detail::common_spaced_kmer_span<Mask::max_span>(masks),
+        masks, bit_ext, complement_scratch, callback
+    );
+}
+
+/**
+ * @brief Same as the single-mask overload above, using a thread-local buffer.
+ *
+ * The complement buffers are built into the one shared by all functions for the k-mers and spaced
+ * k-mers of both strands on the same thread with the same Encoding and Layout, see
+ * complement_chunk_buffer(). The callback hence must not call any of them again with the
+ * thread-local buffer. Use the overload taking `complement_scratch` for nested calls.
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceType Seq, typename Mask, typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<Mask> && (Mask::layout == Seq::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(
+    Seq const& seq,
+    Mask const& mask,
+    BitExtract&& bit_ext,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar<ChunkSize, MaxCompiledPieces>(
+        seq, mask, std::forward<BitExtract>(bit_ext),
+        detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Callback>(callback)
+    );
+}
+
+/**
+ * @brief Same as the multi-mask overload above, using a thread-local buffer, see the single-mask
+ * overload.
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceType Seq, typename Mask, std::size_t N, typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<Mask>> && (Mask::layout == Seq::layout)
+        && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(
+    Seq const& seq,
+    std::span<Mask, N> masks,
+    BitExtract&& bit_ext,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar<ChunkSize, MaxCompiledPieces>(
+        seq, masks, std::forward<BitExtract>(bit_ext),
+        detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Callback>(callback)
+    );
+}
+
+/**
+ * @brief Iterate a PackedSequenceWithValidity, extract its spaced k-mers where at least one strand
+ * is valid, each with its reverse complement, and call a callback on each pair with the strands
+ * that are valid, for a single mask, using caller-provided temporary storage.
+ *
+ * As for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(), with the validity of each
+ * strand, see above: the forward spaced k-mer is valid if the positions that the mask keeps are
+ * valid by the validity bits of `seq`, as for
+ * for_each_spaced_kmer_packed_checked_bytewise_scalar(), and the rc spaced k-mer if the mirrored
+ * positions are, see SpacedKmerRcValidity. The two can
+ * differ for a mask that is not its own mirror image. The pairs where at least one strand is valid
+ * are emitted, and the callback receives their StrandValidity as well. It may be called as
+ * `callback(pos, mask_idx, fw_spaced_kmer, rc_spaced_kmer, strand_validity)`,
+ * `callback(pos, fw_spaced_kmer, rc_spaced_kmer, strand_validity)`, or
+ * `callback(fw_spaced_kmer, rc_spaced_kmer, strand_validity)`; see
+ * SpacedKmerFwRcStrandValidityCallback. The spaced k-mer of a strand that is not valid is
+ * unspecified.
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceWithValidityType Seq, typename Mask, typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<Mask> && (Mask::layout == Seq::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_fw_rc_packed_checked_bytewise_scalar(
+    Seq const& seq,
+    Mask const& mask,
+    BitExtract&& bit_ext,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch,
+    Callback&& callback
+) {
+    // `callback` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces, true>(
+        seq, detail::check_spaced_kmer_span<Mask::max_span>(mask.span_k), mask, bit_ext,
+        complement_scratch, callback
+    );
+}
+
+/**
+ * @brief Same as above, for a set of masks, as for the multi-mask overload of
+ * for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar(). The validity of each spaced k-mer
+ * is that of the positions that its own mask keeps, and the callback must be callable as
+ * callback(pos, mask_idx, fw_spaced_kmer, rc_spaced_kmer, strand_validity).
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceWithValidityType Seq, typename Mask, std::size_t N, typename BitExtract,
+    typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<Mask>> && (Mask::layout == Seq::layout)
+        && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_fw_rc_packed_checked_bytewise_scalar(
+    Seq const& seq,
+    std::span<Mask, N> masks,
+    BitExtract&& bit_ext,
+    ComplementScratch<Seq::encoding, Seq::layout>& complement_scratch,
+    Callback&& callback
+) {
+    static_assert(N > 0, "Need at least one mask.");
+    // `callback` is called from every chunk, so it is passed on as an lvalue, never forwarded.
+    detail::for_each_spaced_kmer_fw_rc_packed_bytewise_scalar<ChunkSize, MaxCompiledPieces, false>(
+        seq, detail::common_spaced_kmer_span<Mask::max_span>(masks), masks, bit_ext,
+        complement_scratch, callback
+    );
+}
+
+/**
+ * @brief Same as the single-mask overload above, using a thread-local buffer, see the thread-local
+ * overloads of for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar().
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceWithValidityType Seq, typename Mask, typename BitExtract, typename Callback
+>
+    requires SpacedKmerMaskType<Mask> && (Mask::layout == Seq::layout)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_fw_rc_packed_checked_bytewise_scalar(
+    Seq const& seq,
+    Mask const& mask,
+    BitExtract&& bit_ext,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_fw_rc_packed_checked_bytewise_scalar<ChunkSize, MaxCompiledPieces>(
+        seq, mask, std::forward<BitExtract>(bit_ext),
+        detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Callback>(callback)
+    );
+}
+
+/**
+ * @brief Same as the multi-mask overload above, using a thread-local buffer, see the thread-local
+ * overloads of for_each_spaced_kmer_fw_rc_packed_unchecked_bytewise_scalar().
+ */
+template <
+    std::size_t ChunkSize = kDefaultPackedChunkSize,
+    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces,
+    PackedSequenceWithValidityType Seq, typename Mask, std::size_t N, typename BitExtract,
+    typename Callback
+>
+    requires SpacedKmerMaskType<std::remove_const_t<Mask>> && (Mask::layout == Seq::layout)
+        && (N != std::dynamic_extent)
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void for_each_spaced_kmer_fw_rc_packed_checked_bytewise_scalar(
+    Seq const& seq,
+    std::span<Mask, N> masks,
+    BitExtract&& bit_ext,
+    Callback&& callback
+) {
+    for_each_spaced_kmer_fw_rc_packed_checked_bytewise_scalar<ChunkSize, MaxCompiledPieces>(
+        seq, masks, std::forward<BitExtract>(bit_ext),
+        detail::complement_chunk_buffer<Seq::encoding, Seq::layout>(),
+        std::forward<Callback>(callback)
     );
 }
 

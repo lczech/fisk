@@ -1,16 +1,21 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "fisk/bit_extract/bit_extract.hpp"
 #include "fisk/bit_extract/simd.hpp"
 #include "fisk/core/kmer_spaced.hpp"
 #include "fisk/core/types.hpp"
+#include "fisk/spaced_kmer_extract/internal.hpp"
+#include "fisk/util/intrinsics.hpp"
 #include "fisk/util/static_span.hpp"
 
 namespace fisk {
@@ -318,5 +323,34 @@ inline SpacedKmerRcValidity<MaxSpan> make_spaced_kmer_rc_validity(
     return result;
 }
 
+namespace detail {
+
+/**
+ * @brief Call `f(rc_validity)` with the SpacedKmerRcValidity of each mask of a single mask or a
+ * std::span of masks of fixed size, as a std::span in the order of the masks, for checked input,
+ * and `f()` otherwise, as the loops of the spaced k-mers of both strands take them, see
+ * for_each_spaced_kmer_packed_bytewise_scalar() (packed_bytewise_scalar.hpp).
+ */
+template <bool Checked, typename MaskOrMasks, typename F>
+FISK_ALWAYS_INLINE_FOR_EACH
+inline void with_spaced_kmer_rc_validity(MaskOrMasks const& masks, F&& f)
+{
+    if constexpr (Checked) {
+        using Mask = spaced_kmer_mask_of_t<MaskOrMasks>;
+        std::array<SpacedKmerRcValidity<Mask::max_span>, spaced_kmer_mask_of<MaskOrMasks>::count>
+            rc_validity;
+        std::size_t m = 0;
+        for_each_mask(masks, [&](auto const& mask) {
+            rc_validity[m] = make_spaced_kmer_rc_validity(mask);
+            ++m;
+        });
+        f(std::span{std::as_const(rc_validity)});
+    } else {
+        (void) masks;
+        f();
+    }
+}
+
+} // namespace detail
 
 } // namespace fisk

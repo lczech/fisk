@@ -195,7 +195,9 @@ namespace detail {
  * `seq`, whose validity bits are zero after it, or after its `ChunkSize` starts, which fill whole
  * blocks of 32 starts of those loops. The loops then test no start after the chunk, and the test
  * of each block covers its 32 starts and the `span - 1` nucleotides after them, which end at the
- * end of the chunk.
+ * end of the chunk. The same holds for the loops of the spaced k-mers, whose blocks are those of
+ * the same loops, and which test the validity bits of each span within the span only, for both
+ * strands, see spaced_kmer_extract/packed_bytewise_scalar.hpp.
  */
 template <std::size_t ChunkSize, PackedSequenceType Seq, typename Func, typename Run>
 FISK_ALWAYS_INLINE_FOR_EACH
