@@ -78,6 +78,30 @@ The input is a `std::string_view` (or anything that converts to one, such as a `
 By default, fisk runs on any CPU of its architecture, using SSE2 on x86-64 and Neon on Apple Silicon. For the faster algorithms of AVX2 and PEXT, build for recent x86-64 CPUs, see [Performance and build options](#performance-and-build-options). The [example](example/README.md) is a complete program that showcases both functions.
 
 
+### Extracting the k-mers of both strands
+
+`for_each_kmer_fw_rc()` calls back with each k-mer and its reverse complement, both at the position of the forward k-mer. `for_each_kmer_canonical()` calls back with the canonical k-mer instead, the smaller of the two:
+
+```cpp
+for_each_kmer_fw_rc<InputCheck::kChecked, Encoding::kACGT, Layout::kMSB>(
+    seq, 31,
+    [&](std::size_t pos, KmerAcgtMsb fw_kmer, KmerAcgtMsb rc_kmer) {
+        // fw_kmer starts at pos, and rc_kmer is its reverse complement
+    }
+);
+for_each_kmer_canonical<InputCheck::kChecked, Encoding::kACGT, Layout::kMSB>(
+    seq, 31,
+    [&](std::size_t pos, KmerAcgtMsb kmer) {
+        // the canonical k-mer of the k-mer at pos
+    }
+);
+```
+
+`for_each_spaced_kmer_fw_rc()` and `for_each_spaced_kmer_canonical()` are their counterparts for spaced k-mers: the first calls back with each spaced k-mer and its reverse complement, the second with the canonical spaced k-mer. The reverse complement of a spaced k-mer is the mask applied to the reverse complement of its window, so that the canonical spaced k-mers of a sequence and of its reverse complement are the same, at mirrored positions, for any mask. For a mask that is not symmetric, the two strands keep different positions of the window, so that from checked input, one strand can be valid and the other not. `for_each_spaced_kmer_fw_rc()` then calls back where at least one strand is valid, with the validity of each, and `for_each_spaced_kmer_canonical()` from checked input takes a `CanonicalValidity` as its first template argument, `kBothStrands` or `kEitherStrand`, which says whether to call back there. See the [library reference](include/fisk/README.md#both-strands) for these, and for the other forms of the callbacks.
+
+All four choose their algorithm as `for_each_kmer()` and `for_each_spaced_kmer()` do, and run the counterpart of that algorithm for both strands, whose name is returned by `for_each_kmer_fw_rc_algorithm_name()` and the other `_algorithm_name()` functions.
+
+
 ## Details of the extraction
 
 **Encoding and Layout.** `Encoding::kACGT` and `kACTG` set the 2-bit codes of the nucleotides, in that order from 0 to 3. `kACGT` is alphabetical, and its complementary nucleotides are bitwise complements, which makes reverse complements cheap; `kACTG` is slightly faster to encode in some cases. `Layout::kMSB` puts the first nucleotide of a k-mer in its highest bits, so that with `kACGT` the k-mers sort as their strings do; `kLSB` puts it in the lowest bits, which is slightly cheaper to produce. Both are template parameters of the k-mer types, such as `KmerAcgtMsb` for `Kmer<Encoding::kACGT, Layout::kMSB>`.
@@ -130,6 +154,8 @@ The technique is `scalar`, which calls back with single k-mers, or `simd`, which
 | `ascii_unchecked` | `chunked_scalar`, `chunked_simd` | `chunked_scalar`, `chunked_simd` |
 | `packed_checked` | `rolling_scalar`, `bytewise_scalar`, `bytewise_simd` | `bytewise_scalar`, `bytewise_simd` |
 | `packed_unchecked` | `rolling_scalar`, `bytewise_scalar`, `bytewise_simd` | `bytewise_scalar`, `bytewise_simd` |
+
+The `bytewise` and `chunked` combinations also exist for both strands and for canonical k-mers, with `fw_rc` or `canonical` after what they extract, such as `for_each_spaced_kmer_canonical_packed_checked_bytewise_simd()`.
 
 A spaced k-mer mask is a string such as `"1101101"`, of the positions of a window of `span` nucleotides that the spaced k-mer keeps. Its weight, the number of kept positions, is at most 32. The `bytewise` and `chunked` functions take spans up to a maximum that is set at compile time, 64 by default, and can be raised, see the [library reference](include/fisk/README.md#spaced-k-mer-masks).
 
