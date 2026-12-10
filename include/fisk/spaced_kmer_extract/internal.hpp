@@ -7,6 +7,7 @@
 #include <type_traits>
 
 #include "fisk/util/intrinsics.hpp"
+#include "fisk/core/types.hpp"
 
 namespace fisk {
 
@@ -82,6 +83,14 @@ struct spaced_kmer_mask_of<std::span<Mask, N>>
 
 template <typename MaskOrMasks>
 using spaced_kmer_mask_of_t = typename spaced_kmer_mask_of<MaskOrMasks>::type;
+
+// A single mask of Layout `L`, or a std::span of compile-time size of such masks, possibly const,
+// for the functions that take either in one overload.
+template <typename MaskOrMasks, Layout L>
+concept SpacedKmerMaskOrMasksOf =
+    SpacedKmerMaskType<spaced_kmer_mask_of_t<MaskOrMasks>>
+    && (spaced_kmer_mask_of_t<MaskOrMasks>::layout == L)
+    && (spaced_kmer_mask_of<MaskOrMasks>::count != std::dynamic_extent);
 
 /**
  * @brief Throw for masks of different spans, for common_spaced_kmer_span(), out of line and cold

@@ -177,44 +177,22 @@ inline void for_each_spaced_kmer_ascii_unchecked_chunked_simd(
 }
 
 /**
- * @brief Same as the overload for a set of kernels above, using a thread-local buffer.
+ * @brief Same as the overloads above, for a set of kernels or a single kernel, using a thread-local
+ * buffer.
  */
 template <
     std::size_t ChunkSize = kDefaultAsciiChunkSize,
     std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder,
-    typename KernelMask, std::size_t N, typename Callback
+    typename KernelOrKernels, typename Callback
 >
-    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
-        && BitExtractKernel<typename KernelMask::bit_extract_form>
-        && (KernelMask::layout == Encoder::layout) && (N != std::dynamic_extent)
+    requires detail::SpacedKmerKernelOrKernelsOf<KernelOrKernels, Encoder::layout>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_ascii_unchecked_chunked_simd(
-    std::string_view seq, std::span<KernelMask, N> kernels, Encoder const& encoder,
+    std::string_view seq, KernelOrKernels const& kernels, Encoder const& encoder,
     Callback&& callback
 ) {
     for_each_spaced_kmer_ascii_unchecked_chunked_simd<ChunkSize, MaxCompiledPieces>(
         seq, kernels, encoder,
-        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(),
-        std::forward<Callback>(callback)
-    );
-}
-
-/**
- * @brief Same as the overload for a single kernel above, using a thread-local buffer.
- */
-template <
-    std::size_t ChunkSize = kDefaultAsciiChunkSize,
-    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, Layout L,
-    typename Kernel, std::size_t MaxSpan, typename Callback
->
-    requires BitExtractKernel<Kernel> && (L == Encoder::layout)
-FISK_ALWAYS_INLINE_FOR_EACH
-inline void for_each_spaced_kmer_ascii_unchecked_chunked_simd(
-    std::string_view seq, SpacedKmerMask<L, Kernel, MaxSpan> const& kernel, Encoder const& encoder,
-    Callback&& callback
-) {
-    for_each_spaced_kmer_ascii_unchecked_chunked_simd<ChunkSize, MaxCompiledPieces>(
-        seq, kernel, encoder,
         detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(),
         std::forward<Callback>(callback)
     );
@@ -276,46 +254,22 @@ inline void for_each_spaced_kmer_ascii_checked_chunked_simd(
 }
 
 /**
- * @brief Same as the overload for a set of kernels above, using a thread-local buffer.
+ * @brief Same as the overloads above, for a set of kernels or a single kernel, using a thread-local
+ * buffer.
  */
 template <
     std::size_t ChunkSize = kDefaultAsciiChunkSize,
     std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder,
-    typename KernelMask, std::size_t N, typename Callback
+    typename KernelOrKernels, typename Callback
 >
-    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
-        && BitExtractKernel<typename KernelMask::bit_extract_form>
-        && (KernelMask::layout == Encoder::layout) && (N != std::dynamic_extent)
+    requires detail::SpacedKmerKernelOrKernelsOf<KernelOrKernels, Encoder::layout>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_ascii_checked_chunked_simd(
-    std::string_view seq, std::span<KernelMask, N> kernels, Encoder const& encoder,
+    std::string_view seq, KernelOrKernels const& kernels, Encoder const& encoder,
     Callback&& callback
 ) {
     for_each_spaced_kmer_ascii_checked_chunked_simd<ChunkSize, MaxCompiledPieces>(
         seq, kernels, encoder,
-        detail::ascii_chunked_buffer<
-            PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
-        >(),
-        std::forward<Callback>(callback)
-    );
-}
-
-/**
- * @brief Same as the overload for a single kernel above, using a thread-local buffer.
- */
-template <
-    std::size_t ChunkSize = kDefaultAsciiChunkSize,
-    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, Layout L,
-    typename Kernel, std::size_t MaxSpan, typename Callback
->
-    requires BitExtractKernel<Kernel> && (L == Encoder::layout)
-FISK_ALWAYS_INLINE_FOR_EACH
-inline void for_each_spaced_kmer_ascii_checked_chunked_simd(
-    std::string_view seq, SpacedKmerMask<L, Kernel, MaxSpan> const& kernel, Encoder const& encoder,
-    Callback&& callback
-) {
-    for_each_spaced_kmer_ascii_checked_chunked_simd<ChunkSize, MaxCompiledPieces>(
-        seq, kernel, encoder,
         detail::ascii_chunked_buffer<
             PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
         >(),
@@ -390,47 +344,23 @@ inline void for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd(
 }
 
 /**
- * @brief Same as the overload for a set of kernels above, using thread-local buffers, see the
- * thread-local overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ * @brief Same as the overloads above, for a set of kernels or a single kernel, using thread-local
+ * buffers, see the thread-local overload of
+ * for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
  */
 template <
     std::size_t ChunkSize = kDefaultAsciiChunkSize,
     std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder,
-    typename KernelMask, std::size_t N, typename Callback
+    typename KernelOrKernels, typename Callback
 >
-    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
-        && BitExtractKernel<typename KernelMask::bit_extract_form>
-        && (KernelMask::layout == Encoder::layout) && (N != std::dynamic_extent)
+    requires detail::SpacedKmerKernelOrKernelsOf<KernelOrKernels, Encoder::layout>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd(
-    std::string_view seq, std::span<KernelMask, N> kernels, Encoder const& encoder,
+    std::string_view seq, KernelOrKernels const& kernels, Encoder const& encoder,
     Callback&& callback
 ) {
     for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd<ChunkSize, MaxCompiledPieces>(
         seq, kernels, encoder,
-        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(),
-        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
-        std::forward<Callback>(callback)
-    );
-}
-
-/**
- * @brief Same as the overload for a single kernel above, using thread-local buffers, see the
- * thread-local overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
- */
-template <
-    std::size_t ChunkSize = kDefaultAsciiChunkSize,
-    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, Layout L,
-    typename Kernel, std::size_t MaxSpan, typename Callback
->
-    requires BitExtractKernel<Kernel> && (L == Encoder::layout)
-FISK_ALWAYS_INLINE_FOR_EACH
-inline void for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd(
-    std::string_view seq, SpacedKmerMask<L, Kernel, MaxSpan> const& kernel, Encoder const& encoder,
-    Callback&& callback
-) {
-    for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd<ChunkSize, MaxCompiledPieces>(
-        seq, kernel, encoder,
         detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(),
         detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
         std::forward<Callback>(callback)
@@ -498,49 +428,23 @@ inline void for_each_spaced_kmer_fw_rc_ascii_checked_chunked_simd(
 }
 
 /**
- * @brief Same as the overload for a set of kernels above, using thread-local buffers, see the
- * thread-local overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ * @brief Same as the overloads above, for a set of kernels or a single kernel, using thread-local
+ * buffers, see the thread-local overload of
+ * for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
  */
 template <
     std::size_t ChunkSize = kDefaultAsciiChunkSize,
     std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder,
-    typename KernelMask, std::size_t N, typename Callback
+    typename KernelOrKernels, typename Callback
 >
-    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
-        && BitExtractKernel<typename KernelMask::bit_extract_form>
-        && (KernelMask::layout == Encoder::layout) && (N != std::dynamic_extent)
+    requires detail::SpacedKmerKernelOrKernelsOf<KernelOrKernels, Encoder::layout>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_fw_rc_ascii_checked_chunked_simd(
-    std::string_view seq, std::span<KernelMask, N> kernels, Encoder const& encoder,
+    std::string_view seq, KernelOrKernels const& kernels, Encoder const& encoder,
     Callback&& callback
 ) {
     for_each_spaced_kmer_fw_rc_ascii_checked_chunked_simd<ChunkSize, MaxCompiledPieces>(
         seq, kernels, encoder,
-        detail::ascii_chunked_buffer<
-            PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
-        >(),
-        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
-        std::forward<Callback>(callback)
-    );
-}
-
-/**
- * @brief Same as the overload for a single kernel above, using thread-local buffers, see the
- * thread-local overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
- */
-template <
-    std::size_t ChunkSize = kDefaultAsciiChunkSize,
-    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, Layout L,
-    typename Kernel, std::size_t MaxSpan, typename Callback
->
-    requires BitExtractKernel<Kernel> && (L == Encoder::layout)
-FISK_ALWAYS_INLINE_FOR_EACH
-inline void for_each_spaced_kmer_fw_rc_ascii_checked_chunked_simd(
-    std::string_view seq, SpacedKmerMask<L, Kernel, MaxSpan> const& kernel, Encoder const& encoder,
-    Callback&& callback
-) {
-    for_each_spaced_kmer_fw_rc_ascii_checked_chunked_simd<ChunkSize, MaxCompiledPieces>(
-        seq, kernel, encoder,
         detail::ascii_chunked_buffer<
             PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
         >(),
@@ -555,111 +459,57 @@ inline void for_each_spaced_kmer_fw_rc_ascii_checked_chunked_simd(
 
 /**
  * @brief Extract all canonical spaced k-mers from an ASCII sequence that is known to contain only
- * valid nucleotides with SIMD bit extraction, and call a callback on them, for a set of kernels,
- * using caller-provided temporary storage.
+ * valid nucleotides with SIMD bit extraction, and call a callback on them, for a set of kernels or
+ * a single kernel, using caller-provided temporary storage.
  *
- * As for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd(), calling back with the vector of
- * the canonical spaced k-mers instead of the pair of vectors, as
+ * As for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd(), calling back with the vector of the
+ * canonical spaced k-mers instead of the pair of vectors, as
  * for_each_spaced_kmer_canonical_packed_unchecked_bytewise_simd() does, as `callback(pos, mask_idx,
- * spaced_kmers, valid_count)`, see SpacedKmerVectorCallback.
- *
- * @tparam KernelMask Spaced k-mer mask with a bit extraction kernel of a SIMD arch as its form,
- *                  see BitExtractKernel and make_spaced_kmer_kernel(), with the Layout of the
- *                  encoder, and possibly const. The spans of all kernels must be the same, and in
- *                  [1, KernelMask::max_span].
- * @tparam N        Number of kernels, fixed at compile time; see dispatch_static_span() for a
- *                  std::vector of kernels.
+ * spaced_kmers, valid_count)`, or, for a single kernel, with `mask_idx` always 0, also as
+ * `callback(pos, spaced_kmers, valid_count)`, see SpacedKmerVectorCallback. The kernels and the
+ * other parameters are as for the overloads of
+ * for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd().
  */
 template <
     std::size_t ChunkSize = kDefaultAsciiChunkSize,
     std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder,
-    typename KernelMask, std::size_t N, typename Callback
+    typename KernelOrKernels, typename Callback
 >
-    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
-        && BitExtractKernel<typename KernelMask::bit_extract_form>
-        && (KernelMask::layout == Encoder::layout) && (N != std::dynamic_extent)
+    requires detail::SpacedKmerKernelOrKernelsOf<KernelOrKernels, Encoder::layout>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_canonical_ascii_unchecked_chunked_simd(
-    std::string_view seq, std::span<KernelMask, N> kernels, Encoder const& encoder,
+    std::string_view seq, KernelOrKernels const& kernels, Encoder const& encoder,
     PackedSequence<Encoder::encoding, Encoder::layout>& scratch,
     ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
 ) {
-    using Simd = typename KernelMask::bit_extract_form::simd_arch;
+    using Kernels = detail::spaced_kmer_mask_of<KernelOrKernels>;
+    using Simd = typename Kernels::type::bit_extract_form::simd_arch;
     for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_simd<ChunkSize, MaxCompiledPieces>(
         seq, kernels, encoder, scratch, complement_scratch,
         detail::spaced_kmer_canonical_vector_callback<
-            Encoder::encoding, Encoder::layout, Simd, N == 1
+            Encoder::encoding, Encoder::layout, Simd, Kernels::count == 1
         >(callback)
     );
 }
 
 /**
- * @brief Same as above, for a single kernel, with `mask_idx` always 0. The callback can also be
- * called without it, as callback(pos, spaced_kmers, valid_count).
- */
-template <
-    std::size_t ChunkSize = kDefaultAsciiChunkSize,
-    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, Layout L,
-    typename Kernel, std::size_t MaxSpan, typename Callback
->
-    requires BitExtractKernel<Kernel> && (L == Encoder::layout)
-FISK_ALWAYS_INLINE_FOR_EACH
-inline void for_each_spaced_kmer_canonical_ascii_unchecked_chunked_simd(
-    std::string_view seq, SpacedKmerMask<L, Kernel, MaxSpan> const& kernel, Encoder const& encoder,
-    PackedSequence<Encoder::encoding, Encoder::layout>& scratch,
-    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
-) {
-    // A copy of the kernel of the caller, so that the loop can keep its values in registers: with
-    // a reference, it would have to reload them after each store, which might change them.
-    std::array<SpacedKmerMask<L, Kernel, MaxSpan>, 1> const kernels{{kernel}};
-    for_each_spaced_kmer_canonical_ascii_unchecked_chunked_simd<ChunkSize, MaxCompiledPieces>(
-        seq, std::span{kernels}, encoder, scratch, complement_scratch,
-        std::forward<Callback>(callback)
-    );
-}
-
-/**
- * @brief Same as the overload for a set of kernels above, using thread-local buffers, see the
- * thread-local overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ * @brief Same as the overloads above, for a set of kernels or a single kernel, using thread-local
+ * buffers, see the thread-local overload of
+ * for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
  */
 template <
     std::size_t ChunkSize = kDefaultAsciiChunkSize,
     std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder,
-    typename KernelMask, std::size_t N, typename Callback
+    typename KernelOrKernels, typename Callback
 >
-    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
-        && BitExtractKernel<typename KernelMask::bit_extract_form>
-        && (KernelMask::layout == Encoder::layout) && (N != std::dynamic_extent)
+    requires detail::SpacedKmerKernelOrKernelsOf<KernelOrKernels, Encoder::layout>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_canonical_ascii_unchecked_chunked_simd(
-    std::string_view seq, std::span<KernelMask, N> kernels, Encoder const& encoder,
+    std::string_view seq, KernelOrKernels const& kernels, Encoder const& encoder,
     Callback&& callback
 ) {
     for_each_spaced_kmer_canonical_ascii_unchecked_chunked_simd<ChunkSize, MaxCompiledPieces>(
         seq, kernels, encoder,
-        detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(),
-        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
-        std::forward<Callback>(callback)
-    );
-}
-
-/**
- * @brief Same as the overload for a single kernel above, using thread-local buffers, see the
- * thread-local overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
- */
-template <
-    std::size_t ChunkSize = kDefaultAsciiChunkSize,
-    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, Layout L,
-    typename Kernel, std::size_t MaxSpan, typename Callback
->
-    requires BitExtractKernel<Kernel> && (L == Encoder::layout)
-FISK_ALWAYS_INLINE_FOR_EACH
-inline void for_each_spaced_kmer_canonical_ascii_unchecked_chunked_simd(
-    std::string_view seq, SpacedKmerMask<L, Kernel, MaxSpan> const& kernel, Encoder const& encoder,
-    Callback&& callback
-) {
-    for_each_spaced_kmer_canonical_ascii_unchecked_chunked_simd<ChunkSize, MaxCompiledPieces>(
-        seq, kernel, encoder,
         detail::ascii_chunked_buffer<PackedSequence<Encoder::encoding, Encoder::layout>>(),
         detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
         std::forward<Callback>(callback)
@@ -673,13 +523,14 @@ inline void for_each_spaced_kmer_canonical_ascii_unchecked_chunked_simd(
 /**
  * @brief Extract the canonical spaced k-mers of an ASCII sequence with SIMD bit extraction, and
  * call a callback on them with the lanes whose strands are valid as `Validity` asks, for a set of
- * kernels, using caller-provided temporary storage.
+ * kernels or a single kernel, using caller-provided temporary storage.
  *
  * As for_each_spaced_kmer_canonical_ascii_unchecked_chunked_simd(), packing each chunk with its
  * validity, see pack_sequence_checked(), with the validity of each strand as for
  * for_each_spaced_kmer_fw_rc_ascii_checked_chunked_simd(), and calling back as
  * for_each_spaced_kmer_canonical_packed_checked_bytewise_simd() does, as `callback(pos, mask_idx,
- * spaced_kmers, valid_lanes)`, see SpacedKmerVectorValidLanesCallback: with
+ * spaced_kmers, valid_lanes)`, or, for a single kernel, with `mask_idx` always 0, also as
+ * `callback(pos, spaced_kmers, valid_lanes)`, see SpacedKmerVectorValidLanesCallback: with
  * CanonicalValidity::kBothStrands, lane `j` is valid if both strands of the spaced k-mer at
  * `pos + j` are, and with CanonicalValidity::kEitherStrand, if at least one is.
  *
@@ -690,104 +541,46 @@ template <
     CanonicalValidity Validity,
     std::size_t ChunkSize = kDefaultAsciiChunkSize,
     std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder,
-    typename KernelMask, std::size_t N, typename Callback
+    typename KernelOrKernels, typename Callback
 >
-    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
-        && BitExtractKernel<typename KernelMask::bit_extract_form>
-        && (KernelMask::layout == Encoder::layout) && (N != std::dynamic_extent)
+    requires detail::SpacedKmerKernelOrKernelsOf<KernelOrKernels, Encoder::layout>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_canonical_ascii_checked_chunked_simd(
-    std::string_view seq, std::span<KernelMask, N> kernels, Encoder const& encoder,
+    std::string_view seq, KernelOrKernels const& kernels, Encoder const& encoder,
     PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>& scratch,
     ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
 ) {
-    using Simd = typename KernelMask::bit_extract_form::simd_arch;
+    using Kernels = detail::spaced_kmer_mask_of<KernelOrKernels>;
+    using Simd = typename Kernels::type::bit_extract_form::simd_arch;
     for_each_spaced_kmer_fw_rc_ascii_checked_chunked_simd<ChunkSize, MaxCompiledPieces>(
         seq, kernels, encoder, scratch, complement_scratch,
         detail::spaced_kmer_canonical_vector_valid_lanes_callback<
-            Encoder::encoding, Encoder::layout, Simd, N == 1, Validity
+            Encoder::encoding, Encoder::layout, Simd, Kernels::count == 1, Validity
         >(callback)
     );
 }
 
 /**
- * @brief Same as above, for a single kernel, with `mask_idx` always 0. The callback can also be
- * called without it, as callback(pos, spaced_kmers, valid_lanes).
- */
-template <
-    CanonicalValidity Validity,
-    std::size_t ChunkSize = kDefaultAsciiChunkSize,
-    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, Layout L,
-    typename Kernel, std::size_t MaxSpan, typename Callback
->
-    requires BitExtractKernel<Kernel> && (L == Encoder::layout)
-FISK_ALWAYS_INLINE_FOR_EACH
-inline void for_each_spaced_kmer_canonical_ascii_checked_chunked_simd(
-    std::string_view seq, SpacedKmerMask<L, Kernel, MaxSpan> const& kernel, Encoder const& encoder,
-    PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>& scratch,
-    ComplementScratch<Encoder::encoding, Encoder::layout>& complement_scratch, Callback&& callback
-) {
-    // A copy of the kernel of the caller, so that the loop can keep its values in registers: with
-    // a reference, it would have to reload them after each store, which might change them.
-    std::array<SpacedKmerMask<L, Kernel, MaxSpan>, 1> const kernels{{kernel}};
-    for_each_spaced_kmer_canonical_ascii_checked_chunked_simd<
-        Validity, ChunkSize, MaxCompiledPieces
-    >(
-        seq, std::span{kernels}, encoder, scratch, complement_scratch,
-        std::forward<Callback>(callback)
-    );
-}
-
-/**
- * @brief Same as the overload for a set of kernels above, using thread-local buffers, see the
- * thread-local overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
+ * @brief Same as the overloads above, for a set of kernels or a single kernel, using thread-local
+ * buffers, see the thread-local overload of
+ * for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
  */
 template <
     CanonicalValidity Validity,
     std::size_t ChunkSize = kDefaultAsciiChunkSize,
     std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder,
-    typename KernelMask, std::size_t N, typename Callback
+    typename KernelOrKernels, typename Callback
 >
-    requires SpacedKmerMaskType<std::remove_const_t<KernelMask>>
-        && BitExtractKernel<typename KernelMask::bit_extract_form>
-        && (KernelMask::layout == Encoder::layout) && (N != std::dynamic_extent)
+    requires detail::SpacedKmerKernelOrKernelsOf<KernelOrKernels, Encoder::layout>
 FISK_ALWAYS_INLINE_FOR_EACH
 inline void for_each_spaced_kmer_canonical_ascii_checked_chunked_simd(
-    std::string_view seq, std::span<KernelMask, N> kernels, Encoder const& encoder,
+    std::string_view seq, KernelOrKernels const& kernels, Encoder const& encoder,
     Callback&& callback
 ) {
     for_each_spaced_kmer_canonical_ascii_checked_chunked_simd<
         Validity, ChunkSize, MaxCompiledPieces
     >(
         seq, kernels, encoder,
-        detail::ascii_chunked_buffer<
-            PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
-        >(),
-        detail::complement_chunk_buffer<Encoder::encoding, Encoder::layout>(),
-        std::forward<Callback>(callback)
-    );
-}
-
-/**
- * @brief Same as the overload for a single kernel above, using thread-local buffers, see the
- * thread-local overloads of for_each_spaced_kmer_fw_rc_ascii_unchecked_chunked_scalar().
- */
-template <
-    CanonicalValidity Validity,
-    std::size_t ChunkSize = kDefaultAsciiChunkSize,
-    std::size_t MaxCompiledPieces = kDefaultMaxCompiledPieces, WordEncoder Encoder, Layout L,
-    typename Kernel, std::size_t MaxSpan, typename Callback
->
-    requires BitExtractKernel<Kernel> && (L == Encoder::layout)
-FISK_ALWAYS_INLINE_FOR_EACH
-inline void for_each_spaced_kmer_canonical_ascii_checked_chunked_simd(
-    std::string_view seq, SpacedKmerMask<L, Kernel, MaxSpan> const& kernel, Encoder const& encoder,
-    Callback&& callback
-) {
-    for_each_spaced_kmer_canonical_ascii_checked_chunked_simd<
-        Validity, ChunkSize, MaxCompiledPieces
-    >(
-        seq, kernel, encoder,
         detail::ascii_chunked_buffer<
             PackedSequenceWithValidity<Encoder::encoding, Encoder::layout>
         >(),
