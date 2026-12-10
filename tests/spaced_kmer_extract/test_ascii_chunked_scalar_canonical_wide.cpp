@@ -54,7 +54,7 @@ TEST(SpacedKmerExtractAsciiChunkedCanonical, CheckedEitherStrandWideScalar)
 
 TEST(SpacedKmerExtractAsciiChunkedCanonical, ErrorContractScalar)
 {
-    check_spaced_canonical_chunked_throws<
-        ScalarFamily, true, CanonicalValidity::kEitherStrand, 128
+    check_spaced_fw_rc_chunked_throws<
+        ScalarFamily, true, 128, true, CanonicalValidity::kEitherStrand
     >();
 }

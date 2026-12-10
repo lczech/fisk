@@ -50,7 +50,71 @@
 // which packs it for the functions that take packed input, runs the functions once for each of
 // their callback forms and overloads, and returns the calls of each run, see FwRcChunkedCollect.
 // The expected calls come from the oracle of packed_fw_rc_common.hpp, which works on the ASCII
-// sequence, independent of the packing, the chunks, and the complement buffer.
+// sequence, independent of the packing, the chunks, and the complement buffer. With `Canonical`,
+// the collect, the run, and the checks against the oracle are those of the canonical functions,
+// with `Validity` for checked input, see chunked_canonical_common.hpp.
+
+// -------------------------------------------------------------------------------------------------
+//     Oracle
+// -------------------------------------------------------------------------------------------------
+
+// The expected calls of the canonical functions, from the expected calls `fw_rc` of the functions
+// of both strands: unchecked, and checked where both strands are valid, the smaller of the two
+// values; checked, with kEitherStrand, also the windows where only one strand is valid, with the
+// value of that strand, and with kBothStrands, without them.
+template <bool Checked, fisk::CanonicalValidity Validity>
+inline std::vector<SpacedEvent> oracle_spaced_canonical_events(
+    std::vector<SpacedFwRcEvent> const& fw_rc
+) {
+    std::vector<SpacedEvent> out;
+    for (auto const& e : fw_rc) {
+        if (e.strands == kBothStrands) {
+            out.push_back({e.pos, e.mask_idx, std::min(e.fw_value, e.rc_value)});
+        } else if (Checked && Validity == fisk::CanonicalValidity::kEitherStrand) {
+            bool const fw_valid = e.strands == fisk::StrandValidity::kFwStrandValid;
+            out.push_back({e.pos, e.mask_idx, fw_valid ? e.fw_value : e.rc_value});
+        }
+    }
+    return out;
+}
+
+template <fisk::Encoding E, fisk::Layout L, bool Checked, fisk::CanonicalValidity Validity>
+inline std::vector<SpacedEvent> oracle_spaced_canonical_events(
+    std::string const& seq, std::vector<std::string> const& mask_strings
+) {
+    return oracle_spaced_canonical_events<Checked, Validity>(
+        oracle_spaced_fw_rc_events<E, L>(seq, mask_strings, Checked)
+    );
+}
+
+// The expected calls of the functions of both strands, see oracle_spaced_fw_rc_events(), or with
+// `Canonical`, of the canonical functions with `Validity`, see oracle_spaced_canonical_events().
+template <
+    fisk::Encoding E, fisk::Layout L, bool Checked, bool Canonical,
+    fisk::CanonicalValidity Validity
+>
+inline auto oracle_spaced_chunked_events(
+    std::string const& seq, std::vector<std::string> const& mask_strings
+) {
+    if constexpr (Canonical) {
+        return oracle_spaced_canonical_events<E, L, Checked, Validity>(seq, mask_strings);
+    } else {
+        return oracle_spaced_fw_rc_events<E, L>(seq, mask_strings, Checked);
+    }
+}
+
+// Checks the calls `got` of a function of both strands, see check_spaced_fw_rc_events(), or of a
+// canonical function, see check_spaced_events(), against `expected`.
+template <typename Event>
+inline void check_spaced_chunked_events(
+    std::vector<Event> const& got, std::vector<Event> const& expected
+) {
+    if constexpr (std::is_same_v<Event, SpacedEvent>) {
+        check_spaced_events(got, expected);
+    } else {
+        check_spaced_fw_rc_events(got, expected);
+    }
+}
 
 // -------------------------------------------------------------------------------------------------
 //     Callbacks
@@ -155,6 +219,32 @@ struct SpacedFwRcLaneCollector
     {
         fisk::for_each_valid_lane_fw_rc(
             pos, fw, rc, fw_lanes, rc_lanes, SpacedFwRcPosCollector<E, L, Checked>{events}
+        );
+    }
+};
+
+// The vector callback of the canonical spaced k-mers of the arch `Simd`, with `mask_idx`, for
+// unchecked or checked input, `Checked`, which appends the lanes to `run`, with the values in the
+// `fw_value` of its calls, as SpacedFwRcVectorCollector does, which checks the shape of the vectors
+// on the way. A named type, as SpacedFwRcCollector.
+template <typename Simd, fisk::Encoding E, fisk::Layout L, bool Checked>
+struct SpacedCanonicalVectorCollector
+{
+    using V = fisk::SpacedKmerVector<E, L, Simd>;
+    using Lanes = fisk::SimdVectorValidLanes<Simd>;
+    SpacedFwRcVectorRun* run;
+
+    void operator()(std::size_t pos, std::size_t mask_idx, V kmers, std::size_t count) const
+        requires (!Checked)
+    {
+        SpacedFwRcVectorCollector<Simd, E, L, Checked>{run}(pos, mask_idx, kmers, kmers, count);
+    }
+
+    void operator()(std::size_t pos, std::size_t mask_idx, V kmers, Lanes lanes) const
+        requires Checked
+    {
+        SpacedFwRcVectorCollector<Simd, E, L, Checked>{run}(
+            pos, mask_idx, kmers, kmers, lanes, lanes
         );
     }
 };
@@ -436,23 +526,44 @@ inline void with_fw_rc_mask_span(Masks const& masks, F&& f)
     }
 }
 
-// The calls of one run of the function of `Family` on `input` with `mask_or_masks`, through the
-// callback form `Form`: for the scalar families, 0 with `mask_idx`, 1 with `pos` only, 2 with
-// neither; for the SIMD families, 0 the vectors with `mask_idx`, see SpacedFwRcVectorCollector, and
-// 1 their lanes without it, see SpacedFwRcLaneCollector; sorted by position and mask.
+// The calls of one run of the function of `Family` on `input` with `mask_or_masks`, or with
+// `Canonical`, of its canonical function with `Validity`, through the callback form `Form`: for
+// the scalar families, 0 with `mask_idx`, 1 with `pos` only, 2 with neither; for the SIMD
+// families, 0 the vectors with `mask_idx`, see SpacedFwRcVectorCollector and
+// SpacedCanonicalVectorCollector, and 1 their lanes without it, see SpacedFwRcLaneCollector and
+// SpacedLaneShorthandCallback; sorted by position and mask. As SpacedFwRcEvent, or with
+// `Canonical`, as SpacedEvent.
 template <
     typename Family, fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize, bool Checked,
-    int Form, typename Input, typename MaskOrMasks, typename... Buffers
+    int Form, bool Canonical = false,
+    fisk::CanonicalValidity Validity = fisk::CanonicalValidity::kBothStrands, typename Input,
+    typename MaskOrMasks, typename... Buffers
 >
-inline std::vector<SpacedFwRcEvent> collect_fw_rc_chunked_run(
+inline auto collect_fw_rc_chunked_run(
     Input const& input, MaskOrMasks const& mask_or_masks, std::size_t mask_count,
     std::size_t positions, Buffers&... buffers
 ) {
-    std::vector<SpacedFwRcEvent> events;
+    std::vector<std::conditional_t<Canonical, SpacedEvent, SpacedFwRcEvent>> events;
     auto const run = [&](auto const& callback) {
-        Family::template run<E, L, ChunkSize, Checked>(input, mask_or_masks, callback, buffers...);
+        if constexpr (Canonical) {
+            Family::template canonical<E, L, ChunkSize, Checked, Validity>(
+                input, mask_or_masks, callback, buffers...
+            );
+        } else {
+            Family::template run<E, L, ChunkSize, Checked>(
+                input, mask_or_masks, callback, buffers...
+            );
+        }
     };
-    if constexpr (!Family::kSimd) {
+    if constexpr (!Family::kSimd && Canonical) {
+        if constexpr (Form == 0) {
+            run(ChunkedSpacedEventCollector<E, L>{&events});
+        } else if constexpr (Form == 1) {
+            run(ChunkedSpacedPosCollector<E, L>{&events});
+        } else {
+            run(ChunkedSpacedValueCollector<E, L>{&events});
+        }
+    } else if constexpr (!Family::kSimd) {
         if constexpr (Form == 0) {
             run(SpacedFwRcCollector<E, L, Checked>{&events});
         } else if constexpr (Form == 1) {
@@ -467,9 +578,19 @@ inline std::vector<SpacedFwRcEvent> collect_fw_rc_chunked_run(
             vectors.next_pos.assign(mask_count, 0);
             vectors.positions = positions;
             vectors.check_shape = ChunkSize % 32 == 0;
-            run(SpacedFwRcVectorCollector<Simd, E, L, Checked>{&vectors});
+            if constexpr (Canonical) {
+                run(SpacedCanonicalVectorCollector<Simd, E, L, Checked>{&vectors});
+                for (auto const& e : vectors.events) {
+                    events.push_back({e.pos, e.mask_idx, e.fw_value});
+                }
+            } else {
+                run(SpacedFwRcVectorCollector<Simd, E, L, Checked>{&vectors});
+                events = std::move(vectors.events);
+            }
             SpacedFwRcVectorCollector<Simd, E, L, Checked>{&vectors}.check_end();
-            events = std::move(vectors.events);
+        } else if constexpr (Canonical) {
+            ChunkedSpacedPosCollector<E, L> const single{&events};
+            run(SpacedLaneShorthandCallback<ChunkedSpacedPosCollector<E, L>>{single});
         } else {
             run(SpacedFwRcLaneCollector<Simd, E, L, Checked>{&events});
         }
@@ -478,19 +599,27 @@ inline std::vector<SpacedFwRcEvent> collect_fw_rc_chunked_run(
     return events;
 }
 
-// The functions of `Family` for unchecked or checked input, `Checked`, with masks of `MaxSpan`, as
-// a `collect`, see above. The runs, each against the oracle: with the thread-local buffers, through
-// the overload for a std::span of masks, with `mask_idx`; the same with buffers of its own, filled
-// with other sequences before, which have to hold the last chunk after, see FwRcChunkedBuffers;
-// for a single mask, with `AllForms`, also through the overload for a single mask, in all callback
-// forms, see collect_fw_rc_chunked_run(), where the form without positions takes them from the
-// first run, so that it checks the values and their order; and with `AllForms`, the functions for
-// unchecked packed input also on the sequence packed with its validity, which they ignore.
-template <typename Family, bool Checked, std::size_t MaxSpan, bool AllForms = true>
+// The functions of `Family` for unchecked or checked input, `Checked`, with masks of `MaxSpan`, or
+// with `Canonical`, its canonical functions with `Validity` for checked input, which the functions
+// for unchecked input do not take, as a `collect`, see above. The runs, each against the oracle:
+// with the thread-local buffers, through the overload for a std::span of masks, with `mask_idx`;
+// the same with buffers of its own, filled with other sequences before, which have to hold the
+// last chunk after, see FwRcChunkedBuffers; for a single mask, with `AllForms`, also through the
+// overload for a single mask, in all callback forms, see collect_fw_rc_chunked_run(), where the
+// form without positions takes them from the first run, so that it checks the values and their
+// order, and with `Canonical`, with `mask_idx` also with the buffers; and with `AllForms`, the
+// functions for unchecked packed input also on the sequence packed with its validity, which they
+// ignore.
+template <
+    typename Family, bool Checked, std::size_t MaxSpan, bool AllForms = true,
+    bool Canonical = false, fisk::CanonicalValidity Validity = fisk::CanonicalValidity::kBothStrands
+>
 struct FwRcChunkedCollect
 {
+    using Event = std::conditional_t<Canonical, SpacedEvent, SpacedFwRcEvent>;
+
     template <fisk::Encoding E, fisk::Layout L, std::size_t ChunkSize>
-    std::vector<std::vector<SpacedFwRcEvent>> operator()(
+    std::vector<std::vector<Event>> operator()(
         std::string const& seq, std::vector<std::string> const& mask_strings
     ) const {
         auto const& input = Family::template input<E, L, Checked>(seq);
@@ -502,37 +631,44 @@ struct FwRcChunkedCollect
         FwRcChunkedBuffers<E, L, Checked, Family::kPacked> buffers;
         buffers.fill(rng);
 
-        std::vector<std::vector<SpacedFwRcEvent>> runs;
+        std::vector<std::vector<Event>> runs;
         with_fw_rc_mask_span(masks, [&](auto mask_span) {
-            runs.push_back(collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 0>(
-                input, mask_span, n, positions
-            ));
+            runs.push_back(collect_fw_rc_chunked_run<
+                Family, E, L, ChunkSize, Checked, 0, Canonical, Validity
+            >(input, mask_span, n, positions));
             buffers.apply([&](auto&... b) {
-                runs.push_back(collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 0>(
-                    input, mask_span, n, positions, b...
-                ));
+                runs.push_back(collect_fw_rc_chunked_run<
+                    Family, E, L, ChunkSize, Checked, 0, Canonical, Validity
+                >(input, mask_span, n, positions, b...));
             });
             buffers.template check<ChunkSize>(seq, span_k);
             if constexpr (AllForms && Family::kPacked && !Checked) {
                 auto const with_validity = pack_for_fw_rc<E, L, true>(seq);
-                runs.push_back(collect_fw_rc_chunked_run<Family, E, L, ChunkSize, false, 0>(
-                    with_validity, mask_span, n, positions
-                ));
+                runs.push_back(collect_fw_rc_chunked_run<
+                    Family, E, L, ChunkSize, false, 0, Canonical, Validity
+                >(with_validity, mask_span, n, positions));
             }
         });
         if constexpr (AllForms) {
             if (n == 1) {
                 auto const& mask = masks.front();
-                runs.push_back(collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 0>(
-                    input, mask, 1, positions
-                ));
-                runs.push_back(collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 1>(
-                    input, mask, 1, positions
-                ));
+                runs.push_back(collect_fw_rc_chunked_run<
+                    Family, E, L, ChunkSize, Checked, 0, Canonical, Validity
+                >(input, mask, 1, positions));
+                if constexpr (Canonical) {
+                    buffers.apply([&](auto&... b) {
+                        runs.push_back(collect_fw_rc_chunked_run<
+                            Family, E, L, ChunkSize, Checked, 0, Canonical, Validity
+                        >(input, mask, 1, positions, b...));
+                    });
+                }
+                runs.push_back(collect_fw_rc_chunked_run<
+                    Family, E, L, ChunkSize, Checked, 1, Canonical, Validity
+                >(input, mask, 1, positions));
                 if constexpr (!Family::kSimd) {
-                    auto values = collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 2>(
-                        input, mask, 1, positions
-                    );
+                    auto values = collect_fw_rc_chunked_run<
+                        Family, E, L, ChunkSize, Checked, 2, Canonical, Validity
+                    >(input, mask, 1, positions);
                     for (std::size_t i = 0; i < std::min(values.size(), runs[0].size()); ++i) {
                         values[i].pos = runs[0][i].pos;
                     }
@@ -687,9 +823,12 @@ inline std::vector<std::string> fw_rc_chunk_edge_spaced_sequences(std::size_t sp
 // -------------------------------------------------------------------------------------------------
 
 // Checks `collect` with each set of masks of `mask_sets` on each sequence of `seqs` against the
-// oracle, unchecked or checked, for each chunk size of `ChunkSizes`. Stops at the first failure.
+// oracle, unchecked or checked, or with `Canonical`, that of the canonical functions with
+// `Validity`, see oracle_spaced_chunked_events(), for each chunk size of `ChunkSizes`. Stops at
+// the first failure.
 template <
-    fisk::Encoding E, fisk::Layout L, bool Checked, typename ChunkSizes, typename Collect
+    fisk::Encoding E, fisk::Layout L, bool Checked, typename ChunkSizes, bool Canonical = false,
+    fisk::CanonicalValidity Validity = fisk::CanonicalValidity::kBothStrands, typename Collect
 >
 inline void check_spaced_fw_rc_chunked_oracle(
     Collect const& collect, std::vector<std::vector<std::string>> const& mask_sets,
@@ -697,7 +836,9 @@ inline void check_spaced_fw_rc_chunked_oracle(
 ) {
     for (auto const& mask_strings : mask_sets) {
         for (auto const& seq : seqs) {
-            auto const expected = oracle_spaced_fw_rc_events<E, L>(seq, mask_strings, Checked);
+            auto const expected = oracle_spaced_chunked_events<E, L, Checked, Canonical, Validity>(
+                seq, mask_strings
+            );
             for_each_spaced_fw_rc_chunk_size(ChunkSizes{}, [&](auto chunk_size) {
                 constexpr std::size_t ChunkSize = decltype(chunk_size)::value;
                 if (fisk_testing::detail::current_test_failed()) {
@@ -706,7 +847,7 @@ inline void check_spaced_fw_rc_chunked_oracle(
                 for (auto const& run : collect.template operator()<E, L, ChunkSize>(
                     seq, mask_strings
                 )) {
-                    check_spaced_fw_rc_events(run, expected);
+                    check_spaced_chunked_events(run, expected);
                 }
             });
         }
@@ -890,13 +1031,17 @@ inline void check_spaced_fw_rc_chunked_forward_unchanged(
 }
 
 // Checks `collect` with the default chunk size `ChunkSize` on a sequence longer than one chunk
-// against the oracle, with each set of masks of `mask_sets`: checked, with invalid characters
-// around the end of the first chunk, at positions that each window across it keeps and skips.
-template <fisk::Encoding E, fisk::Layout L, bool Checked, std::size_t ChunkSize, typename Collect>
+// against the oracle, or with `Canonical`, that of the canonical functions with `Validity`, with
+// each set of masks of `mask_sets`: checked, with invalid characters around the end of the first
+// chunk, at positions that each window across it keeps and skips.
+template <
+    fisk::Encoding E, fisk::Layout L, bool Checked, std::size_t ChunkSize, bool Canonical = false,
+    fisk::CanonicalValidity Validity = fisk::CanonicalValidity::kBothStrands, typename Collect
+>
 inline void check_spaced_fw_rc_chunked_default(
     Collect const& collect, std::vector<std::vector<std::string>> const& mask_sets
 ) {
-    fisk::Splitmix64 rng(14203);
+    fisk::Splitmix64 rng(Canonical ? 14233 : 14203);
     std::string seq = random_sequence(rng, ChunkSize + 200);
     if constexpr (Checked) {
         inject_invalid(seq, rng, 0.001, kHandPickedInvalid);
@@ -910,23 +1055,29 @@ inline void check_spaced_fw_rc_chunked_default(
         if (fisk_testing::detail::current_test_failed()) {
             return;
         }
-        auto const expected = oracle_spaced_fw_rc_events<E, L>(seq, mask_strings, Checked);
+        auto const expected = oracle_spaced_chunked_events<E, L, Checked, Canonical, Validity>(
+            seq, mask_strings
+        );
         for (auto const& run : collect.template operator()<E, L, ChunkSize>(seq, mask_strings)) {
-            check_spaced_fw_rc_events(run, expected);
+            check_spaced_chunked_events(run, expected);
         }
     }
 }
 
 // Checks a nested call of the functions of `Family` for unchecked or checked input, `Checked`,
-// with masks of `MaxSpan`, with a chunk size of 32: a run with the thread-local buffers on one
-// sequence has a callback that runs the function with buffers of its own on another sequence at
-// each call, as the overloads that take them allow. Both runs have to give the calls of the oracle:
-// a nested run that wrote into the thread-local buffers would change those of the outer run, as it
-// reads them. Checked, the sequences have invalid characters.
-template <typename Family, bool Checked, std::size_t MaxSpan, fisk::Encoding E, fisk::Layout L>
+// or with `Canonical`, of its canonical functions with `Validity`, with masks of `MaxSpan`, with a
+// chunk size of 32: a run with the thread-local buffers on one sequence has a callback that runs
+// the function with buffers of its own on another sequence at each call, as the overloads that
+// take them allow. Both runs have to give the calls of the oracle: a nested run that wrote into
+// the thread-local buffers would change those of the outer run, as it reads them. Checked, the
+// sequences have invalid characters.
+template <
+    typename Family, bool Checked, std::size_t MaxSpan, fisk::Encoding E, fisk::Layout L,
+    bool Canonical = false, fisk::CanonicalValidity Validity = fisk::CanonicalValidity::kBothStrands
+>
 inline void check_spaced_fw_rc_chunked_nested(std::vector<std::string> const& mask_strings)
 {
-    fisk::Splitmix64 rng(14204);
+    fisk::Splitmix64 rng(Canonical ? 14234 : 14204);
     std::string outer_seq = random_sequence(rng, 150);
     std::string inner_seq = random_sequence(rng, 100);
     if constexpr (Checked) {
@@ -938,7 +1089,12 @@ inline void check_spaced_fw_rc_chunked_nested(std::vector<std::string> const& ma
     auto const masks = Family::convert(fisk::make_spaced_kmer_masks<L, MaxSpan>(mask_strings));
     std::size_t const span_k = mask_strings.front().size();
     std::size_t const n = mask_strings.size();
-    auto const inner_expected = oracle_spaced_fw_rc_events<E, L>(inner_seq, mask_strings, Checked);
+    auto const outer_expected = oracle_spaced_chunked_events<E, L, Checked, Canonical, Validity>(
+        outer_seq, mask_strings
+    );
+    auto const inner_expected = oracle_spaced_chunked_events<E, L, Checked, Canonical, Validity>(
+        inner_seq, mask_strings
+    );
     FwRcChunkedBuffers<E, L, Checked, Family::kPacked> buffers;
     buffers.fill(rng);
     with_fw_rc_mask_span(masks, [&](auto mask_span) {
@@ -950,8 +1106,8 @@ inline void check_spaced_fw_rc_chunked_nested(std::vector<std::string> const& ma
                 return;
             }
             buffers.apply([&](auto&... b) {
-                check_spaced_fw_rc_events(
-                    collect_fw_rc_chunked_run<Family, E, L, 32, Checked, 0>(
+                check_spaced_chunked_events(
+                    collect_fw_rc_chunked_run<Family, E, L, 32, Checked, 0, Canonical, Validity>(
                         inner, mask_span, n, inner_seq.size() - span_k + 1, b...
                     ),
                     inner_expected
@@ -959,29 +1115,41 @@ inline void check_spaced_fw_rc_chunked_nested(std::vector<std::string> const& ma
             });
             ++inner_runs;
         };
-        std::vector<SpacedFwRcEvent> events;
+        auto const run = [&](auto const& callback) {
+            if constexpr (Canonical) {
+                Family::template canonical<E, L, 32, Checked, Validity>(
+                    outer, mask_span, callback
+                );
+            } else {
+                Family::template run<E, L, 32, Checked>(outer, mask_span, callback);
+            }
+        };
+        std::vector<std::conditional_t<Canonical, SpacedEvent, SpacedFwRcEvent>> events;
         if constexpr (Family::kSimd) {
             using Simd = typename Family::Simd;
             SpacedFwRcVectorRun vectors;
             vectors.next_pos.assign(n, 0);
             vectors.positions = outer_seq.size() - span_k + 1;
-            using Callback = SpacedFwRcVectorCollector<Simd, E, L, Checked>;
-            Family::template run<E, L, 32, Checked>(
-                outer, mask_span,
-                SpacedFwRcNestingCallback<Callback, decltype(nested)>{{&vectors}, &nested}
-            );
-            events = std::move(vectors.events);
+            using Callback = std::conditional_t<
+                Canonical, SpacedCanonicalVectorCollector<Simd, E, L, Checked>,
+                SpacedFwRcVectorCollector<Simd, E, L, Checked>
+            >;
+            run(SpacedFwRcNestingCallback<Callback, decltype(nested)>{{&vectors}, &nested});
+            if constexpr (Canonical) {
+                for (auto const& e : vectors.events) {
+                    events.push_back({e.pos, e.mask_idx, e.fw_value});
+                }
+            } else {
+                events = std::move(vectors.events);
+            }
             sort_spaced_events_by_position(events);
         } else {
-            using Callback = SpacedFwRcCollector<E, L, Checked>;
-            Family::template run<E, L, 32, Checked>(
-                outer, mask_span,
-                SpacedFwRcNestingCallback<Callback, decltype(nested)>{{&events}, &nested}
-            );
+            using Callback = std::conditional_t<
+                Canonical, ChunkedSpacedEventCollector<E, L>, SpacedFwRcCollector<E, L, Checked>
+            >;
+            run(SpacedFwRcNestingCallback<Callback, decltype(nested)>{{&events}, &nested});
         }
-        check_spaced_fw_rc_events(
-            events, oracle_spaced_fw_rc_events<E, L>(outer_seq, mask_strings, Checked)
-        );
+        check_spaced_chunked_events(events, outer_expected);
         EXPECT_TRUE(outer_calls > 0);
         EXPECT_EQ(inner_runs, outer_calls);
     });
@@ -1115,11 +1283,15 @@ inline void check_spaced_fw_rc_chunked_wide()
     check_spaced_fw_rc_chunked_nested<Family, Checked, MaxSpan, E, L>({singles.front()});
 }
 
-// Checks that the functions of `Family` for unchecked or checked input, `Checked`, reject spans
-// outside of [1, MaxSpan] and masks of different spans, through the overload for a single mask and
-// for a set of masks, with the thread-local buffers and with buffers of their own, see
+// Checks that the functions of `Family` for unchecked or checked input, `Checked`, or with
+// `Canonical`, its canonical functions with `Validity`, reject spans outside of [1, MaxSpan] and
+// masks of different spans, through the overload for a single mask and for a set of masks, with
+// the thread-local buffers and with buffers of their own, see
 // check_spaced_ascii_chunked_error_contract() (spaced_kmer_extract/common.hpp).
-template <typename Family, bool Checked, std::size_t MaxSpan>
+template <
+    typename Family, bool Checked, std::size_t MaxSpan, bool Canonical = false,
+    fisk::CanonicalValidity Validity = fisk::CanonicalValidity::kBothStrands
+>
 inline void check_spaced_fw_rc_chunked_throws()
 {
     constexpr fisk::Encoding E = fisk::Encoding::kACGT;
@@ -1135,14 +1307,14 @@ inline void check_spaced_fw_rc_chunked_throws()
         >::count;
         std::size_t const positions = 0;
         EXPECT_THROW(
-            (collect_fw_rc_chunked_run<Family, E, L, 32, Checked, 0>(
+            (collect_fw_rc_chunked_run<Family, E, L, 32, Checked, 0, Canonical, Validity>(
                 input, mask_or_masks, n, positions
             )),
             std::invalid_argument
         );
         buffers.apply([&](auto&... b) {
             EXPECT_THROW(
-                (collect_fw_rc_chunked_run<Family, E, L, 32, Checked, 0>(
+                (collect_fw_rc_chunked_run<Family, E, L, 32, Checked, 0, Canonical, Validity>(
                     input, mask_or_masks, n, positions, b...
                 )),
                 std::invalid_argument

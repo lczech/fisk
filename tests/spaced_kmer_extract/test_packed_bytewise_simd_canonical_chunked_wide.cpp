@@ -54,7 +54,7 @@ TEST(SpacedKmerExtractPackedBytewiseCanonicalChunked, CheckedEitherStrandWideAvx
 
 TEST(SpacedKmerExtractPackedBytewiseCanonicalChunked, ErrorContractSimd)
 {
-    check_spaced_canonical_chunked_throws<
-        SimdFamily<SimdScalar>, false, CanonicalValidity::kBothStrands, 128
+    check_spaced_fw_rc_chunked_throws<
+        SimdFamily<SimdScalar>, false, 128, true, CanonicalValidity::kBothStrands
     >();
 }
