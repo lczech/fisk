@@ -34,11 +34,13 @@ using GenomeSweepPacked
 
 // The estimate on packed input, each defined in its own translation unit (var_*.cpp), as the
 // estimate on ASCII input in for_each_scaling/.
-std::uint64_t run_var_kmer_packed(GenomeSweepPacked const& seq, SinkBuffer& sink_buffer);
-std::uint64_t run_var_kmer_packed_vectors(GenomeSweepPacked const& seq, SinkBuffer& sink_buffer);
-std::uint64_t run_var_spaced_kmer_packed(
+std::uint64_t run_var_kmer_packed_checked(GenomeSweepPacked const& seq, SinkBuffer& sink_buffer);
+std::uint64_t run_var_kmer_packed_checked_vectors(
+    GenomeSweepPacked const& seq, SinkBuffer& sink_buffer
+);
+std::uint64_t run_var_spaced_kmer_packed_checked(
     GenomeSweepPacked const& seq, ScalingMaskForms const& mask_forms, SinkBuffer& sink_buffer
 );
-std::uint64_t run_var_spaced_kmer_packed_vectors(
+std::uint64_t run_var_spaced_kmer_packed_checked_vectors(
     GenomeSweepPacked const& seq, ScalingMaskForms const& mask_forms, SinkBuffer& sink_buffer
 );

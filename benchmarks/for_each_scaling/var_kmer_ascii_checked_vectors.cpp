@@ -4,7 +4,7 @@
 #include "for_each_scaling/bench.hpp"
 #include "for_each_scaling/variant.hpp"
 
-std::uint64_t run_var_kmer_checked_vectors(std::string_view seq, SinkBuffer& sink_buffer)
+std::uint64_t run_var_kmer_ascii_checked_vectors(std::string_view seq, SinkBuffer& sink_buffer)
 {
     return run_scaling_kmer</*Vectors=*/true, fisk::InputCheck::kChecked>(seq, sink_buffer);
 }

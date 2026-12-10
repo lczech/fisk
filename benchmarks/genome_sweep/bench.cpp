@@ -102,12 +102,14 @@ void bench_genome_sweep(
             sequences,
             bench(
                 "for_each_kmer_scalars",
-                [&](InputSequence const& seq) { return run_var_kmer_checked(seq, sink_buffer); }
+                [&](InputSequence const& seq) {
+                    return run_var_kmer_ascii_checked(seq, sink_buffer);
+                }
             ),
             bench(
                 "for_each_kmer_vectors",
                 [&](InputSequence const& seq) {
-                    return run_var_kmer_checked_vectors(seq, sink_buffer);
+                    return run_var_kmer_ascii_checked_vectors(seq, sink_buffer);
                 }
             ),
             bench(
@@ -245,12 +247,14 @@ void bench_genome_sweep(
             packed,
             bench(
                 "for_each_kmer_scalars",
-                [&](GenomeSweepPacked const& seq) { return run_var_kmer_packed(seq, sink_buffer); }
+                [&](GenomeSweepPacked const& seq) {
+                    return run_var_kmer_packed_checked(seq, sink_buffer);
+                }
             ),
             bench(
                 "for_each_kmer_vectors",
                 [&](GenomeSweepPacked const& seq) {
-                    return run_var_kmer_packed_vectors(seq, sink_buffer);
+                    return run_var_kmer_packed_checked_vectors(seq, sink_buffer);
                 }
             ),
             bench(
@@ -393,13 +397,13 @@ void bench_genome_sweep(
             bench(
                 "for_each_spaced_kmer_scalars",
                 [&](InputSequence const& seq) {
-                    return run_var_spaced_kmer_checked(seq, mask_forms, sink_buffer);
+                    return run_var_spaced_kmer_ascii_checked(seq, mask_forms, sink_buffer);
                 }
             ),
             bench(
                 "for_each_spaced_kmer_vectors",
                 [&](InputSequence const& seq) {
-                    return run_var_spaced_kmer_checked_vectors(seq, mask_forms, sink_buffer);
+                    return run_var_spaced_kmer_ascii_checked_vectors(seq, mask_forms, sink_buffer);
                 }
             ),
             #if defined(FISK_HAS_BMI2)
@@ -605,13 +609,13 @@ void bench_genome_sweep(
             bench(
                 "for_each_spaced_kmer_scalars",
                 [&](GenomeSweepPacked const& seq) {
-                    return run_var_spaced_kmer_packed(seq, mask_forms, sink_buffer);
+                    return run_var_spaced_kmer_packed_checked(seq, mask_forms, sink_buffer);
                 }
             ),
             bench(
                 "for_each_spaced_kmer_vectors",
                 [&](GenomeSweepPacked const& seq) {
-                    return run_var_spaced_kmer_packed_vectors(seq, mask_forms, sink_buffer);
+                    return run_var_spaced_kmer_packed_checked_vectors(seq, mask_forms, sink_buffer);
                 }
             ),
             #if defined(FISK_HAS_BMI2)
