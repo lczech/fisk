@@ -11,10 +11,12 @@
 
 using namespace fisk;
 
-// The functions for the spaced k-mers of both strands of ascii_chunked_scalar.hpp and ascii_chunked_simd.hpp
-// with buffers that have not been used before, see check_spaced_fw_rc_chunked_fresh_buffers()
-// (spaced_kmer_extract/chunked_fw_rc_common.hpp): the scalar functions with the bit loop, and the
-// SIMD functions of each arch with the butterfly kernel, unchecked in kMSB and checked in kLSB.
+// The functions for the spaced k-mers of both strands of ascii_chunked_scalar.hpp and
+// ascii_chunked_simd.hpp with buffers that have not been used before, see
+// check_spaced_fw_rc_chunked_fresh_buffers() (spaced_kmer_extract/chunked_fw_rc_common.hpp): the
+// scalar functions with the bit loop, and the SIMD functions of each arch with the butterfly
+// kernel, unchecked in kMSB and checked in kLSB, and the scalar functions also checked in kLSB for
+// a span above 32.
 
 // =================================================================================================
 //     Helpers
@@ -37,6 +39,13 @@ using SimdFamily = FwRcAsciiSimdFamily<BitExtractKernelButterfly<Simd>>;
 TEST(SpacedKmerExtractAsciiChunkedFwRcFreshBuffers, Scalar)
 {
     check_family<FwRcAsciiScalarFamily<BitExtractBitLoop>>();
+}
+
+TEST(SpacedKmerExtractAsciiChunkedFwRcFreshBuffers, ScalarWide)
+{
+    check_spaced_fw_rc_chunked_fresh_buffers_all<
+        FwRcAsciiScalarFamily<BitExtractBitLoop>, true, Layout::kLSB, true
+    >();
 }
 
 TEST(SpacedKmerExtractAsciiChunkedFwRcFreshBuffers, SimdScalar)

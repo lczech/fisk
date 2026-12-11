@@ -1162,7 +1162,8 @@ inline void check_spaced_fw_rc_chunked_nested(std::vector<std::string> const& ma
 // `ChunkSize`, once with new buffers of FwRcChunkedBuffers, which have to hold the last chunk
 // after, and once on a new thread with the thread-local buffers of that thread, against the
 // oracle, on sequences of the lengths `32 * m - 1`, `32 * m`, and `32 * m + 1` for `m` in [1, 4],
-// checked with invalid characters, through the overload for a std::span of masks with `mask_idx`.
+// and of as many windows, around the ends of the chunks, checked with invalid characters, through
+// the overload for a std::span of masks with `mask_idx`.
 template <
     typename Family, bool Checked, std::size_t MaxSpan, fisk::Encoding E, fisk::Layout L,
     std::size_t ChunkSize
@@ -1174,56 +1175,56 @@ inline void check_spaced_fw_rc_chunked_fresh_buffers(std::vector<std::string> co
     std::size_t const span_k = mask_strings.front().size();
     std::size_t const n = mask_strings.size();
     for (std::size_t m = 1; m <= 4; ++m) {
-        for (std::size_t const len : {32 * m - 1, 32 * m, 32 * m + 1}) {
-            if (fisk_testing::detail::current_test_failed()) {
-                return;
-            }
-            std::string seq = random_sequence(rng, len);
-            if constexpr (Checked) {
-                inject_invalid(seq, rng, 0.03, kHandPickedInvalid);
-            }
-            auto const expected = oracle_spaced_fw_rc_events<E, L>(seq, mask_strings, Checked);
-            std::size_t const positions = len < span_k ? 0 : len - span_k + 1;
-            auto const& input = Family::template input<E, L, Checked>(seq);
-            with_fw_rc_mask_span(masks, [&](auto mask_span) {
-                FwRcChunkedBuffers<E, L, Checked, Family::kPacked> buffers;
-                buffers.apply([&](auto&... b) {
-                    check_spaced_fw_rc_events(
-                        collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 0>(
-                            input, mask_span, n, positions, b...
-                        ),
-                        expected
-                    );
+        for (std::size_t const windows : {32 * m - 1, 32 * m, 32 * m + 1}) {
+            for (std::size_t const len : {windows, windows + span_k - 1}) {
+                if (fisk_testing::detail::current_test_failed()) {
+                    return;
+                }
+                std::string seq = random_sequence(rng, len);
+                if constexpr (Checked) {
+                    inject_invalid(seq, rng, 0.03, kHandPickedInvalid);
+                }
+                auto const expected = oracle_spaced_fw_rc_events<E, L>(seq, mask_strings, Checked);
+                std::size_t const positions = len < span_k ? 0 : len - span_k + 1;
+                auto const& input = Family::template input<E, L, Checked>(seq);
+                with_fw_rc_mask_span(masks, [&](auto mask_span) {
+                    FwRcChunkedBuffers<E, L, Checked, Family::kPacked> buffers;
+                    buffers.apply([&](auto&... b) {
+                        check_spaced_fw_rc_events(
+                            collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 0>(
+                                input, mask_span, n, positions, b...
+                            ),
+                            expected
+                        );
+                    });
+                    buffers.template check<ChunkSize>(seq, span_k);
+                    std::vector<SpacedFwRcEvent> events;
+                    std::thread([&] {
+                        events = collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 0>(
+                            input, mask_span, n, positions
+                        );
+                    }).join();
+                    check_spaced_fw_rc_events(events, expected);
                 });
-                buffers.template check<ChunkSize>(seq, span_k);
-                std::vector<SpacedFwRcEvent> events;
-                std::thread([&] {
-                    events = collect_fw_rc_chunked_run<Family, E, L, ChunkSize, Checked, 0>(
-                        input, mask_span, n, positions
-                    );
-                }).join();
-                check_spaced_fw_rc_events(events, expected);
-            });
+            }
         }
     }
 }
 
 // The checks above with chunks of 32, 64, and 96 nucleotides, with ACGT in `L`, for a set of two
-// masks.
-template <typename Family, bool Checked, fisk::Layout L>
+// masks, or with `Wide`, for a mask of span 57 alone, of two pieces, whose loops read words of the
+// leading pieces as well.
+template <typename Family, bool Checked, fisk::Layout L, bool Wide = false>
 inline void check_spaced_fw_rc_chunked_fresh_buffers_all()
 {
     constexpr fisk::Encoding E = fisk::Encoding::kACGT;
-    std::vector<std::string> const mask_strings = {"1101011", "1110011"};
-    check_spaced_fw_rc_chunked_fresh_buffers<Family, Checked, kNarrowMaxSpan, E, L, 32>(
-        mask_strings
-    );
-    check_spaced_fw_rc_chunked_fresh_buffers<Family, Checked, kNarrowMaxSpan, E, L, 64>(
-        mask_strings
-    );
-    check_spaced_fw_rc_chunked_fresh_buffers<Family, Checked, kNarrowMaxSpan, E, L, 96>(
-        mask_strings
-    );
+    constexpr std::size_t MaxSpan = Wide ? 128 : kNarrowMaxSpan;
+    std::vector<std::string> const mask_strings = Wide
+        ? std::vector<std::string>{std::string("1101011").append(43, '0').append("1110011")}
+        : std::vector<std::string>{"1101011", "1110011"};
+    check_spaced_fw_rc_chunked_fresh_buffers<Family, Checked, MaxSpan, E, L, 32>(mask_strings);
+    check_spaced_fw_rc_chunked_fresh_buffers<Family, Checked, MaxSpan, E, L, 64>(mask_strings);
+    check_spaced_fw_rc_chunked_fresh_buffers<Family, Checked, MaxSpan, E, L, 96>(mask_strings);
 }
 
 // Checks the functions of `Family` for unchecked or checked input, `Checked`, with `E` in `L`, for
