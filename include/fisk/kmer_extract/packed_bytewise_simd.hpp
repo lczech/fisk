@@ -316,9 +316,12 @@ inline void for_each_kmer_packed_bytewise_simd_narrow_width(
     auto const emit_ = packed_bytewise_simd_emit<Simd>(seq, k, emit);
 
     // Right shift that moves the k-mer at position `local` of a starting byte to the low bits, for
-    // the codes of Layout `X`.
+    // the codes of Layout `X`. `X` is passed as a std::integral_constant, not as a template
+    // parameter, as Clang 13 fails on lambdas with template parameters that are called from nested
+    // lambdas.
     simd_vector const mask_v = Simd::broadcast(mask);
-    auto const counts_of_ = [&]<Layout X>() FISK_ALWAYS_INLINE_LAMBDA {
+    auto const counts_of_ = [&](auto x) FISK_ALWAYS_INLINE_LAMBDA {
+        constexpr Layout X = decltype(x)::value;
         // A conditional expression rather than `if constexpr`, for which GCC warns of a missing
         // return in a lambda within a generic lambda.
         static_assert(
@@ -331,7 +334,7 @@ inline void for_each_kmer_packed_bytewise_simd_narrow_width(
             }
         );
     };
-    auto const counts = counts_of_.template operator()<L>();
+    auto const counts = counts_of_(std::integral_constant<Layout, L>{});
 
     // For the k-mers of both strands, the codes of the complement buffer, and the counts of its
     // Layout. The counts are not computed otherwise: even unused, they change how the compilers lay
@@ -339,7 +342,7 @@ inline void for_each_kmer_packed_bytewise_simd_narrow_width(
     constexpr Layout Lc = complement_buffer_layout<L>;
     [[maybe_unused]] auto const rc_counts = [&] {
         if constexpr (PackedSequenceWithComplementType<Seq>) {
-            return counts_of_.template operator()<Lc>();
+            return counts_of_(std::integral_constant<Layout, Lc>{});
         } else {
             return 0;
         }
@@ -490,10 +493,11 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
     }
 
     // Vector `i` of a step of Layout `X`, from the `words` of its starting bytes and the words
-    // `next_words` of the next step.
-    auto const kmers_ = [&]<Layout X>(
-        simd_vector words, simd_vector next_words, std::size_t i
+    // `next_words` of the next step. `X` is passed as in the narrow-width loop.
+    auto const kmers_ = [&](
+        auto x, simd_vector words, simd_vector next_words, std::size_t i
     ) FISK_ALWAYS_INLINE_LAMBDA {
+        constexpr Layout X = decltype(x)::value;
         // Without shifts per lane, the first vector has position 0 of the starting bytes
         // in all lanes, where the words hold the whole k-mer already.
         bool const whole = !SimdArchWithLaneShifts<Simd> && i == 0;
@@ -542,11 +546,11 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
         emit_packed_bytewise_simd_step<Simd>(4 * b, [&](std::size_t i) FISK_ALWAYS_INLINE_LAMBDA {
             if constexpr (PackedSequenceWithComplementType<Seq>) {
                 return SimdVectorSet<Simd, 2>{{
-                    kmers_.template operator()<L>(words, next, i),
-                    kmers_.template operator()<Lc>(rc_words, rc_next, i)
+                    kmers_(std::integral_constant<Layout, L>{}, words, next, i),
+                    kmers_(std::integral_constant<Layout, Lc>{}, rc_words, rc_next, i)
                 }};
             } else {
-                return kmers_.template operator()<L>(words, next, i);
+                return kmers_(std::integral_constant<Layout, L>{}, words, next, i);
             }
         }, validity_at, emit_);
     };

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 #include "fisk/core/cast.hpp"
 #include "fisk/util/intrinsics.hpp"
@@ -83,10 +84,10 @@ inline void invoke_kmer_callback_if_valid(
 }
 
 // The steps of the loops below over all bytes in which a k-mer of length `K` starts, see
-// run_packed_bytewise_blocks(). `kmers_at(p, b)`, with a Layout `X` as its template argument,
-// gives the 4 k-mers that start in byte `b` of the codes `p` of Layout `X`, in the order of their
-// positions. Each step emits those of the codes of `seq` that are valid by `validity_at`, see
-// run_packed_bytewise_blocks().
+// run_packed_bytewise_blocks(). `kmers_at(x, p, b)`, with a Layout `X` as the
+// std::integral_constant `x`, gives the 4 k-mers that start in byte `b` of the codes `p` of Layout
+// `X`, in the order of their positions. Each step emits those of the codes of `seq` that are valid
+// by `validity_at`, see run_packed_bytewise_blocks().
 //
 // For the k-mers of both strands, see PackedSequenceWithComplementType
 // (sequence_pack/complement.hpp), each step also reads the complement buffer at the same byte, in
@@ -145,9 +146,11 @@ inline void run_packed_bytewise_scalar_steps(Seq const& seq, Func& func, KmersAt
     // One step: the k-mers that start in byte `b`, and for both strands, those of the complement
     // buffer at the same byte.
     auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
-        auto const v = kmers_at.template operator()<L>(codes, b);
+        auto const v = kmers_at(std::integral_constant<Layout, L>{}, codes, b);
         if constexpr (PackedSequenceWithComplementType<Seq>) {
-            auto const r = kmers_at.template operator()<complement_buffer_layout<L>>(rc_codes, b);
+            auto const r = kmers_at(
+                std::integral_constant<Layout, complement_buffer_layout<L>>{}, rc_codes, b
+            );
             emit_(b, validity_at, v, r);
         } else {
             emit_(b, validity_at, v);
@@ -185,10 +188,13 @@ inline void for_each_kmer_packed_bytewise_scalar_narrow_width(Seq const& seq, Fu
     std::uint64_t const mask = width_mask(K);
 
     // The 4 k-mers that start in byte `b` of the codes `p` of Layout `X`, from one 8-byte load,
-    // each shifted to the low bits and masked.
-    auto const kmers_at_ = [&]<Layout X>(
-        std::uint8_t const* p, std::size_t b
+    // each shifted to the low bits and masked. `X` is passed as a std::integral_constant, not as a
+    // template parameter, as Clang 13 fails on lambdas with template parameters that are called
+    // from nested lambdas.
+    auto const kmers_at_ = [&](
+        auto x, std::uint8_t const* p, std::size_t b
     ) FISK_ALWAYS_INLINE_LAMBDA {
+        constexpr Layout X = decltype(x)::value;
         std::uint64_t word = load_packed_word<X>(p + b);
         std::array<std::uint64_t, 4> v;
         if constexpr (X == Layout::kMSB) {
@@ -255,10 +261,12 @@ inline void for_each_kmer_packed_bytewise_scalar_full_width(Seq const& seq, Func
     std::uint64_t const mask = width_mask(K);
 
     // The 4 k-mers that start in byte `b` of the codes `p` of Layout `X`, from an 8-byte load and
-    // the byte after it, combined by kmer_packed_bytewise_boundary_window().
-    auto const kmers_at_ = [&]<Layout X>(
-        std::uint8_t const* p, std::size_t b
+    // the byte after it, combined by kmer_packed_bytewise_boundary_window(). `X` is passed as in
+    // the narrow-width loop.
+    auto const kmers_at_ = [&](
+        auto x, std::uint8_t const* p, std::size_t b
     ) FISK_ALWAYS_INLINE_LAMBDA {
+        constexpr Layout X = decltype(x)::value;
         std::uint64_t const word = load_packed_word<X>(p + b);
         std::uint64_t const ninth = p[b + 8];
         std::uint64_t hi;
