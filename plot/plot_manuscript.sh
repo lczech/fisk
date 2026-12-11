@@ -135,6 +135,23 @@ build_file_args for_each_kmer.csv for_each_spaced_kmer_single.csv
 figure M-fe ./plot/plot_genome_sweep.py "${args[@]}" \
   --title "Through for_each_kmer() and for_each_spaced_kmer(), checked, k = 31 and one mask of W22L31 at a time"
 
+# M-rc: canonical k-mers from ASCII, checked, one k-mer per call: for_each_kmer_canonical() and
+# for_each_spaced_kmer_canonical(), with the default algorithm of each run, against the ways to get
+# them without these functions, see benchmarks/README.md; k-mers above and spaced k-mers below (the
+# mean over the masks of W22L31, one at a time), with the reverse complement of each k-mer and of
+# each spaced k-mer as one. The spaced k-mers have no k, which their panel leaves out of the
+# filters. For one column of a page, each panel with its own y-range and the height of the lower
+# panel of M-sp.
+build_file_args for_each_kmer_canonical.csv for_each_spaced_kmer_canonical.csv
+CANONICAL="for_each_kmer_canonical_ascii_checked_+for_each_spaced_kmer_canonical_ascii_checked_"
+figure M-rc ./plot/plot_bars_per_cpu.py --mode main "${args[@]}" --column --arrange column \
+  --panel-height 4.2 --own-y-range \
+  --suite for_each_kmer_canonical --panel-title "k-mers, k = 31" \
+  --suite for_each_spaced_kmer_canonical --panel-title "Spaced k-mers, one mask of W22L31" \
+  --case-filter k=31 --case-filter callback=scalars --default-algorithm "fisk=${CANONICAL}" \
+  --variants "rolling_both_strands,rc_per_kmer,by_hand,two_passes" \
+  --merge "RC of each\nk-mer=rc_per_kmer+by_hand" --title "Canonical k-mers from ASCII, checked"
+
 # M-sp: spaced k-mers from ASCII, checked, with the default algorithm of for_each_spaced_kmer() on
 # each CPU: above, all masks of W22L31 at once, per position, with a line at one pass per mask, and
 # below, over the span of one mask.

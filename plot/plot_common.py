@@ -1009,6 +1009,12 @@ BENCHMARK_RENAMES = {
     "MISSH_col"                 : "MISSH col",
     "MISSH_col_parallel"        : "MISSH col parallel",
     "MISSH_row"                 : "MISSH row",
+    # The ways to get the canonical k-mers and spaced k-mers without the canonical functions, see
+    # benchmarks/rc_baselines.hpp.
+    "rolling_both_strands"      : "Rolling,\nboth strands",
+    "rc_per_kmer"               : "RC of each\nk-mer",
+    "by_hand"                   : "RC of each\nspaced k-mer",
+    "two_passes"                : "Two passes",
 }
 
 # The words of the parts of the variant names, per slot of the naming scheme, in the order of the

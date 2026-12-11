@@ -76,6 +76,7 @@ def load_one(
     raw_label: str | None = None,
     plot_benchmarks: set[str] | None = None,
     suffixes: dict[str, str] | None = None,
+    prefixes: tuple[str, ...] = (),
 ) -> pd.DataFrame:
     # All cases: the fixed point and --mark-other pick the rows below.
     if Path(csv_path).parent.name == DUOHASH_FOLDER:
@@ -97,8 +98,9 @@ def load_one(
     if suffixes:
         df["benchmark"] = df["benchmark"] + df["suite"].map(suffixes).fillna("")
 
+    # The variants to plot, and those of the `prefixes` of --default-algorithm.
     if plot_benchmarks is not None:
-        df = df[df["benchmark"].isin(plot_benchmarks)]
+        df = df[df["benchmark"].isin(plot_benchmarks) | df["benchmark"].str.startswith(prefixes)]
 
     return df
 
@@ -125,10 +127,11 @@ def series_sort_key(series_name: str) -> tuple[int, int, str]:
     return (p_idx, c_idx, series_name)
 
 
-def parse_merge(text: str) -> tuple[str, list[str]]:
-    """A --merge argument, LABEL=A+B. A "\\n" in the label breaks the line."""
+def parse_merge(text: str, least: int = 2) -> tuple[str, list[str]]:
+    """A --merge argument, LABEL=A+B, of at least `least` names. A "\\n" in the label breaks the
+    line."""
     label, _, names = text.replace("\\n", "\n").partition("=")
-    if not label or len(names.split("+")) < 2:
+    if not label or not all(names.split("+")) or len(names.split("+")) < least:
         raise argparse.ArgumentTypeError(f"not LABEL=A+B: {text!r}")
     return label, names.split("+")
 
@@ -160,7 +163,7 @@ def nice_tick_step(ymax: float, target_ticks: int = 10) -> float:
 
 
 def apply_case_filters(
-    df: pd.DataFrame, filters: list[str], defaults: list[str] | None = None
+    df: pd.DataFrame, filters: list[str], defaults: list[str] | None = None, other_fields=()
 ) -> pd.DataFrame:
     """
     Filter rows by fields parsed out of the "case" column (e.g. "layout=msb;k=17" -> fields
@@ -171,6 +174,9 @@ def apply_case_filters(
 
     Each default is "key=value", used for rows whose case lacks that field, e.g. result files from
     before the field was recorded, so that filtering on it does not drop them.
+
+    A filter on a field of `other_fields` that `df` lacks is left out, such as k in the panel of a
+    suite of spaced k-mers next to one of k-mers; a field of neither stops, as a typo would.
     """
     if not filters:
         return df
@@ -187,6 +193,8 @@ def apply_case_filters(
         if not m:
             raise SystemExit(f"Invalid --case-filter {f!r}, expected e.g. 'k<=29' or 'layout=msb'")
         key, op, val = m.group(1), m.group(2), m.group(3)
+        if key not in df.columns and key in other_fields:
+            continue
         if key not in df.columns:
             case_keys = sorted(set(df.columns) - {"suite", "case", "benchmark", "ns_per_op"})
             raise SystemExit(f"--case-filter key {key!r} not found in case fields: {case_keys}")
@@ -250,6 +258,11 @@ def main(argv=None) -> None:
         "--panel-height", type=float, default=None,
         help="Height of a panel in inches, without the labels of the variants (default: 4.6, or 5 "
              "with horizontal labels).",
+    )
+    ap.add_argument(
+        "--own-y-range", action="store_true",
+        help="Give each panel of several --suite its own range of the y-axis, from its values "
+             "(default: one range for the panels of each unit). Excludes --y-min and --y-max.",
     )
     ap.add_argument(
         "--width", type=float, default=None,
@@ -330,6 +343,14 @@ def main(argv=None) -> None:
              "(repeatable).",
     )
     ap.add_argument(
+        "--default-algorithm", default=None, type=lambda text: parse_merge(text, least=1),
+        metavar="LABEL=PREFIX+PREFIX",
+        help="Show the default algorithm of each run first, with the label: the one variant whose "
+             "name starts with one of the PREFIXes, as the rows of the suites of the wrappers name "
+             "it, such as for_each_kmer_canonical_ascii_checked_ (see for_each_time() in "
+             "plot_common.py), also with --variants, none of which it may match.",
+    )
+    ap.add_argument(
         "--short-labels", action="store_true",
         help="Label the variants with what they differ in, see short_label(), horizontally, in a "
              "figure of a fixed size, whose axes are at the same place in all such figures.",
@@ -385,7 +406,14 @@ def main(argv=None) -> None:
         require_distinct_runs(group)
 
     suffixes = dict(args.suite_suffix)
-    dfs = [load_one(f, plot_benchmarks=plot_benchmarks, suffixes=suffixes) for f in files]
+    default = args.default_algorithm[1] if args.default_algorithm else []
+    # A prefix that matches a variant of the figure, such as a baseline, picks the wrong row.
+    if chosen and any(name.startswith(tuple(default)) for name in chosen):
+        ap.error("A prefix of --default-algorithm matches a variant of --variants")
+    dfs = [
+        load_one(f, plot_benchmarks=plot_benchmarks, suffixes=suffixes, prefixes=tuple(default))
+        for f in files
+    ]
     df = pd.concat(dfs, ignore_index=True)
 
     required_cols = {"suite", "case", "benchmark", "ns_per_op", "platform", "compiler"}
@@ -397,12 +425,17 @@ def main(argv=None) -> None:
     suites = args.suite or [None]
     if args.panel_title and len(args.panel_title) != len(suites):
         ap.error("Give one --panel-title per --suite")
+    if args.own_y_range and (args.y_min is not None or args.y_max is not None):
+        ap.error("--own-y-range excludes --y-min and --y-max")
     available = set(df["suite"].astype(str))
     for s in [*suites, *suffixes]:
         if s is not None and s not in available:
             raise SystemExit(f"No rows for suite='{s}'. Available suites: {sorted(available)}")
     if args.suite:
         df = df[df["suite"].isin(args.suite)]
+    # The case fields of the panels, each of which a --case-filter needs in one panel at least, see
+    # apply_case_filters().
+    case_fields = {key for case in df["case"].dropna() for key in parse_case(str(case))}
     # One k-mer per call, except with --variants: figures show one callback form, see
     # callback_form().
     if args.variants is None:
@@ -426,7 +459,7 @@ def main(argv=None) -> None:
         `filters`, which are applied, and that of --prefer-case, which is chosen per variant."""
         keep = set(keep) | {case_key(f) for f in filters} | ({preferred} if preferred else set())
         rows = at_fixed_point(rows, keep=keep)
-        rows = apply_case_filters(rows, filters, args.case_default)
+        rows = apply_case_filters(rows, filters, args.case_default, case_fields)
         group = ("platform", "compiler")
         if preferred:
             rows = prefer_case(rows, args.prefer_case, group=group)
@@ -448,8 +481,8 @@ def main(argv=None) -> None:
             require_callback_form(rows, "scalars")
         runs = list(dict.fromkeys(rows["raw_label"]))
         check_variants(
-            args.variants, {r: set(rows.loc[rows["raw_label"] == r, "benchmark"]) for r in runs},
-            benchmark_label,
+            args.variants,
+            {r: set(rows.loc[rows["raw_label"] == r, "benchmark"]) for r in runs}, benchmark_label,
         )
         rows = rows.copy()
 
@@ -472,6 +505,17 @@ def main(argv=None) -> None:
             rows = rows.drop(group.index[~np.array(keep)])
             rows["benchmark"] = rows["benchmark"].replace(dict.fromkeys(members[1:], members[0]))
             labels[members[0]] = text
+
+        # The default algorithm of each run, the one variant with a prefix of --default-algorithm,
+        # under the name of the first prefix.
+        if default:
+            group = rows[rows["benchmark"].str.startswith(tuple(default))]
+            for run in runs:
+                found = sorted(set(group.loc[group["raw_label"] == run, "benchmark"]))
+                if len(found) != 1:
+                    raise SystemExit(f"{run}: expected one variant of {default}, got {found}")
+            rows.loc[group.index, "benchmark"] = default[0]
+            labels[default[0]] = args.default_algorithm[0]
 
         # The Neon variants at the place of their SSE2 ones, see arch_slot(), where both are there:
         # no CPU has both, and both are 128 bits wide.
@@ -500,7 +544,7 @@ def main(argv=None) -> None:
 
         pivot = aggregate(rows)
         # Stable orders: the variants as given, the series by platform, then compiler.
-        order = [arch_slot(b) for b in chosen or BENCHMARK_ORDER]
+        order = [arch_slot(b) for b in [*default[:1], *(chosen or BENCHMARK_ORDER)]]
         benchmark_order = [b for b in dict.fromkeys(order) if b in pivot.index]
         benchmark_order += [b for b in pivot.index if b not in benchmark_order]
         pivot = pivot.reindex(index=benchmark_order,
@@ -533,17 +577,17 @@ def main(argv=None) -> None:
     # --------------------------------------
 
     # Auto-scale from the data of the panels of each unit, which share their y-range (such as those
-    # of DuoHash, per spaced k-mer with one mask and per position with all masks, have one each),
-    # unless explicitly overridden -- --y-max is also what sets a shared ceiling across a family of
-    # separate per-CPU/per-suite invocations (driven from the shell wrapper scripts), which is when
-    # the truncation ("torn bar") mechanism below can actually fire; by default nothing exceeds its
-    # own auto-computed ceiling so it stays dormant. Each panel has its limits as "y_min", "y_lim",
-    # and "y_max", the height up to which its bars are drawn.
+    # of DuoHash, per spaced k-mer with one mask and per position with all masks, have one each), or
+    # of each panel with --own-y-range, unless explicitly overridden -- --y-max is also what sets a
+    # shared ceiling across a family of separate per-CPU/per-suite invocations (driven from the
+    # shell wrapper scripts), which is when the truncation ("torn bar") mechanism below can actually
+    # fire; by default nothing exceeds its own auto-computed ceiling so it stays dormant. Each panel
+    # has its limits as "y_min", "y_lim", and "y_max", the height up to which its bars are drawn.
     units = {}
     for p in panels:
         p["ylabel"] = ylabel_for_unit(args.unit, p["suite"])
         units.setdefault(p["ylabel"], []).append(p)
-    for group in units.values():
+    for group in [[p] for p in panels] if args.own_y_range else units.values():
         values = np.concatenate([
             part.values.flatten() for p in group for part in (p["pivot"], p["ends"], p["others"])
             if part is not None
@@ -702,8 +746,9 @@ def main(argv=None) -> None:
                              **spacing)
         else:
             figure_title(fig, title)
-        fit_bar_labels(fig, [[ax for ax, p in zip(axes, panels) if p["ylabel"] == unit]
-                             for unit in units], args.y_max)
+        fit_bar_labels(fig, None if args.own_y_range else [
+            [ax for ax, p in zip(axes, panels) if p["ylabel"] == unit] for unit in units
+        ], args.y_max)
         fit_ylabels(fig)
     else:
         ax = axes[0]
