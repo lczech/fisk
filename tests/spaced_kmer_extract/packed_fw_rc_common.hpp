@@ -980,6 +980,44 @@ inline void check_spaced_fw_rc_ranges(
     }
 }
 
+// Checks `collect` against the oracle at the last step of the scalar loop of both strands, whose
+// steps cover 8 bytes when a word of Layout kMSB rolls over their bytes, such as for kLSB that of
+// the rc tail, see packed_bytewise_scalar.hpp: with a mask of span 31, of one piece, and of span
+// 57, of two pieces, alone and in a set of three, on sequences of 1 to 64 windows, so that the
+// last step ends at each of its 32 positions, after no whole step or after one, checked with
+// invalid characters. The codes after the length of the sequence and of its complement buffer are
+// set, see with_fw_rc_view(), so that the words of the last step hold codes that are not zero past
+// the last window.
+template <fisk::Encoding E, fisk::Layout L, bool Checked, typename Collect>
+inline void check_spaced_fw_rc_step_ends(Collect const& collect)
+{
+    fisk::Splitmix64 rng(14108);
+    for (std::size_t const span_k : std::initializer_list<std::size_t>{31, 57}) {
+        std::size_t const weight = span_k > 32 ? 24 : 0;
+        std::vector<std::vector<std::string>> const mask_sets = {
+            {random_fw_rc_mask(rng, span_k, weight)},
+            {
+                random_fw_rc_mask(rng, span_k, weight), random_fw_rc_mask(rng, span_k, weight),
+                random_fw_rc_mask(rng, span_k, weight)
+            }
+        };
+        for (std::size_t windows = 1; windows <= 64; ++windows) {
+            std::string seq = random_sequence(rng, span_k - 1 + windows);
+            if constexpr (Checked) {
+                inject_invalid(seq, rng, 0.02, kHandPickedInvalid);
+            }
+            for (auto const& mask_strings : mask_sets) {
+                auto const expected = oracle_spaced_fw_rc_events<E, L>(seq, mask_strings, Checked);
+                with_fw_rc_view<E, L, Checked>(seq, 0, true, [&](auto const& view, auto&) {
+                    for (auto const& run : collect(view, mask_strings)) {
+                        check_spaced_fw_rc_events(run, expected);
+                    }
+                });
+            }
+        }
+    }
+}
+
 // Checks the loops with the sets of 5 and 6 masks of fw_rc_many_mask_sets() against the oracle,
 // unchecked or checked, under the conventions of `E` and `L`, through a std::span of fixed size
 // with `mask_idx`: the SIMD loop with the kernel `Kernel`, or the scalar loop with the bit loop for

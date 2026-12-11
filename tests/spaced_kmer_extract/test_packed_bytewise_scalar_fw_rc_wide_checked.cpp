@@ -76,6 +76,11 @@ TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, CheckedWideCompiledPieces)
     );
 }
 
+TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, CheckedStepEndsLsb)
+{
+    check_spaced_fw_rc_step_ends<Encoding::kACGT, Layout::kLSB, true>(fw_rc);
+}
+
 TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, CheckedWideNStressMsb)
 {
     check_spaced_fw_rc_n_stress<Encoding::kACGT, Layout::kMSB>(
