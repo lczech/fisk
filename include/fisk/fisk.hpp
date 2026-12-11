@@ -48,6 +48,7 @@
 #include "fisk/kmer_extract/ascii_chunked.hpp"
 #include "fisk/kmer_extract/packed_bytewise_scalar.hpp"
 #include "fisk/kmer_extract/packed_bytewise_simd.hpp"
+#include "fisk/kmer_extract/packed_chunked.hpp"
 #include "fisk/kmer_extract/packed_rolling_scalar.hpp"
 
 // Spaced k-mer extraction

@@ -15,9 +15,9 @@
 #include "fisk/core/kmer_spaced.hpp"
 #include "fisk/core/types.hpp"
 #include "fisk/simd/scalar.hpp"
-#include "fisk/kmer_extract/ascii_chunked.hpp"
 #include "fisk/kmer_extract/internal.hpp"
 #include "fisk/kmer_extract/packed_bytewise_simd.hpp"
+#include "fisk/kmer_extract/packed_chunked.hpp"
 #include "fisk/sequence_pack/complement.hpp"
 #include "fisk/spaced_kmer_extract/ascii_rolling_simd.hpp"
 #include "fisk/spaced_kmer_extract/internal.hpp"
@@ -70,7 +70,7 @@ namespace fisk {
 // start `(local + tail) % 4` into their byte, start in the byte after the first one for some of
 // the lanes. Each such piece hence loads the words of both bytes, and takes those of each lane from
 // the one where the piece of the lane starts. The functions of both strands below run the loop
-// chunk by chunk, see for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp).
+// chunk by chunk, see for_each_packed_chunk_with_complement() (kmer_extract/packed_chunked.hpp).
 // The canonical functions below run those, and call back with the vectors of the canonical spaced
 // k-mers, see spaced_kmer_canonical_vector_callback() (core/kmer_callback.hpp).
 

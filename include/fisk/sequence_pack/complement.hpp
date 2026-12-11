@@ -293,7 +293,7 @@ private:
  * zeros there, see run_packed_bytewise_blocks() (kmer_extract/internal.hpp), unless they test no
  * start after the length. A range hence has to end at the end of the sequence, or with its starts
  * in whole blocks of 32 starts of these loops, as the chunks of
- * for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp) do. sequence() is the
+ * for_each_packed_chunk_with_complement() (kmer_extract/packed_chunked.hpp) do. sequence() is the
  * range without the validity bits.
  */
 template <Encoding E, Layout L>

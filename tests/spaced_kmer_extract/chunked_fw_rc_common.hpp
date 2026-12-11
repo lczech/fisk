@@ -42,10 +42,11 @@
 // =================================================================================================
 
 // The functions for the spaced k-mers of both strands run the loops of both strands, see
-// packed_fw_rc_common.hpp, chunk by chunk, see kmer_extract/ascii_chunked.hpp: from ASCII input on
-// each packed chunk with its complement buffer, and from packed input on the ranges of the
-// sequence, which read its codes and validity bits in place. The chunks overlap by the span of the
-// masks minus one. The checks take the functions under test as a callable `collect`, called as
+// packed_fw_rc_common.hpp, chunk by chunk, see kmer_extract/ascii_chunked.hpp and
+// packed_chunked.hpp: from ASCII input on each packed chunk with its complement buffer, and from
+// packed input on the ranges of the sequence, which read its codes and validity bits in place.
+// The chunks overlap by the span of the masks minus one. The checks take the functions under test
+// as a callable `collect`, called as
 // `collect.template operator()<E, L, ChunkSize>(seq, mask_strings)` with an ASCII sequence `seq`,
 // which packs it for the functions that take packed input, runs the functions once for each of
 // their callback forms and overloads, and returns the calls of each run, see FwRcChunkedCollect.

@@ -13,8 +13,8 @@
 #include "fisk/core/kmer_callback.hpp"
 #include "fisk/core/kmer_spaced.hpp"
 #include "fisk/core/types.hpp"
-#include "fisk/kmer_extract/ascii_chunked.hpp"
 #include "fisk/kmer_extract/internal.hpp"
+#include "fisk/kmer_extract/packed_chunked.hpp"
 #include "fisk/sequence_pack/complement.hpp"
 #include "fisk/spaced_kmer_extract/internal.hpp"
 #include "fisk/spaced_kmer_extract/mask.hpp"
@@ -74,7 +74,7 @@ namespace fisk {
 // their word. Checked, the rc spaced k-mer is valid if the positions that it keeps are, see
 // SpacedKmerRcValidity, and the spaced k-mers of a position are emitted where at least one strand
 // is valid, with the StrandValidity of both. The functions of both strands below run the loop chunk
-// by chunk, see for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp).
+// by chunk, see for_each_packed_chunk_with_complement() (kmer_extract/packed_chunked.hpp).
 // The canonical functions below run those, and call back with the canonical spaced k-mer of each
 // pair, see spaced_kmer_canonical_callback() (core/kmer_callback.hpp).
 
@@ -778,7 +778,7 @@ namespace detail {
  * for_each_spaced_kmer_fw_rc_packed_checked_bytewise_scalar() below.
  *
  * Runs the loop of both strands on `seq` chunk by chunk, see
- * for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp), with `span_k` the
+ * for_each_packed_chunk_with_complement() (kmer_extract/packed_chunked.hpp), with `span_k` the
  * common span of the masks, so that the chunks overlap by `span_k - 1` nucleotides, and with
  * validity bits, with the SpacedKmerRcValidity of each mask, see with_spaced_kmer_rc_validity()
  * (mask.hpp), computed here, or given as `precomputed`, as for_each_spaced_kmer_fw_rc()

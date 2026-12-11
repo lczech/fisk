@@ -21,6 +21,7 @@
 #include "fisk/core/types.hpp"
 #include "fisk/kmer_extract/ascii_chunked.hpp"
 #include "fisk/kmer_extract/packed_bytewise_scalar.hpp"
+#include "fisk/kmer_extract/packed_chunked.hpp"
 #include "fisk/sequence_pack/complement.hpp"
 #include "fisk/sequence_pack/pack_sequence.hpp"
 #include "fisk/sequence_pack/word_encoder.hpp"
@@ -1176,12 +1177,12 @@ inline void check_fw_rc_throws(Collect const& collect)
 // =================================================================================================
 
 // The functions for the k-mers of both strands run the fw_rc loops chunk by chunk, see
-// kmer_extract/ascii_chunked.hpp: from ASCII input on each packed chunk with its complement
-// buffer, and from packed input on the ranges of the sequence. The checks take the function under
-// test as a callable `collect`, called as `collect.template operator()<E, L, ChunkSize>(seq, k)`
-// with an ASCII sequence `seq`, which packs it, for the functions that take packed input, runs the
-// function once for each of its callback forms, and returns the output of each run. The expected
-// k-mers come from the oracle, as above.
+// kmer_extract/ascii_chunked.hpp and packed_chunked.hpp: from ASCII input on each packed chunk
+// with its complement buffer, and from packed input on the ranges of the sequence. The checks
+// take the function under test as a callable `collect`, called as
+// `collect.template operator()<E, L, ChunkSize>(seq, k)` with an ASCII sequence `seq`, which packs
+// it, for the functions that take packed input, runs the function once for each of its callback
+// forms, and returns the output of each run. The expected k-mers come from the oracle, as above.
 
 // -------------------------------------------------------------------------------------------------
 //     Helpers

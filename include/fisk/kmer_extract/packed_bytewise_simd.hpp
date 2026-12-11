@@ -14,8 +14,8 @@
 #include "fisk/simd/simd.hpp"
 #include "fisk/simd/avx2.hpp"
 #include "fisk/core/types.hpp"
-#include "fisk/kmer_extract/ascii_chunked.hpp"
 #include "fisk/kmer_extract/internal.hpp"
+#include "fisk/kmer_extract/packed_chunked.hpp"
 #include "fisk/sequence_pack/complement.hpp"
 
 namespace fisk {
@@ -42,7 +42,7 @@ namespace fisk {
 // (sequence_pack/complement.hpp), which detail::for_each_kmer_fw_rc_packed_bytewise_simd() hands
 // on as pairs of vectors. for_each_kmer_fw_rc_packed_unchecked_bytewise_simd() and
 // for_each_kmer_fw_rc_packed_checked_bytewise_simd() run it chunk by chunk, see
-// for_each_packed_chunk_with_complement() (kmer_extract/ascii_chunked.hpp).
+// for_each_packed_chunk_with_complement() (kmer_extract/packed_chunked.hpp).
 // for_each_kmer_canonical_packed_unchecked_bytewise_simd() and
 // for_each_kmer_canonical_packed_checked_bytewise_simd() run those, and call back with the vectors
 // of the canonical k-mers, see kmer_canonical_vector_callback() (core/kmer_callback.hpp).
