@@ -5,7 +5,8 @@ result tables of the benchmarks.
 
 All values come from the results with the barrier sink, except where noted, at the fixed point of
 plot_common.py (k = 31, ACGT, LSB, the mask set W22L31), with the mean over the cases left, which
-are the masks of the single-mask suites. Values are rounded only where they are written out. The
+are the masks of the single-mask suites. The values of all masks of a set at once are per position,
+see read_results_csv(). Values are rounded only where they are written out. The
 variants to choose from are declared below: "fastest" is the fastest variant, the fastest of the
 loops of for_each_kmer() and for_each_spaced_kmer() with every SIMD arch (these functions themselves
 have only one arch, see CandidateSimdArchs), as a direct call of the loop, and nothing else is
@@ -450,7 +451,8 @@ def picks_table(directories, form, inp="ascii"):
     per_call = "one SIMD vector of k-mers" if form == "vectors" else "one k-mer"
     source = "from packed input" if inp == "packed" else "from ASCII"
     caption = (
-        f"Throughput in G (spaced) k-mers/s with {per_call} per call, {source}, checked, LSB "
+        f"Throughput in G (spaced) k-mers/s, and in G positions/s for all masks at once, with "
+        f"{per_call} per call, {source}, checked, LSB "
         f"layout, barrier mode; {'S-pp' if inp == 'packed' else 'S-pf'} draws those of the CPUs "
         "of the figures. The default algorithm is the one that for_each_kmer() or "
         "for_each_spaced_kmer() runs, which is its estimate of the fastest one: the first one in a "
@@ -459,7 +461,7 @@ def picks_table(directories, form, inp="ascii"):
         "of the loops of for_each_kmer() and for_each_spaced_kmer() as a direct call, with all "
         "SIMD widths, also those that these functions do not use, as they have one only; it can "
         "be the default algorithm itself. The spaced k-mers are of the mask set W22L31, one mask "
-        "at a time (the mean over its masks), or all of its masks per position. Each throughput "
+        "at a time (the mean over its masks), or all of its masks at once. Each throughput "
         "is 1 / the time, which is the best of 5 repeats. "
     )
     if form == "vectors":
@@ -565,7 +567,8 @@ def genome_positions(directory):
 def genome_time(directory, kind, inp, form="scalars"):
     """The time of one row of the genome sweep, by its kind (see CASE_FIELDS), input, and callback
     `form`: of for_each_kmer() or for_each_spaced_kmer() with the default algorithm, per (spaced)
-    k-mer, or of the packing ("pack"), per nucleotide, which has no form."""
+    k-mer, or per position for all masks at once, or of the packing ("pack"), per nucleotide, which
+    has no form."""
     df = table(directory, "genome_sweep")
     fields = df["case"].map(lambda c: parse_case(str(c)))
     name = (
@@ -604,8 +607,8 @@ def genome_table(directories):
     ] + [Column("pack_g_per_s", "G nucleotides/s", "packing, checked", ".2f")]
     caption = (
         "Throughput of for_each_kmer() and for_each_spaced_kmer() on the human genome in "
-        f"G (spaced) k-mers/s, k = {FIXED_POINT['k']}, and the first mask of W22L31 and all of "
-        f"its {masks} masks per position (per spaced k-mer), from ASCII and from packed input, "
+        f"G (spaced) k-mers/s, k = {FIXED_POINT['k']}, and the first mask of W22L31, and in "
+        f"G positions/s for all of its {masks} masks at once, from ASCII and from packed input, "
         "with one k-mer per call and with SIMD vectors, checked, LSB layout, barrier mode, with "
         "the default algorithm of each run; and of the checked packing of the genome, the packed "
         "input of these functions, in G nucleotides/s. S-ge draws the k-mers and one mask, of the "
@@ -616,9 +619,9 @@ def genome_table(directories):
 
 def duohash_rows(directories):
     """One row per run and number of masks (single, multi): the fastest DuoHash method and its time
-    per spaced k-mer, and the time of for_each_spaced_kmer() with one spaced k-mer per call, see
-    wrapper_time(), in both modes of S-dr; runs without DuoHash results are left out, with a
-    note."""
+    per spaced k-mer, or per position for all masks, and the time of for_each_spaced_kmer() with
+    one spaced k-mer per call, see wrapper_time(), in both modes of S-dr; runs without DuoHash
+    results are left out, with a note."""
     rows = []
     for directory in sorted_runs(directories):
         path = Path(directory).parent / DUOHASH_FOLDER / "best_of_3.csv"
@@ -697,14 +700,16 @@ def duohash_table(directories):
         Column("ratio_write", "write", "fisk / DuoHash", ".1f"),
     ]
     caption = (
-        "Throughput in G spaced k-mers/s, mask set W22L31, from ASCII, unchecked, LSB layout. The "
+        "Throughput in G spaced k-mers/s with one mask, and in G positions/s with all masks at "
+        "once, mask set W22L31, from ASCII, unchecked, LSB layout. The "
         "DuoHash method is the fastest of those of S-dh in the run, as its "
         "repository has them (built with its flags, -O3 without -march; the best of 3 runs), and "
         "fisk is measured through for_each_spaced_kmer(), which runs its default algorithm, with "
         "one spaced k-mer per call. With one mask, both use the "
         "first mask of the set, not the mean over its masks as in S-pf. The DuoHash benchmark of "
         "our fork uses random reads of 150 bases, and its methods allocate and store all results "
-        "per read; its times are converted from input bases to spaced k-mers. As DuoHash stores "
+        "per read; its times are converted from input bases to spaced k-mers, and to positions "
+        "with all masks. As DuoHash stores "
         "its results, and fisk passes them to a callback, the write mode, where the callback "
         "stores the k-mers, is the closest comparison. All other figures and tables of the "
         "extraction show the barrier mode only, except S-pm and S-tm, which compare the modes. "
@@ -800,7 +805,7 @@ def detail_table(directories, name, suite, title, encoding, layout, form):
     if suite.endswith("_single"):
         parameters.append("one mask at a time, 1 / the mean time over the masks of W22L31")
     elif suite.endswith("_multi"):
-        parameters.append(f"the {masks} masks of W22L31")
+        parameters.append(f"all {masks} masks of W22L31 at once")
     parameters += conditions + (["barrier mode"] if form else [])
     caption = (
         f"Throughput in G {noun}/s, {', '.join(parameters)}; the best of 5 repeats. {DETAIL_NOTE}"
@@ -843,7 +848,7 @@ TABLES_README = """# Tables
 
 Summaries of the benchmark results, one table per CSV file, as `plot/plot_manuscript.sh` makes them from the results of all CPUs and compilers. The values have all their digits.
 
- - The detail tables, `S-td-*`, have one row per variant, CPU, and compiler, for those that the CPU runs: the `variant` by its name in the results, the time `ns` per item in nanoseconds, the best of the repeats (the mean over the masks for one mask at a time), and the throughput `g_per_s` in G items per second. Their names have the extraction, its input, the masks, the encoding where there are several, the layout, and the callback form: `scalars` for one k-mer per call, and `vectors` for one SIMD vector of k-mers per call, where the scalar variants call back with one k-mer at a time as well; the packing has no callback.
+ - The detail tables, `S-td-*`, have one row per variant, CPU, and compiler, for those that the CPU runs: the `variant` by its name in the results, the time `ns` per item in nanoseconds (per position for all masks of a set at once), the best of the repeats (the mean over the masks for one mask at a time), and the throughput `g_per_s` in G items per second. Their names have the extraction, its input, the masks, the encoding where there are several, the layout, and the callback form: `scalars` for one k-mer per call, and `vectors` for one SIMD vector of k-mers per call, where the scalar variants call back with one k-mer at a time as well; the packing has no callback.
  - The other tables have one row per CPU and compiler (and number of masks), or, `S-tm`, per range of k and mode. Columns that end in `_g_per_s` and `_ns` are throughputs and times, and `default` and `fastest` name the variants by their labels, which are the algorithm, the encoder or extractor, and the instruction set. The times of the `default` algorithm are measured through `for_each_kmer()` or `for_each_spaced_kmer()`, those of the `fastest` variant as a direct call of its loop. In `S-tm`, `geomean` and `worst` are the slowdowns against the better of the two loops.
 
 """
@@ -992,7 +997,7 @@ def numbers(directories, all_directories):
     label = run_label
     # The figures of the direct calls of each block.
     titles = {"kmers": "S-ok", "single": "S-os", "multi": "S-om"}
-    nouns = {"kmers": "k-mers", "single": "spaced k-mers", "multi": "spaced k-mers"}
+    nouns = {"kmers": "k-mers", "single": "spaced k-mers", "multi": "positions"}
     masks_count = masks_per_position(directories, FIXED_POINT["mask_set"])
     what = {"kmers": f"k-mers, k = {FIXED_POINT['k']}",
             "single": "spaced k-mers, one mask (mean over the masks of W22L31)",
@@ -1050,15 +1055,14 @@ def numbers(directories, all_directories):
 
     # The time per position, for all masks together.
     values = {
-        label(d): masks_count
-        * single_value(d, BLOCKS["multi"], pick_variant(d, BLOCKS["multi"], "scalars"))
+        label(d): single_value(d, BLOCKS["multi"], pick_variant(d, BLOCKS["multi"], "scalars"))
         for d in directories
     }
     out.append(Number(
         "multi_position", f"Default algorithm, {conditions}",
         f"spaced k-mers, {masks_count} masks of W22L31, per position (all of its masks), one k-mer "
         "per call", "throughput", "positions", values, ["text only"],
-        [f"{BLOCKS['multi']}.csv: {masks_count} x the time of the default algorithm, {filters}"],
+        [f"{BLOCKS['multi']}.csv: the time of the default algorithm per position, {filters}"],
     ))
 
     # The weights of the mask sets of span 31, whose index is the field mask_set.
@@ -1110,7 +1114,8 @@ def numbers(directories, all_directories):
                 f"{'the first mask of the set' if masks == 'single' else f'{masks_count} masks'}, "
                 f"{mode} mode",
                 "ratio", "", values, ["S-dr"],
-                ["DuoHash/best_of_3.csv: fastest of the methods at W22L31, per spaced k-mer",
+                ["DuoHash/best_of_3.csv: fastest of the methods at W22L31, per "
+                 f"{'spaced k-mer' if masks == 'single' else 'position'}",
                  wrapper_source(suite, "scalars", mode, fixed)],
             ))
 
@@ -1381,14 +1386,23 @@ def spaced_numbers(directories, all_directories):
     titles = {"single": "one mask (mean over the masks of W22L31)",
               "multi": f"{masks} masks of W22L31 per position"}
 
+    # The time of the passes with one mask each, over the masks of W22L31, over that of all of
+    # them at once, per position.
+    values = {}
+    for d in sorted_runs(all_directories):
+        single = at_fixed_point(table(d, BLOCKS["single"]))
+        single = single[single["benchmark"] == pick_variant(d, BLOCKS["single"], "scalars")]
+        if len(single) != masks:
+            raise SystemExit(f"{d}: {len(single)} single masks in {BLOCKS['single']}.csv, "
+                             f"expected the {masks} masks of W22L31")
+        values[label(d)] = single["ns_per_op"].sum() / single_value(
+            d, BLOCKS["multi"], pick_variant(d, BLOCKS["multi"], "scalars")
+        )
     n = Number(
-        "multi_gain", group, f"throughput with {masks} masks per position over that with one mask "
-        "(mean over the masks of W22L31)", "ratio", "",
-        {label(d): single_value(d, BLOCKS["single"], pick_variant(d, BLOCKS["single"], "scalars"))
-         / single_value(d, BLOCKS["multi"], pick_variant(d, BLOCKS["multi"], "scalars"))
-         for d in sorted_runs(all_directories)},
-        ["M-sp", "S-os", "S-om"],
-        [f"{BLOCKS['single']}.csv / {BLOCKS['multi']}.csv: the default algorithm, {filters}"],
+        "multi_gain", group, f"throughput with {masks} masks at once over {masks} passes with one "
+        "mask each (the masks of W22L31)", "ratio", "", values, ["M-sp", "S-os", "S-om"],
+        [f"{BLOCKS['single']}.csv: the sum over the masks / {BLOCKS['multi']}.csv: per position, "
+         f"the default algorithm, {filters}"],
     )
     out += [n, *by_cpu(n)]
 
@@ -1444,11 +1458,13 @@ def spaced_numbers(directories, all_directories):
             summary="range" if ratio else "high",
         ))
 
-    # Bytewise PEXT in cycles per spaced k-mer, from packed input, unchecked.
-    for block in ("single", "multi"):
+    # Bytewise PEXT in cycles per spaced k-mer, the cost of one extraction, also with all masks at
+    # once, whose times are per position, from packed input, unchecked.
+    for block, per_mask in (("single", 1), ("multi", masks)):
         suite = f"spaced_kmer_extract_packed_unchecked_{block}"
         values = {
             label(d): single_value(d, suite, "bytewise_scalar_pext") * sys_info(d)["clock"]
+            / per_mask
             for d in sorted_runs(all_directories)
             if "bytewise_scalar_pext" in set(table(d, suite)["benchmark"])
         }
@@ -1866,15 +1882,18 @@ def duohash_numbers(directories, all_directories):
     out, label = [], run_label
     duohash = duohash_rows(all_directories)
     masks = masks_per_position(all_directories, FIXED_POINT["mask_set"])
-    group = "DuoHash, W22L31, from ASCII, unchecked, per spaced k-mer"
+    group = "DuoHash, W22L31, from ASCII, unchecked"
     titles = {"single": "the first mask of the set", "multi": f"{masks} masks"}
+    # The unit of each block: per spaced k-mer, or per position for all masks at once.
+    nouns = {"single": "spaced k-mers", "multi": "positions"}
     for method in ("ISSH", "naive"):
         for block in ("single", "multi"):
             n = Number(
                 f"duohash_method_{method.lower()}_{block}", group,
-                f"{benchmark_label(method)}, {titles[block]}", "throughput", "spaced k-mers",
+                f"{benchmark_label(method)}, {titles[block]}", "throughput", nouns[block],
                 duohash[duohash["masks"] == block].set_index("run")[f"{method}_ns"].to_dict(),
-                ["S-dh"], [f"DuoHash/best_of_3.csv: {method} at W22L31, per spaced k-mer"],
+                ["S-dh"], [f"DuoHash/best_of_3.csv: {method} at W22L31, per "
+                           f"{UNIT_NOUN_SINGULAR[nouns[block]]}"],
             )
             out += [n, *by_cpu(n)]
 
@@ -1903,7 +1922,8 @@ def duohash_numbers(directories, all_directories):
         for suffix, times, which, sources in (
             ("", {run: fastest[run] for run in figure_runs if run in fastest.index},
              f"the fastest DuoHash method, {titles[block]}",
-             ["DuoHash/best_of_3.csv: the fastest of the methods at W22L31, per spaced k-mer"]),
+             ["DuoHash/best_of_3.csv: the fastest of the methods at W22L31, per "
+              f"{UNIT_NOUN_SINGULAR[nouns[block]]}"]),
             ("_default", default, f"the default algorithm of fisk through "
              f"for_each_spaced_kmer(), {titles_fisk[block]} (from ASCII, checked, LSB layout, "
              "barrier mode)", [wrapper_source(BLOCKS[block], "scalars")]),

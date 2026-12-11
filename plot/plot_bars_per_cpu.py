@@ -532,28 +532,37 @@ def main(argv=None) -> None:
     #      Generate the plot
     # --------------------------------------
 
-    # Auto-scale from the data of all panels unless explicitly overridden -- --y-max is also what
-    # sets a shared ceiling across a family of separate per-CPU/per-suite invocations (driven from
-    # the shell wrapper scripts), which is when the truncation ("torn bar") mechanism below can
-    # actually fire; by default nothing exceeds its own auto-computed ceiling so it stays dormant.
-    values = np.concatenate([
-        part.values.flatten() for p in panels for part in (p["pivot"], p["ends"], p["others"])
-        if part is not None
-    ])
-    default_y_min, default_y_max = compute_axis_limits(values, args.scale)
-    YMIN = args.y_min if args.y_min is not None else default_y_min
-    if args.y_max is not None:
-        YLIM = args.y_max
-        # Reserve headroom above YMAX for the truncated-bar annotation text (see below); tuned
-        # originally for the ns/op scale (an explicit YLIM ~10) and kept proportional to YLIM so
-        # it degrades gracefully at other scales/units. Only reserved for an explicit --y-max: the
-        # auto-computed default already includes its own headroom (compute_axis_limits()) and
-        # nothing in the data exceeds it, so shrinking YMAX further here would truncate the
-        # tallest bar even though no ceiling was actually requested.
-        YMAX = 0.88 * YLIM if YLIM <= 20 else YLIM
-    else:
-        YLIM = default_y_max
-        YMAX = YLIM
+    # Auto-scale from the data of the panels of each unit, which share their y-range (such as those
+    # of DuoHash, per spaced k-mer with one mask and per position with all masks, have one each),
+    # unless explicitly overridden -- --y-max is also what sets a shared ceiling across a family of
+    # separate per-CPU/per-suite invocations (driven from the shell wrapper scripts), which is when
+    # the truncation ("torn bar") mechanism below can actually fire; by default nothing exceeds its
+    # own auto-computed ceiling so it stays dormant. Each panel has its limits as "y_min", "y_lim",
+    # and "y_max", the height up to which its bars are drawn.
+    units = {}
+    for p in panels:
+        p["ylabel"] = ylabel_for_unit(args.unit, p["suite"])
+        units.setdefault(p["ylabel"], []).append(p)
+    for group in units.values():
+        values = np.concatenate([
+            part.values.flatten() for p in group for part in (p["pivot"], p["ends"], p["others"])
+            if part is not None
+        ])
+        default_y_min, default_y_max = compute_axis_limits(values, args.scale)
+        for p in group:
+            p["y_min"] = args.y_min if args.y_min is not None else default_y_min
+            if args.y_max is not None:
+                p["y_lim"] = args.y_max
+                # Reserve headroom above y_max for the truncated-bar annotation text (see below);
+                # tuned originally for the ns/op scale (an explicit y_lim ~10) and kept
+                # proportional to y_lim so it degrades gracefully at other scales/units. Only
+                # reserved for an explicit --y-max: the auto-computed default already includes its
+                # own headroom (compute_axis_limits()) and nothing in the data exceeds it, so
+                # shrinking y_max further here would truncate the tallest bar even though no
+                # ceiling was actually requested.
+                p["y_max"] = 0.88 * p["y_lim"] if p["y_lim"] <= 20 else p["y_lim"]
+            else:
+                p["y_lim"] = p["y_max"] = default_y_max
 
     # The group of each variant has a bar for each of the series that have the variant, so that its
     # width depends on their number; the axis is in bars, with a gap between the groups.
@@ -603,15 +612,16 @@ def main(argv=None) -> None:
     series = list(dict.fromkeys(s for p in panels for s in p["pivot"].columns))
     series.sort(key=series_sort_key)
     names = platform_names(s.split(" | ", 1)[0] for s in series)
+    previous = None
     for ax, p in zip(axes, panels):
         pivot, ends, others, present = p["pivot"], p["ends"], p["others"], p["present"]
-        starts, benchmarks = p["starts"], p["pivot"].index.tolist()
+        starts, benchmarks, y_max = p["starts"], p["pivot"].index.tolist(), p["y_max"]
         for j, s in enumerate(pivot.columns):
             platform, compiler = s.split(" | ", 1)
             rows = np.flatnonzero(present[:, j])
             vals = pivot[s].values[rows]
             xpos = starts[rows] + present[rows, :j].sum(axis=1) * bar_w
-            plot_vals = [min(v, YMAX) for v in vals]
+            plot_vals = [min(v, y_max) for v in vals]
             bars = ax.bar(
                 xpos, plot_vals, width=bar_w,
                 color=color_for_platform(platform), hatch=hatch_for_compiler(compiler),
@@ -619,7 +629,7 @@ def main(argv=None) -> None:
             )
             if others is not None:
                 ax.hlines(
-                    [min(v, YMAX) for v in others[s].values[rows]], xpos - 0.45 * bar_w,
+                    [min(v, y_max) for v in others[s].values[rows]], xpos - 0.45 * bar_w,
                     xpos + 0.45 * bar_w, color="black", linewidth=1.6, zorder=6,
                 )
             for xi, row, v in zip(xpos, rows, vals):
@@ -629,14 +639,16 @@ def main(argv=None) -> None:
                         xi, v, yerr=[[v - low], [high - v]], fmt="none", ecolor="black",
                         elinewidth=0.8, capsize=2, zorder=4,
                     )
-                if pd.notna(v) and v <= YMAX:
+                if pd.notna(v) and v <= y_max:
                     label_bar(ax, xi, v, bar_w, outline=ends is not None)
-            draw_torn_bars(ax, xpos, vals, bars, YMAX)
+            draw_torn_bars(ax, xpos, vals, bars, y_max)
 
         if several and args.panel_title:
             ax.set_title(args.panel_title[axes.index(ax)])
-        if ax is axes[0] or args.arrange == "column":
-            ax.set_ylabel(ylabel_for_unit(args.unit, p["suite"]))
+        # Once in a row, and again where the unit changes.
+        if ax is axes[0] or args.arrange == "column" or p["ylabel"] != previous:
+            ax.set_ylabel(p["ylabel"])
+        previous = p["ylabel"]
         ax.set_xticks(p["x"])
         # In a column, the panels have the same variants, labeled under the lowest.
         if several and args.arrange == "column" and ax is not axes[-1]:
@@ -646,7 +658,7 @@ def main(argv=None) -> None:
         else:
             ax.set_xticklabels(p["labels"], rotation=45, ha="right")
         apply_yscale(ax, args.scale)
-        ax.set_ylim(YMIN, YLIM)
+        ax.set_ylim(p["y_min"], p["y_lim"])
         ax.grid(axis="y", linestyle="--", alpha=0.3)
         ax.set_xlim(-0.5 - gap / 2, p["extent"] - 0.5 - gap / 2)
 
@@ -690,7 +702,8 @@ def main(argv=None) -> None:
                              **spacing)
         else:
             figure_title(fig, title)
-        fit_bar_labels(fig, [axes], args.y_max)
+        fit_bar_labels(fig, [[ax for ax, p in zip(axes, panels) if p["ylabel"] == unit]
+                             for unit in units], args.y_max)
         fit_ylabels(fig)
     else:
         ax = axes[0]
@@ -721,7 +734,7 @@ def main(argv=None) -> None:
 
         lay_out()
         fit_bar_labels(fig, y_max=args.y_max)
-        top = YMAX if args.y_max is not None else ax.get_ylim()[1]
+        top = panels[0]["y_max"] if args.y_max is not None else ax.get_ylim()[1]
         if args.scale == "linear" and top <= 20:
             step = nice_tick_step(top)
             ax.set_yticks(np.arange(0, top * (1 + 1e-9), step))

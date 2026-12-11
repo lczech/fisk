@@ -376,15 +376,27 @@ DUOHASH_SUITES = {"single": "duohash_single", "multi": "duohash_multi"}
 DUOHASH_READ_LENGTH = 150
 
 
+def duohash_runs(path) -> list:
+    """The run folders of fisk next to the DuoHash table `path`, of each sink mode that the CPU and
+    compiler have, whose logs have the numbers of masks of the mask sets, as DuoHash has no log of
+    its own; stops without any."""
+    runs = [Path(path).parent.parent / sink for sink in SINKS]
+    runs = [run for run in runs if run.is_dir()]
+    if not runs:
+        raise SystemExit(f"{path}: no run of fisk next to it, whose log has the numbers of masks")
+    return runs
+
+
 def read_duohash_csv(path, runs=False) -> pd.DataFrame:
     """
     The rows of a DuoHash best_of_3.csv in the shape of the suites: its suites as in
     DUOHASH_SUITES, and the mask set of its case, such as "W22L31", as "mask_set=3;span=31", with
-    the index of DUOHASH_MASK_SETS. The times are per spaced k-mer, see below. The file has none of
-    the other columns of the suites. Stops on an unknown suite or mask set, and on a file that is
-    not a best_of_3.csv with the columns of scripts/duohash_best_of_3.py, each (suite, case,
-    benchmark) once and positive times. With `runs`, also one of its runs, run1.csv to run3.csv,
-    which have the same columns.
+    the index of DUOHASH_MASK_SETS. The times are per spaced k-mer with one mask, and per position
+    with all masks of the set, as in read_results_csv(), see below. The file has none of the other
+    columns of the suites. Stops on an unknown suite or mask set, and on a file that is not a
+    best_of_3.csv with the columns of scripts/duohash_best_of_3.py, each (suite, case, benchmark)
+    once and positive times. With `runs`, also one of its runs, run1.csv to run3.csv, which have
+    the same columns.
 
     The benchmark program of our fork divides its time by the number of input bases (and seeds),
     but a read of L bases has only L - span + 1 spaced k-mers per seed, which is what the suites of
@@ -392,8 +404,10 @@ def read_duohash_csv(path, runs=False) -> pd.DataFrame:
     span 31 and 1.42 for span 45: without the conversion, DuoHash would look faster than it is,
     and the figures and tables would compare times per different things. The conversion is exact,
     without a rerun, as all reads have the same length and all masks of a set the same span. The
-    unit is ours, not that of the DuoHash program, which reports total times only. All else in the
-    time stays: the reads are 150 bases, and the methods allocate and store all results per read.
+    times of all masks of a set are then multiplied by the number of its masks, from the logs of
+    the runs of fisk next to it, see duohash_runs(), which have the same mask sets. The unit is
+    ours, not that of the DuoHash program, which reports total times only. All else in the time
+    stays: the reads are 150 bases, and the methods allocate and store all results per read.
     """
     if Path(path).name != "best_of_3.csv" and not (
         runs and re.fullmatch(r"run[123]\.csv", Path(path).name)
@@ -412,6 +426,10 @@ def read_duohash_csv(path, runs=False) -> pd.DataFrame:
     df["suite"] = df["suite"].map(DUOHASH_SUITES)
     spans = df["case"].str.split("L").str[1].astype(int)
     df["ns_per_op"] *= DUOHASH_READ_LENGTH / (DUOHASH_READ_LENGTH - spans + 1)
+    multi = df["suite"] == DUOHASH_SUITES["multi"]
+    counts = {name: masks_per_position(duohash_runs(path), str(DUOHASH_MASK_SETS.index(name)))
+              for name in df.loc[multi, "case"].unique()}
+    df.loc[multi, "ns_per_op"] *= df.loc[multi, "case"].map(counts)
     df["case"] = df["case"].map(
         lambda name: f"mask_set={DUOHASH_MASK_SETS.index(name)};span={name.split('L')[1]}"
     )
@@ -669,6 +687,12 @@ def read_results_csv(path) -> pd.DataFrame:
     values; the sink of the folder of the file (sum, barrier, or write), or one of them for the
     whole file in another folder, such as those of the CI, and "none" for the NO_SINK_SUITES; the
     repeats of the suite; and positive times.
+
+    The rows of all masks of a set at once, which the benchmarks time per spaced k-mer, that is,
+    per mask and position, are per position here: their times are multiplied by the number of
+    masks of their set, from the log of the run, see masks_per_position(). These are the suites
+    with a mask_set field, and the rows of the genome sweep with kind=spaced_kmers_multi, which run
+    the single masks, the mask set of the FIXED_POINT.
     """
     path = Path(path)
     df = pd.read_csv(path)
@@ -730,6 +754,18 @@ def read_results_csv(path) -> pd.DataFrame:
     times = df[["ns_per_op", "ns_per_op_median", "ns_per_op_mean"]]
     if not (times > 0).all().all() or not (df["rounds"] > 0).all():
         fail("times or rounds that are not positive")
+
+    # The mask set of each row of all masks at once, see above, and None for the other rows.
+    if "mask_set" in expected:
+        sets = df["case"].map(lambda case: parse_case(case)["mask_set"])
+    elif suite == "genome_sweep":
+        sets = df["case"].map(lambda case: FIXED_POINT["mask_set"]
+                              if parse_case(case)["kind"] == "spaced_kmers_multi" else None)
+    else:
+        return df
+    multi = sets.notna()
+    counts = {s: masks_per_position([path], s) for s in sets[multi].unique()}
+    df.loc[multi, times.columns] = times[multi].mul(sets[multi].map(counts), axis=0)
     return df
 
 
@@ -1674,19 +1710,20 @@ BENCHMARK_COLORS.update(SEQUENCE_PACK_COLORS)
 
 # The unit of each suite: what one ns_per_op is per (see the .units_fn() of each suite in
 # benchmarks/*/bench.cpp), as the noun of its throughput, for the axis labels; the checked and
-# unchecked suite of a pair share theirs. The multi-mask suites are per spaced k-mer, that is, per
-# mask and position, as are the DuoHash ones, as read_duohash_csv() converts them.
+# unchecked suite of a pair share theirs. The multi-mask suites, which the benchmarks time per
+# spaced k-mer, that is, per mask and position, are per position, for all masks of the set at once,
+# as read_results_csv() converts them, as are the DuoHash ones, see read_duohash_csv().
 SUITE_UNIT_NOUN = {
     "bit_extract_blocks" : "bit extractions",
     "bit_extract_weights": "bit extractions",
     "char_encoder"       : "nucleotides",
     "for_each_kmer"      : "k-mers",
     "for_each_spaced_kmer_single": "spaced k-mers",
-    "for_each_spaced_kmer_multi" : "spaced k-mers",
+    "for_each_spaced_kmer_multi" : "positions",
     "for_each_scaling"   : "k-mers",
     "kmer_clark"         : "positions",
     "duohash_single"     : "spaced k-mers",
-    "duohash_multi"      : "spaced k-mers",
+    "duohash_multi"      : "positions",
 }
 for _check in ("checked", "unchecked"):
     SUITE_UNIT_NOUN[f"kmer_extract_ascii_{_check}"] = "k-mers"
@@ -1694,7 +1731,9 @@ for _check in ("checked", "unchecked"):
     SUITE_UNIT_NOUN[f"sequence_pack_{_check}"] = "nucleotides"
     for _input in ("ascii", "packed"):
         for _masks in ("single", "multi", "spans"):
-            SUITE_UNIT_NOUN[f"spaced_kmer_extract_{_input}_{_check}_{_masks}"] = "spaced k-mers"
+            SUITE_UNIT_NOUN[f"spaced_kmer_extract_{_input}_{_check}_{_masks}"] = (
+                "positions" if _masks == "multi" else "spaced k-mers"
+            )
 
 # The singular of each noun, for the time per unit: "Time per k-mer [ns]".
 UNIT_NOUN_SINGULAR = {
@@ -1859,8 +1898,7 @@ def suite_title(suite: str, paths=(), vary=(), form: str | None = None) -> str:
         field, over, mean = BIT_EXTRACT_FIELDS[suite]
         title += over if field in vary else mean
     if suite == "duohash_multi":
-        # DuoHash has no log of its own, and the masks of the runs of fisk next to it.
-        runs = [Path(p).parent.parent / "barrier" for p in paths]
+        runs = [run for p in paths for run in duohash_runs(p)]
         mask_set = FIXED_POINT["mask_set"]
         title += (f", {masks_per_position(runs, mask_set)} masks of "
                   f"{DUOHASH_MASK_SETS[int(mask_set)]}")
