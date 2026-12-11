@@ -377,7 +377,9 @@ private:
  * @brief Anything shaped like a PackedSequence: convention tags, packed codes and a length.
  *
  * The packed k-mer extraction is written against this, so that it takes both PackedSequence and
- * PackedSequenceWithValidity.
+ * PackedSequenceWithValidity. Its loops read whole words past the end of codes() without testing
+ * for it, so a type of its own needs, as PackedSequence has, `codes_padding` bytes after its codes
+ * that can be read. The concept cannot check that.
  */
 template <typename T>
 concept PackedSequenceType = requires(T const& seq) {
@@ -392,7 +394,9 @@ concept PackedSequenceType = requires(T const& seq) {
  * sequence without them.
  *
  * The internal loops of the packed k-mer extraction check the validity of the nucleotides of
- * these, and extract all k-mers of the others.
+ * these, and extract all k-mers of the others. They read whole words past the end of validity()
+ * as well, so a type of its own needs, as PackedSequenceWithValidity has, `validity_padding` bytes
+ * after its validity bits that can be read, see PackedSequenceType.
  */
 template <typename T>
 concept PackedSequenceWithValidityType = PackedSequenceType<T> && requires(T const& seq) {
