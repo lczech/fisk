@@ -189,8 +189,7 @@ def plot_across_cpus(entries, loaded, suite, args):
     plot_common.PRINT_WIDTH = COLUMN_PRINT_WIDTH
     if args.bars:
         fig, (bars, ax) = plt.subplots(
-            2, 1, figsize=(COLUMN_FIGURE_WIDTH, 7.4), height_ratios=(3.2, 4.2),
-            layout="constrained",
+            2, 1, figsize=(COLUMN_FIGURE_WIDTH, 2 * 4.2), layout="constrained",
         )
         draw_bars(bars, entries, args)
         ax.set_title(suite_detail(suite, [path for path, _ in entries]))
