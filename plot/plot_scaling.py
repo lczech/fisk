@@ -15,6 +15,9 @@ k-mer at a time is drawn bold with markers, the one with SIMD vectors thin and l
 --callback, only the lines of that callback are drawn, bold. The bold lines have crosses at the
 sizes of the data caches of their CPU.
 
+With --canonical, the series are those of for_each_kmer_canonical() and
+for_each_spaced_kmer_canonical() instead, which are checked only; otherwise their rows are left out.
+
 Usage examples:
   python plot/plot_scaling.py --file results/Intel_Core_7_240H/GCC_15/sum/for_each_scaling.csv \\
       --sink sum --out for_each_scaling.png
@@ -82,13 +85,14 @@ CALLBACKS = {
 }
 
 
-def load(csv_path: str) -> pd.DataFrame:
+def load(csv_path: str, canonical: bool = False) -> pd.DataFrame:
     """The rows of one CSV, with the series, algorithm, callback, and length of each; without the
-    rows of the canonical k-mers and spaced k-mers, which are not drawn here."""
+    rows of the canonical k-mers and spaced k-mers, or with `canonical` only those, in the series
+    of the forward ones."""
     df = read_results_csv(csv_path)
-    df = df[~df["benchmark"].str.contains("_canonical_")].copy()
+    df = df[df["benchmark"].str.contains("_canonical_") == canonical].copy()
     names = df["benchmark"].str.extract(
-        r"^for_each_(spaced_kmer|kmer)_ascii_(checked|unchecked)_(.*)$"
+        r"^for_each_(spaced_kmer|kmer)(?:_canonical)?_ascii_(checked|unchecked)_(.*)$"
     )
     unknown = sorted(df.loc[names[0].isna(), "benchmark"].unique())
     if unknown:
@@ -197,7 +201,7 @@ def plot_grid(df, keys, args, files):
             if df["length"].min() <= (1 << s) <= df["length"].max()
         ][::2]
         ax.set_xticks(ticks, [length_label(t) for t in ticks])
-        ax.set_title(SERIES[key][0])
+        ax.set_title(("canonical " if args.canonical else "") + SERIES[key][0])
         ax.grid(True, which="major", linestyle="--", alpha=0.5)
     for ax in axes.flat[len(keys):]:
         ax.set_visible(False)
@@ -247,6 +251,8 @@ def plot_grid(df, keys, args, files):
         legend["labels"] += ["one k-mer at a time", "with SIMD vectors"]
         legend["ncol"] += math.ceil(2 / rows)
     title = suite_title("for_each_scaling", form=args.callback)
+    if args.canonical:
+        title = f"Canonical {title}"
     title_and_legend(fig, title, **legend, handlelength=3)
     return fig
 
@@ -275,6 +281,11 @@ def main():
         help="With --grid: the callback to show (default: both)",
     )
     parser.add_argument(
+        "--canonical", action="store_true",
+        help="Draw the canonical functions instead of the forward ones, in the checked series "
+             "(with --series, kmer_checked or spaced_kmer_checked; with --grid, checked)",
+    )
+    parser.add_argument(
         "--min-length", type=int, default=1024,
         help="Shortest input length to show (default: 1024); shorter ones show mostly the fixed "
              "cost per call",
@@ -297,8 +308,10 @@ def main():
         parser.error("--series or --grid is required for several CSVs")
     if args.callback is not None and args.grid is None:
         parser.error("--callback is for --grid")
+    if args.canonical and (args.grid == "all" or "unchecked" in (args.series or "")):
+        parser.error("--canonical: the canonical functions are checked only")
 
-    df = pd.concat([load(f) for f in files], ignore_index=True)
+    df = pd.concat([load(f, args.canonical) for f in files], ignore_index=True)
     if args.series is not None:
         df = df[df["series"] == args.series]
     shortest = df["length"].min()
@@ -369,7 +382,8 @@ def main():
     axes[0].set_ylabel(ylabel_for_unit(
         args.unit, noun=nouns.pop() if len(nouns) == 1 else "k-mers and spaced k-mers"
     ))
-    figure_title(fig, SERIES[args.series][0] if across else platforms[0])
+    canonical = "canonical " if args.canonical else ""
+    figure_title(fig, canonical + SERIES[args.series][0] if across else platforms[0])
     if shortest < args.min_length:
         fig.text(
             0.5, 0.01, f"From {length_label(args.min_length)} nucleotides on; for shorter inputs, "

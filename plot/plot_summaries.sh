@@ -88,6 +88,8 @@ SUMMARIES=(
   "spaced_kmer_extract_packed_checked_multi supp,full"
   "spaced_kmer_extract_packed_checked_single supp,full"
   "kmer_clark full kmer_clark.csv"
+  "for_each_kmer_canonical full"
+  "for_each_spaced_kmer_canonical full"
 )
 
 echo "Plotting summaries"
@@ -386,14 +388,19 @@ wait
 # for_each scaling, one plot per series, with a line per CPU
 # ------------------------------------------------------------
 
+# The canonical functions, which are checked only, as canonical_<series>, with --canonical.
 echo "Plotting the for_each scaling"
 if build_file_args "for_each_scaling.csv"; then
-  for series in kmer_checked kmer_unchecked spaced_kmer_checked spaced_kmer_unchecked; do
+  for name in kmer_checked kmer_unchecked spaced_kmer_checked spaced_kmer_unchecked \
+    canonical_kmer_checked canonical_spaced_kmer_checked
+  do
+    flags=( --series "${name#canonical_}" )
+    [[ "$name" == canonical_* ]] && flags+=( --canonical )
     for ext in "${FORMATS[@]}"; do
       for combo in "${COMBOS[@]}"; do
-        run_job python ./plot/plot_scaling.py "${args[@]}" --series "$series" \
+        run_job python ./plot/plot_scaling.py "${args[@]}" "${flags[@]}" \
           --unit "${combo%%:*}" --scale "${combo##*:}" --sink "$SINK" \
-          --out "${OUT}/for_each_scaling_${series}_per_cpu.${ext}"
+          --out "${OUT}/for_each_scaling_${name}_per_cpu.${ext}"
       done
     done
   done
@@ -401,6 +408,8 @@ if build_file_args "for_each_scaling.csv"; then
   for ext in "${FORMATS[@]}"; do
     run_job python ./plot/plot_scaling.py "${args[@]}" --grid all --min-length 64 --sink "$SINK" \
       --out "${OUT}/for_each_scaling_grid_per_cpu.${ext}"
+    run_job python ./plot/plot_scaling.py "${args[@]}" --grid checked --canonical --min-length 64 \
+      --sink "$SINK" --out "${OUT}/for_each_scaling_canonical_grid_per_cpu.${ext}"
   done
   wait
 fi

@@ -1597,9 +1597,17 @@ def check_variants(variants: list[str] | None, shown: dict, label) -> None:
 
 def benchmark_label(name: str) -> str:
     """The label of a variant, the same in every figure and table: that of BENCHMARK_RENAMES, else
-    variant_label(), else its name."""
+    variant_label(), else its name. A row of the suites of the wrappers, such as
+    for_each_kmer_canonical_ascii_checked_chunked_simd_avx2, has the label of its algorithm, with
+    the input and the check."""
     if name in BENCHMARK_RENAMES:
         return BENCHMARK_RENAMES[name]
+    wrapper = re.match(
+        r"for_each_(?:spaced_)?kmer(?:_canonical)?_(ascii|packed)_(checked|unchecked)_(.+)$", name
+    )
+    if wrapper:
+        inp, check, algorithm = wrapper.groups()
+        return f"{benchmark_label(algorithm)} {_INPUT_TITLES[inp]}, {check}"
     return variant_label(name) or name
 
 
