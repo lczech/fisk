@@ -50,9 +50,9 @@ namespace fisk {
 // For kMSB, each load needs a byte swap, see load_packed_word() (kmer_extract/internal.hpp),
 // which on Intel competes with PEXT for the same port. A step hence covers 8 bytes with one load
 // per piece: the word of each following byte is the one of the byte before it, shifted by a byte,
-// with the byte after its end shifted in, see spaced_kmer_packed_bytewise_step_bytes_v. Each step
-// starts with a load of its own. For kLSB, and for kMSB in the loop over the pieces at runtime,
-// whose words would be kept in memory, each piece is loaded where its bits are extracted.
+// with the byte after its end shifted in. Each step starts with a load of its own. For kLSB, and
+// for kMSB in the loop over the pieces at runtime, whose words would be kept in memory, each piece
+// is loaded where its bits are extracted.
 //
 // The loop has a copy of its own for each number of pieces up to `MaxCompiledPieces`, with the loop
 // over the pieces unrolled, see kDefaultMaxCompiledPieces (internal.hpp). Masks with more pieces
@@ -71,10 +71,13 @@ namespace fisk {
 // leading pieces of the rc strand hence start at another position of their byte than those of the
 // forward strand, `(local + tail) % 4` rather than `local`, and are loaded from the complement
 // buffer where their bits are extracted, at the byte of their own start, so that they are within
-// their word. Checked, the rc spaced k-mer is valid if the positions that it keeps are, see
-// SpacedKmerRcValidity, and the spaced k-mers of a position are emitted where at least one strand
-// is valid, with the StrandValidity of both. The functions of both strands below run the loop chunk
-// by chunk, see for_each_packed_chunk_with_complement() (kmer_extract/packed_chunked.hpp).
+// their word. The rc tail starts at the byte itself, and for kLSB, whose complement buffer is kMSB,
+// its word rolls over the bytes of a step of 8 bytes with a compiled piece count, as the words of
+// the forward pieces do for kMSB. Checked, the rc spaced k-mer is valid if the positions that it
+// keeps are, see SpacedKmerRcValidity, and the spaced k-mers of a position are emitted where at
+// least one strand is valid, with the StrandValidity of both. The functions of both strands below
+// run the loop chunk by chunk, see for_each_packed_chunk_with_complement()
+// (kmer_extract/packed_chunked.hpp).
 // The canonical functions below run those, and call back with the canonical spaced k-mer of each
 // pair, see spaced_kmer_canonical_callback() (core/kmer_callback.hpp).
 
@@ -83,11 +86,6 @@ namespace fisk {
 // -------------------------------------------------------------------------------------------------
 
 namespace detail {
-
-// The number of bytes of a step, see above. Other layouts than kMSB and kLSB fail the static_assert
-// of the loop below.
-template <Layout L>
-inline constexpr std::size_t spaced_kmer_packed_bytewise_step_bytes_v = L == Layout::kMSB ? 8 : 1;
 
 // Emit the spaced k-mers at `pos` of the masks that are valid by `valid(mask)`, with the spaced
 // k-mer of each from `extract(mask, mask_idx)`.
@@ -227,7 +225,14 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
         "The rc validity is given exactly for the spaced k-mers of both strands from checked input"
     );
     constexpr Layout Lc = complement_buffer_layout<L>;
-    constexpr std::size_t StepBytes = spaced_kmer_packed_bytewise_step_bytes_v<L>;
+
+    // With a compiled piece count, the words of Layout kMSB roll over the bytes of a step of 8
+    // bytes, see above: for kMSB, those of the pieces, and for kLSB with a complement buffer, whose
+    // Layout `Lc` is kMSB, the word of the rc tail. Otherwise, a step covers one byte for kLSB, and
+    // 8 bytes for kMSB.
+    constexpr bool FwRolling = Count != 0 && L == Layout::kMSB;
+    constexpr bool RcRolling = Count != 0 && WithComplement && Lc == Layout::kMSB;
+    constexpr std::size_t StepBytes = L == Layout::kMSB || RcRolling ? 8 : 1;
     constexpr std::size_t Pieces = Count != 0 ? Count : Mask::max_pieces;
     constexpr std::size_t MaskCount = spaced_kmer_mask_of<MaskOrMasks>::count;
     constexpr std::size_t AccumulatedMasks = Count != 1 ? MaskCount : 1;
@@ -281,27 +286,31 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
     // emitted. Unchecked, that is a test of the whole span, for all masks at once, and checked, a
     // test per mask, of each of its pieces.
     auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
-        // For kMSB with a compiled piece count, the words roll over the bytes of the step.
-        constexpr bool Rolling = L == Layout::kMSB && Count != 0;
-        [[maybe_unused]] std::array<std::uint64_t, Pieces> words;
+        // The words that roll over the bytes of the step, see `FwRolling` and `RcRolling`: the
+        // words of the pieces, from the codes, or the word of the rc tail, from the complement
+        // buffer.
+        constexpr bool Rolling = FwRolling || RcRolling;
+        constexpr std::size_t Rolled = FwRolling ? Pieces : 1;
+        [[maybe_unused]] std::uint8_t const* const rolled_codes = FwRolling ? codes : rc_codes;
+        [[maybe_unused]] std::array<std::uint64_t, Rolled> words;
         if constexpr (Rolling) {
-            for (std::size_t j = 0; j < count; ++j) {
-                words[j] = load_packed_word<L>(codes + b + 7 * j);
+            for (std::size_t j = 0; j < Rolled; ++j) {
+                words[j] = load_packed_word<Layout::kMSB>(rolled_codes + b + 7 * j);
             }
         }
         for (std::size_t i = 0; i < StepBytes; ++i) {
             std::size_t const at = b + i;
             if constexpr (Rolling) {
                 if (i > 0) {
-                    for (std::size_t j = 0; j < count; ++j) {
-                        words[j] = (words[j] << 8) | codes[at + 7 * j + 7];
+                    for (std::size_t j = 0; j < Rolled; ++j) {
+                        words[j] = (words[j] << 8) | rolled_codes[at + 7 * j + 7];
                     }
                 }
             }
 
             // The word of piece `j`: otherwise loaded where it is used.
             auto const word_ = [&](std::size_t j) FISK_ALWAYS_INLINE_LAMBDA {
-                if constexpr (Rolling) {
+                if constexpr (FwRolling) {
                     return words[j];
                 } else {
                     return load_packed_word<L>(codes + at + 7 * j);
@@ -322,7 +331,11 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
             [[maybe_unused]] std::uint64_t rc_tail_word = 0;
             [[maybe_unused]] std::uint64_t rc_next = 0;
             if constexpr (WithComplement) {
-                rc_tail_word = load_packed_word<Lc>(rc_codes + at);
+                if constexpr (RcRolling) {
+                    rc_tail_word = words[0];
+                } else {
+                    rc_tail_word = load_packed_word<Lc>(rc_codes + at);
+                }
                 if constexpr (Tail != 0) {
                     rc_next = Lc == Layout::kMSB
                         ? std::uint64_t{rc_codes[at + 8]} : load_packed_word<Lc>(rc_codes + at + 1);
