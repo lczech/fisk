@@ -1215,6 +1215,7 @@ def numbers(directories, all_directories):
 
     out += genome_numbers(directories)
     out += for_each_numbers(directories, all_directories)
+    out += canonical_numbers(directories)
     out += spaced_numbers(directories, all_directories)
     out += packing_numbers(directories, all_directories)
     out += default_numbers(directories, all_directories)
@@ -1372,6 +1373,68 @@ def for_each_numbers(directories, all_directories):
                f"direct call of its loop; {example}", "throughput", "k-mers", {run: direct[key]},
                ["numbers table only"], sources[1:]),
     ]
+    return out
+
+
+# The suites of the canonical functions, by the block of the forward ones, with the name of the
+# kind in the numbers; and the ways to get the canonical k-mers without them, by their name in the
+# numbers, with their variant of each block, see benchmarks/rc_baselines.hpp.
+CANONICAL_SUITES = {
+    "kmers": ("kmer", "for_each_kmer_canonical"),
+    "single": ("spaced", "for_each_spaced_kmer_canonical"),
+}
+CANONICAL_BASELINES = {
+    "rolling": {"kmers": "rolling_both_strands", "single": "rolling_both_strands"},
+    "rc_each": {"kmers": "rc_per_kmer", "single": "by_hand"},
+    "two_passes": {"kmers": "two_passes", "single": "two_passes"},
+}
+
+
+def canonical_numbers(directories):
+    """The quoted numbers of the canonical functions on the input of the suites, S-rc and M-rc: the
+    speedup of the forward functions over them, as wrapper_time(), from the suites of M-fe of the
+    same run; and their speedup over the ways to get the canonical k-mers without them, from
+    ASCII, with one k-mer per call. Each with the default algorithm, at k = 31 or the mean over the
+    masks of W22L31."""
+    out, label = [], run_label
+    titles = block_titles(directories)
+    inputs = {"ascii": (BLOCKS, "from ASCII"), "packed": (PACKED_BLOCKS, "from packed input")}
+    group = ("for_each_kmer_canonical() and for_each_spaced_kmer_canonical(), on the input of the "
+             "suites, checked, LSB layout, barrier mode")
+    for block, (name, suite) in CANONICAL_SUITES.items():
+        kind = "kmer" if block == "kmers" else "spaced_kmer"
+        which = "k = 31" if block == "kmers" else "the mean over the masks of W22L31"
+
+        def canonical(d, inp, form):
+            return for_each_time(table(d, suite), f"for_each_{kind}_canonical_{inp}_checked_",
+                                 form)[1]
+
+        def source(inp, form):
+            return (f"{suite}.csv: for_each_{kind}_canonical_{inp}_checked_<default algorithm>, "
+                    f"callback={form}, {which}, barrier")
+
+        for inp, (blocks, from_input) in inputs.items():
+            for form, per_call in FORMS.items():
+                forward = blocks[block]
+                out.append(Number(
+                    f"forward_over_canonical_{name}_{inp}_{form}", group,
+                    f"{titles[block]} {from_input}, {per_call}, speedup of the forward function "
+                    "over the canonical one", "ratio", "",
+                    {label(d): canonical(d, inp, form) / wrapper_time(d, forward, form)
+                     for d in directories},
+                    ["S-rc"], [f"{source(inp, form)} / {wrapper_source(forward, form)}"],
+                ))
+        for baseline, variants in CANONICAL_BASELINES.items():
+            variant = variants[block]
+            out.append(Number(
+                f"canonical_over_{baseline}_{name}", group,
+                f"{titles[block]} from ASCII, one k-mer per call, speedup of the canonical "
+                f"function over {variant_text(variant)}", "ratio", "",
+                {label(d): single_value(d, suite, variant) / canonical(d, "ascii", "scalars")
+                 for d in directories},
+                ["M-rc"], [f"{suite}.csv: {variant}, {which}, barrier / "
+                           f"{source('ascii', 'scalars')}"],
+            ))
     return out
 
 
