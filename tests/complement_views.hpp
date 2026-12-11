@@ -163,7 +163,7 @@ inline void check_fw_rc_packed_prefix(Got const& got, Expected const& expected, 
             != fw_rc_packed_code_at<Expected::layout>(expected.codes(), i);
         if constexpr (fisk::PackedSequenceWithValidityType<Got>) {
             auto const bit = [i](auto const& seq) {
-                return (seq.validity()[i / 8] >> (i % 8)) & 1u;
+                return (static_cast<unsigned>(seq.validity()[i / 8]) >> (i % 8)) & 1u;
             };
             mismatches += bit(got) != bit(expected);
         }
