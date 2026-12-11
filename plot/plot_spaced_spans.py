@@ -18,8 +18,9 @@ With --across-cpus, all CSVs go into one panel instead, with one line per CPU an
 by CPU, solid for Clang and dashed for GCC), of the variant that for_each_spaced_kmer() runs there,
 see for_each_algorithm() in plot_common.py. The line of the choice is its variant with one k-mer per
 call, see variant_for(); a run without a recorded choice stops the script. With --bars, a panel
-above it has the bars of the same variant in other suites of each run, such as several masks per
-position.
+above it has the bars of the same variant in another suite of each run, such as all masks of W22L31
+at once, per position; with --one-at-a-time, a black line through each bar marks the throughput of
+one pass per mask of a one-mask suite, per position.
 
 Usage example:
   python plot/plot_spaced_spans.py \
@@ -63,9 +64,6 @@ PIECE_BOUNDARIES = [32, 57, 85, 113]
 SPAN_TICKS = range(32, 129, 32)
 
 SIMD_ARCHS = ["scalar", "sse2", "avx2", "avx512", "neon"]
-
-# How much lighter the bars of all but the last suite of --bars are, see lighter().
-LIGHTER_SUITES = 0.55
 
 # The line styles of the compilers, for the variants and for the SIMD PEXT ones.
 LINESTYLES = {"Clang": ("solid", "dotted"), "GCC": ("dashed", "dashdot")}
@@ -113,19 +111,25 @@ def default_variant(path, suite, present):
     return variant_for(algorithm, "scalars", present)
 
 
-def bar_values(entries, suite, unit):
+def bar_values(entries, suite, unit, passes=False):
     """
     The value of the default algorithm, see default_variant(), in the table of `suite` next to each
     span sweep of `entries`, in the display `unit`: its mean time over the cases at the fixed point,
-    such as each mask of W22L31 on its own, or all of them per position; by (CPU, compiler), the
-    parts of the label of the run, see platform_from_csv_path().
+    such as all masks of W22L31 at once, per position; or with `passes`, of a one-mask suite, the
+    sum of the times of the masks of W22L31, the time per position of one pass per mask, which
+    stops unless the suite has as many masks as W22L31; by (CPU, compiler), the parts of the label
+    of the run, see platform_from_csv_path().
     """
     values = {}
     for path, label in entries:
         table = str(Path(path).parent / f"{suite}.csv")
         df = at_fixed_point(read_results_csv(table))
         rows = df[df["benchmark"] == default_variant(table, suite, set(df["benchmark"]))]
-        ns = np.array([rows["ns_per_op"].mean()])
+        if passes:
+            masks = masks_per_position([table], FIXED_POINT["mask_set"])
+            if len(rows) != masks:
+                raise SystemExit(f"{table}: {len(rows)} masks, expected the {masks} of W22L31")
+        ns = np.array([rows["ns_per_op"].sum() if passes else rows["ns_per_op"].mean()])
         cpu, _, compiler = label.rpartition(", ")
         values[cpu, infer_compiler(compiler)] = convert_for_display(ns, unit)[0]
     return values
@@ -138,35 +142,44 @@ def suite_detail(suite, paths):
     return detail[:1].upper() + detail[1:]
 
 
-def draw_bars(ax, entries, suites, args):
-    """The bars of the default algorithm of each run in the `suites`, see bar_values(), in the color
-    of the CPU, lighter for all but the last suite, with the CPUs and compilers of `entries`, titled
-    by --bars-title, or by the suite if it is one."""
+def draw_bars(ax, entries, args):
+    """The bars of the default algorithm of each run in the suite of --bars, see bar_values(), in
+    the color of the CPU, with the CPUs and compilers of `entries`, titled by --bars-title, or by the
+    suite; with --one-at-a-time, a black line through each bar at the throughput of one pass per
+    mask, see bar_values()."""
     paths = [path for path, _ in entries]
-    values = [bar_values(entries, suite, args.unit) for suite in suites]
-    amounts = [LIGHTER_SUITES] * (len(suites) - 1) + [0]
+    values = bar_values(entries, args.bars, args.unit)
     cpus = list(dict.fromkeys(label.rpartition(", ")[0] for _, label in entries))
     compilers = [c for c in COMPILER_ORDER if any(infer_compiler(l) == c for _, l in entries)]
     draw_cpu_bars(
-        ax, cpus, compilers,
-        lambda cpu, c: [v[cpu, c] for v in values] if (cpu, c) in values[0] else None, amounts,
+        ax, cpus, compilers, lambda cpu, c: [values[cpu, c]] if (cpu, c) in values else None
     )
-    ax.set_ylabel(ylabel_for_unit(args.unit, suites[-1]))
+    lines = {}
+    if args.one_at_a_time:
+        lines = bar_values(entries, args.one_at_a_time, args.unit, passes=True)
+        # At the places of the bars of draw_cpu_bars(), a bit wider than the bars.
+        width = 0.8 / len(compilers)
+        for i, cpu in enumerate(cpus):
+            runs = [c for c in compilers if (cpu, c) in values]
+            for j, c in enumerate(runs):
+                x = i + (j - (len(runs) - 1) / 2) * width
+                ax.hlines(lines[cpu, c], x - 0.6 * width, x + 0.6 * width, color="black",
+                          linewidth=1.6, zorder=4)
+    ax.set_ylabel(ylabel_for_unit(args.unit, args.bars))
     y_min, y_max = compute_axis_limits(
-        np.array([value for v in values for value in v.values()]), args.scale
+        np.array([*values.values(), *lines.values()]), args.scale
     )
     apply_yscale(ax, args.scale)
     ax.set_ylim(y_min, y_max)
     ax.grid(True, axis="y", which="major", linestyle="--", alpha=0.5, zorder=0)
-    details = [suite_detail(suite, paths) for suite in suites]
-    if args.bars_title or len(suites) == 1:
-        ax.set_title(args.bars_title or details[0])
-    if len(suites) > 1:
-        # The suites by their shade, in gray, as the CPUs have the colors.
+    ax.set_title(args.bars_title or suite_detail(args.bars, paths))
+    if args.one_at_a_time:
+        # The bars in gray, as the CPUs have the colors, and the line.
+        masks = masks_per_position(paths, FIXED_POINT["mask_set"])
         ax.legend(handles=[
-            mpl.patches.Patch(facecolor=lighter(COMPILER_GRAY, amount) if amount else COMPILER_GRAY,
-                              label=detail)
-            for amount, detail in zip(amounts, details)
+            mpl.patches.Patch(facecolor=COMPILER_GRAY, label=f"{masks} masks all at once"),
+            plt.Line2D([], [], color="black", linewidth=1.6,
+                       label=f"{masks} masks one at a time"),
         ], loc="upper right", frameon=False, **COLUMN_LEGEND)
 
 
@@ -179,7 +192,7 @@ def plot_across_cpus(entries, loaded, suite, args):
             2, 1, figsize=(COLUMN_FIGURE_WIDTH, 7.4), height_ratios=(3.2, 4.2),
             layout="constrained",
         )
-        draw_bars(bars, entries, args.bars, args)
+        draw_bars(bars, entries, args)
         ax.set_title(suite_detail(suite, [path for path, _ in entries]))
     else:
         fig, ax = plt.subplots(figsize=(COLUMN_FIGURE_WIDTH, 4.2), layout="constrained")
@@ -262,15 +275,21 @@ def main():
         help="One panel with one line per CPU and compiler, instead of one panel per CPU.",
     )
     ap.add_argument(
-        "--bars", action="append", default=[], metavar="SUITE",
+        "--bars", default=None, metavar="SUITE",
         help="With --across-cpus: a panel above the lines, with the bars of the default algorithm "
              "of each run in the table of SUITE next to its span sweep, such as "
-             "spaced_kmer_extract_ascii_checked_multi, at the fixed point (repeatable: the bars of "
-             "the suites side by side, lighter for all but the last).",
+             "spaced_kmer_extract_ascii_checked_multi, at the fixed point.",
+    )
+    ap.add_argument(
+        "--one-at-a-time", default=None, metavar="SUITE",
+        help="With --bars: a black line through each bar at the throughput of one pass per mask "
+             "of W22L31, with the default algorithm of each run in the table of SUITE, a one-mask "
+             "suite such as spaced_kmer_extract_ascii_checked_single: 1 / the sum of the times of "
+             "its masks, per position.",
     )
     ap.add_argument(
         "--bars-title", default=None,
-        help="Title of the panel of --bars (default: that of the suite, if it is one, else none)",
+        help="Title of the panel of --bars (default: that of the suite)",
     )
     ap.add_argument(
         "--panel", default=None,
@@ -288,6 +307,8 @@ def main():
         ap.error("--across-cpus has the variants of for_each_spaced_kmer(), without --variants")
     if (args.panel or args.bars) and not args.across_cpus:
         ap.error("--panel and --bars are for --across-cpus")
+    if args.one_at_a_time and not args.bars:
+        ap.error("--one-at-a-time is for --bars")
     form = variants_form(args.variants)
 
     entries = [(p, platform_from_csv_path(p)) for p in args.file]

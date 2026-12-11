@@ -136,11 +136,12 @@ figure M-fe ./plot/plot_genome_sweep.py "${args[@]}" \
   --title "Through for_each_kmer() and for_each_spaced_kmer(), checked, k = 31 and one mask of W22L31 at a time"
 
 # M-sp: spaced k-mers from ASCII, checked, with the default algorithm of for_each_spaced_kmer() on
-# each CPU: above, the masks of W22L31 one at a time (lighter) next to all of them at once, and
+# each CPU: above, all masks of W22L31 at once, per position, with a line at one pass per mask, and
 # below, over the span of one mask.
 files spaced_kmer_extract_ascii_checked_spans
 figure M-sp ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus \
-  --bars spaced_kmer_extract_ascii_checked_single --bars spaced_kmer_extract_ascii_checked_multi \
+  --bars spaced_kmer_extract_ascii_checked_multi \
+  --one-at-a-time spaced_kmer_extract_ascii_checked_single \
   --bars-title "With multiple masks" --title "Spaced k-mers from ASCII, checked"
 
 # M-pk: packing, in the encoding of the external packers: the default packer of pack_sequence() and
