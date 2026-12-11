@@ -282,7 +282,9 @@ static void check_spaced_strand_validity()
     std::array<std::array<std::uint64_t, 2>, 5> const pairs{{
         {5, 9}, {9, 5}, {7, 7}, {top | 3, 4}, {4, top | 3}
     }};
-    for (auto const& [fw, rc] : pairs) {
+    for (auto const& pair : pairs) {
+        std::uint64_t const fw = pair[0];
+        std::uint64_t const rc = pair[1];
         for (std::uint8_t bits = 1; bits <= 3; ++bits) {
             std::size_t calls = 0;
             auto record = [&](std::size_t pos, std::size_t mask_idx, S const& spaced_kmer) {
@@ -338,7 +340,9 @@ TEST(CoreKmerCallbackCanonical, SingleMin)
     std::array<std::array<std::uint64_t, 2>, 4> const pairs{{
         {5, 9}, {9, 5}, {7, 7}, {top | 3, 4}
     }};
-    for (auto const& [fw, rc] : pairs) {
+    for (auto const& pair : pairs) {
+        std::uint64_t const fw = pair[0];
+        std::uint64_t const rc = pair[1];
         std::size_t calls = 0;
         auto kmer_callback = [&](std::size_t pos, K const& kmer) {
             ++calls;
