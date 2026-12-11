@@ -70,6 +70,9 @@ TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, UncheckedWideCompiledPieces)
     check_spaced_fw_rc_oracle<Encoding::kACGT, Layout::kLSB, false>(
         fw_rc_one_piece, fw_rc_wide_mask_sets(), fw_rc_unchecked_spaced_sequences(true)
     );
+    check_spaced_fw_rc_oracle<Encoding::kACGT, Layout::kLSB, false>(
+        fw_rc_five_pieces, fw_rc_wide_mask_sets(), fw_rc_unchecked_spaced_sequences(true)
+    );
     check_spaced_fw_rc_oracle<Encoding::kACGT, Layout::kMSB, false>(
         fw_rc_five_pieces, fw_rc_wide_mask_sets(), fw_rc_unchecked_spaced_sequences(true)
     );
