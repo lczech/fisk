@@ -248,6 +248,15 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
         58 - 2 * spaced_kmer_mask_tail_span(span_k)
     );
 
+    // The piece whose bits are the lowest of the spaced k-mer, the tail for kMSB and the first
+    // piece for kLSB, has a mask shift of 0, see make_spaced_kmer_mask() and
+    // is_valid_spaced_kmer_mask(). For more than one piece, the spaced k-mers of both strands skip
+    // its shift below, so that the loop has one variable shift count less per mask; not for kLSB
+    // with the piece count at runtime (Count == 0), where that would be a test of the piece index
+    // per piece.
+    constexpr bool SkipZeroShift = L == Layout::kMSB || Count != 0;
+    [[maybe_unused]] std::size_t const unshifted_piece = L == Layout::kMSB ? lead : 0;
+
     // For the spaced k-mers of both strands, the codes of the complement buffer, and the validity
     // pieces of the rc spaced k-mers of each mask, copied, so that the loop can keep them in
     // registers. The leading pieces of the rc strand at nucleotide `local` of a byte start
@@ -375,17 +384,17 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
                         std::uint64_t const window = L == Layout::kMSB
                             ? (fw_tail_word >> tail_align) >> (6 - 2 * local)
                             : fw_tail_word >> (2 * local);
-                        fw_spaced_kmers[m][local] = bit_ext(
-                            window, mask.mask_pieces[lead]
-                        ) << mask.mask_shifts[lead];
+                        std::uint64_t const bits = bit_ext(window, mask.mask_pieces[lead]);
+                        fw_spaced_kmers[m][local] = SkipZeroShift && lead == unshifted_piece
+                            ? bits : bits << mask.mask_shifts[lead];
                     }
                     for (std::size_t j = 0; j < lead; ++j) {
                         std::uint64_t const word = word_(j);
                         for (unsigned local = 0; local < 4; ++local) {
                             unsigned const shift = L == Layout::kMSB ? 8 - 2 * local : 2 * local;
-                            fw_spaced_kmers[m][local] |= bit_ext(
-                                word >> shift, mask.mask_pieces[j]
-                            ) << mask.mask_shifts[j];
+                            std::uint64_t const bits = bit_ext(word >> shift, mask.mask_pieces[j]);
+                            fw_spaced_kmers[m][local] |= SkipZeroShift && j == unshifted_piece
+                                ? bits : bits << mask.mask_shifts[j];
                         }
                     }
                     ++m;
@@ -405,18 +414,20 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
                         std::uint64_t const window = Lc == Layout::kMSB
                             ? (rc_tail_word >> tail_align) >> (6 - 2 * local)
                             : rc_tail_word >> (2 * local);
-                        rc_spaced_kmers[m][local] = bit_ext(
-                            window, mask.mask_pieces[lead]
-                        ) << mask.mask_shifts[lead];
+                        std::uint64_t const bits = bit_ext(window, mask.mask_pieces[lead]);
+                        rc_spaced_kmers[m][local] = SkipZeroShift && lead == unshifted_piece
+                            ? bits : bits << mask.mask_shifts[lead];
                     }
                     for (std::size_t j = 0; j < lead; ++j) {
                         for (unsigned local = 0; local < 4; ++local) {
                             std::uint64_t const word = load_packed_word<Lc>(
                                 rc_codes + at + rc_lead_bytes[local] + 7 * (lead - 1 - j)
                             );
-                            rc_spaced_kmers[m][local] |= bit_ext(
+                            std::uint64_t const bits = bit_ext(
                                 word >> rc_lead_shifts[local], mask.mask_pieces[j]
-                            ) << mask.mask_shifts[j];
+                            );
+                            rc_spaced_kmers[m][local] |= SkipZeroShift && j == unshifted_piece
+                                ? bits : bits << mask.mask_shifts[j];
                         }
                     }
                     ++m;
