@@ -140,12 +140,12 @@ figure M-fe ./plot/plot_genome_sweep.py "${args[@]}" \
 # them without these functions, see benchmarks/README.md; k-mers above and spaced k-mers below (the
 # mean over the masks of W22L31, one at a time), with the reverse complement of each k-mer and of
 # each spaced k-mer as one. The spaced k-mers have no k, which their panel leaves out of the
-# filters. For one column of a page, each panel with its own y-range and the height of the lower
-# panel of M-sp.
+# filters. For one column of a page, with the height of the lower panel of M-sp; the panels have
+# different units, and so each its own y-range.
 build_file_args for_each_kmer_canonical.csv for_each_spaced_kmer_canonical.csv
 CANONICAL="for_each_kmer_canonical_ascii_checked_+for_each_spaced_kmer_canonical_ascii_checked_"
 figure M-rc ./plot/plot_bars_per_cpu.py --mode main "${args[@]}" --column --arrange column \
-  --panel-height 4.2 --own-y-range \
+  --panel-height 4.2 \
   --suite for_each_kmer_canonical --panel-title "k-mers, k = 31" \
   --suite for_each_spaced_kmer_canonical --panel-title "Spaced k-mers, one mask of W22L31" \
   --case-filter k=31 --case-filter callback=scalars --default-algorithm "fisk=${CANONICAL}" \

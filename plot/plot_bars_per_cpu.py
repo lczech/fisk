@@ -260,11 +260,6 @@ def main(argv=None) -> None:
              "with horizontal labels).",
     )
     ap.add_argument(
-        "--own-y-range", action="store_true",
-        help="Give each panel of several --suite its own range of the y-axis, from its values "
-             "(default: one range for the panels of each unit). Excludes --y-min and --y-max.",
-    )
-    ap.add_argument(
         "--width", type=float, default=None,
         help="Width of the figure in inches (default: by the number of bars).",
     )
@@ -425,8 +420,6 @@ def main(argv=None) -> None:
     suites = args.suite or [None]
     if args.panel_title and len(args.panel_title) != len(suites):
         ap.error("Give one --panel-title per --suite")
-    if args.own_y_range and (args.y_min is not None or args.y_max is not None):
-        ap.error("--own-y-range excludes --y-min and --y-max")
     available = set(df["suite"].astype(str))
     for s in [*suites, *suffixes]:
         if s is not None and s not in available:
@@ -577,17 +570,17 @@ def main(argv=None) -> None:
     # --------------------------------------
 
     # Auto-scale from the data of the panels of each unit, which share their y-range (such as those
-    # of DuoHash, per spaced k-mer with one mask and per position with all masks, have one each), or
-    # of each panel with --own-y-range, unless explicitly overridden -- --y-max is also what sets a
-    # shared ceiling across a family of separate per-CPU/per-suite invocations (driven from the
-    # shell wrapper scripts), which is when the truncation ("torn bar") mechanism below can actually
-    # fire; by default nothing exceeds its own auto-computed ceiling so it stays dormant. Each panel
-    # has its limits as "y_min", "y_lim", and "y_max", the height up to which its bars are drawn.
+    # of DuoHash, per spaced k-mer with one mask and per position with all masks, have one each),
+    # unless explicitly overridden -- --y-max is also what sets a shared ceiling across a family of
+    # separate per-CPU/per-suite invocations (driven from the shell wrapper scripts), which is when
+    # the truncation ("torn bar") mechanism below can actually fire; by default nothing exceeds its
+    # own auto-computed ceiling so it stays dormant. Each panel has its limits as "y_min", "y_lim",
+    # and "y_max", the height up to which its bars are drawn.
     units = {}
     for p in panels:
         p["ylabel"] = ylabel_for_unit(args.unit, p["suite"])
         units.setdefault(p["ylabel"], []).append(p)
-    for group in [[p] for p in panels] if args.own_y_range else units.values():
+    for group in units.values():
         values = np.concatenate([
             part.values.flatten() for p in group for part in (p["pivot"], p["ends"], p["others"])
             if part is not None
@@ -746,9 +739,8 @@ def main(argv=None) -> None:
                              **spacing)
         else:
             figure_title(fig, title)
-        fit_bar_labels(fig, None if args.own_y_range else [
-            [ax for ax, p in zip(axes, panels) if p["ylabel"] == unit] for unit in units
-        ], args.y_max)
+        fit_bar_labels(fig, [[ax for ax, p in zip(axes, panels) if p["ylabel"] == unit]
+                             for unit in units], args.y_max)
         fit_ylabels(fig)
     else:
         ax = axes[0]
