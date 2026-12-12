@@ -16,14 +16,14 @@ Compilers are told apart by family only (Clang, GCC), so that versions such as G
 bar position. With --csv, also writes the rows of the panels as one table.
 
 Usage example:
-  python plot/plot_genome_sweep.py \\
+  python plot/figures/plot_genome_sweep.py \\
       --file results/AMD_EPYC_9655/Clang_21/barrier/for_each_kmer.csv \\
       --file results/AMD_EPYC_9655/Clang_21/barrier/for_each_spaced_kmer_single.csv \\
       --file results/AMD_EPYC_9655/GCC_15/barrier/for_each_kmer.csv \\
       --file results/AMD_EPYC_9655/GCC_15/barrier/for_each_spaced_kmer_single.csv \\
       --sink barrier --out for_each_per_cpu.png
 
-  python plot/plot_genome_sweep.py \\
+  python plot/figures/plot_genome_sweep.py \\
       --file results/AMD_EPYC_9655/Clang_21/barrier/genome_sweep.csv \\
       --file results/AMD_EPYC_9655/GCC_15/barrier/genome_sweep.csv \\
       --sink barrier --out genome_sweep_per_cpu.png

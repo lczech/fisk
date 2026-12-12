@@ -14,7 +14,7 @@ CPU and compiler come from the result folders, see platform_from_csv_path() in p
 compilers of a CPU share its column, and are told apart by their family only.
 
 Usage example:
-  python plot/plot_checked_vs_unchecked_grid.py --input ascii \\
+  python plot/figures/plot_checked_vs_unchecked_grid.py --input ascii \\
       --dir results/AMD_EPYC_9655/Clang_21/barrier --dir results/AMD_EPYC_9655/GCC_15/barrier \\
       --dir results/Apple_M5/Apple_Clang_21/barrier \\
       --sink barrier --out figures/Summaries/checked_vs_unchecked_ascii_grid.png

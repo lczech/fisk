@@ -16,12 +16,12 @@ The panel label is the CPU and compiler of each CSV, e.g.
 "AMD EPYC 9684X, Clang 17", see platform_from_csv_path() in plot_common.py.
 
 Usage examples:
-  python plot/plot_vectors_scalars_per_cpu.py \
+  python plot/figures/plot_vectors_scalars_per_cpu.py \
       --glob "results/*/*/sum/spaced_kmer_extract_ascii_checked_multi.csv" \
       --out \
         results/Summaries/spaced_kmer_extract_ascii_checked_multi_vectors_scalars_per_cpu.png
 
-  python plot/plot_vectors_scalars_per_cpu.py \
+  python plot/figures/plot_vectors_scalars_per_cpu.py \
       --file results/AMD_Ryzen_7_Pro_4750U/GCC_14/sum/spaced_kmer_extract_ascii_checked_single.csv \
       --unit ns
 

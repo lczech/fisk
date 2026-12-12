@@ -10,11 +10,11 @@ default, one panel shows the rows of one encoding and layout (--encoding, --layo
 legend below them, as for the extraction from packed sequences.
 
 Usage examples:
-  python plot/plot_kmer_extract.py \
+  python plot/figures/plot_kmer_extract.py \
       results/AMD_EPYC_9684X/Clang_17/sum/kmer_extract_ascii_checked.csv \
       --mode supp --out kmer_extract_ascii_checked.png
 
-  python plot/plot_kmer_extract.py --layout-panels --mode main \
+  python plot/figures/plot_kmer_extract.py --layout-panels --mode main \
       results/AMD_EPYC_9684X/Clang_17/sum/kmer_extract_packed_unchecked.csv
 
 If --out is omitted, shows interactively.

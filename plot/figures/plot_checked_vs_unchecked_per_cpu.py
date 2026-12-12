@@ -17,7 +17,7 @@ The panel label is the CPU and compiler of each directory, e.g. "AMD EPYC 9684X,
 "results/AMD_EPYC_9684X/Clang_17/sum", see platform_from_csv_path() in plot_common.py.
 
 Usage example:
-  python plot/plot_checked_vs_unchecked_per_cpu.py \
+  python plot/figures/plot_checked_vs_unchecked_per_cpu.py \
       --dir results/AMD_EPYC_9655/Clang_21/barrier --dir results/AMD_EPYC_9655/GCC_15/barrier \
       --unchecked kmer_extract_ascii_unchecked.csv --checked kmer_extract_ascii_checked.csv \
       --out figures/Summaries/kmer_extract_ascii_checked_vs_unchecked_per_cpu.png

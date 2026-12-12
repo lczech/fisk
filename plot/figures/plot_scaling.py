@@ -19,13 +19,13 @@ With --canonical, the series are those of for_each_kmer_canonical() and
 for_each_spaced_kmer_canonical() instead, which are checked only; otherwise their rows are left out.
 
 Usage examples:
-  python plot/plot_scaling.py --file results/Intel_Core_7_240H/GCC_15/sum/for_each_scaling.csv \\
+  python plot/figures/plot_scaling.py --file results/Intel_Core_7_240H/GCC_15/sum/for_each_scaling.csv \\
       --sink sum --out for_each_scaling.png
 
-  python plot/plot_scaling.py --glob "results/*/*/sum/for_each_scaling.csv" \\
+  python plot/figures/plot_scaling.py --glob "results/*/*/sum/for_each_scaling.csv" \\
       --series kmer_checked --sink sum --out for_each_scaling_kmer_checked_per_cpu.png
 
-  python plot/plot_scaling.py --glob "results/*/*/barrier/for_each_scaling.csv" \\
+  python plot/figures/plot_scaling.py --glob "results/*/*/barrier/for_each_scaling.csv" \\
       --grid all --min-length 64 --sink barrier --out for_each_scaling_grid_per_cpu.png
 
 If --out is omitted, shows interactively.

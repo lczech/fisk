@@ -8,9 +8,9 @@ has none.
 Use --summary for the existing CPU/compiler grouped-bar style across CSV files.
 
 Examples:
-  python plot/plot_sequence_pack.py results/AMD_EPYC_9684X/Clang_17/sum/sequence_pack_checked.csv \
+  python plot/figures/plot_sequence_pack.py results/AMD_EPYC_9684X/Clang_17/sum/sequence_pack_checked.csv \
       --out-dir results/AMD_EPYC_9684X/Clang_17/sum
-  python plot/plot_sequence_pack.py --glob 'results/*/*/sum/sequence_pack_unchecked.csv' --summary \
+  python plot/figures/plot_sequence_pack.py --glob 'results/*/*/sum/sequence_pack_unchecked.csv' --summary \
       --out-dir results/Summaries
 """
 

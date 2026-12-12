@@ -11,7 +11,7 @@ Reads results/<CPU>/<Compiler>/{sum,barrier,write}/<suite>.csv of each --dir. Wi
 writes the ratios as one table.
 
 Usage example:
-  python plot/plot_sink_modes.py --dir results/AMD_EPYC_9655/Clang_21 \\
+  python plot/figures/plot_sink_modes.py --dir results/AMD_EPYC_9655/Clang_21 \\
       --dir results/Apple_M5/Apple_Clang_21 --csv sink_modes.csv --out sink_modes.png
 
 If neither --out nor --csv is given, shows interactively.

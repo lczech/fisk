@@ -19,11 +19,11 @@ The panel label is the CPU and compiler of each CSV, e.g.
 see platform_from_csv_path() in plot_common.py.
 
 Usage examples:
-  python plot/plot_conventions_per_cpu.py \
+  python plot/figures/plot_conventions_per_cpu.py \
       --glob "results/*/*/sum/kmer_extract_ascii_*checked.csv" \
       --out results/Summaries/kmer_extract_ascii_conventions_per_cpu.png
 
-  python plot/plot_conventions_per_cpu.py \
+  python plot/figures/plot_conventions_per_cpu.py \
       --file results/AMD_Ryzen_7_Pro_4750U/GCC_14/sum/sequence_pack_checked.csv --unit ns
 
 If --out is omitted, shows interactively.

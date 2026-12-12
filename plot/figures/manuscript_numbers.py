@@ -38,7 +38,7 @@ figures (--dir), or, where the text quotes those of the tables, over the runs of
 are those and the --extra-dir, all run folders of the barrier mode; some are of one CPU or run.
 
 Usage example:
-  python plot/manuscript_numbers.py --dir results/AMD_EPYC_9655/Clang_21/barrier \\
+  python plot/figures/manuscript_numbers.py --dir results/AMD_EPYC_9655/Clang_21/barrier \\
       --extra-dir results/AMD_EPYC_9684X/Clang_21/barrier --out-dir figures/Manuscript
 """
 

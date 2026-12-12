@@ -12,7 +12,7 @@ k-mer counts or checksums of an extraction differ between the files, as all runs
 genome.
 
 Usage example:
-  python plot/plot_human_genome.py \\
+  python plot/figures/plot_human_genome.py \\
       --file results/AMD_EPYC_9655/Clang_21/human_genome.csv \\
       --file results/AMD_EPYC_9655/GCC_15/human_genome.csv \\
       --csv human_genome.csv --out human_genome_per_cpu.png

@@ -19,7 +19,7 @@ SUMMARIES=false
 # Change to top level of git repo.
 # This ensures that the script can be called from any directory.
 cd "$(git rev-parse --show-toplevel)"
-source plot/log.sh
+source plot/helpers/log.sh
 
 [[ -d results ]] || { warn "No results found in results/"; exit 0; }
 

@@ -21,7 +21,7 @@ The variants count with one k-mer per call (the `_scalars` form of the SIMD ones
 callback_form() in plot_common.py; those that call back with whole vectors are left out.
 
 Usage example:
-  python plot/plot_chunked_per_cpu.py \
+  python plot/figures/plot_chunked_per_cpu.py \
       --dir "results/Intel Core 7 240H, Clang 21" --dir "results/Intel Core 7 240H, GCC 15" \
       --out results/Summaries/chunked_per_cpu.png
 

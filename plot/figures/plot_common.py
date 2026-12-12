@@ -196,9 +196,9 @@ def platform_compiler_sort_key(raw_label: str) -> tuple[int, int, str]:
     return (p_idx, c_idx, raw_label)
 
 
-# Messages on stderr, as in plot/log.sh for the shell scripts: warn() for something that is left out
-# of a plot, such as a result table without the rows that the plot needs. The prefix is colored when
-# stderr is a terminal, and plain in logs.
+# Messages on stderr, as in plot/helpers/log.sh for the shell scripts: warn() for something that is
+# left out of a plot, such as a result table without the rows that the plot needs. The prefix is
+# colored when stderr is a terminal, and plain in logs.
 _WARN_PREFIX = "\033[1;33mWARNING:\033[0m" if sys.stderr.isatty() else "WARNING:"
 
 

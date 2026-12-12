@@ -6,7 +6,7 @@ set -euo pipefail
 # Example: figures/Intel_Core_7_240H/GCC_15/sum/kmer_extract_ascii_checked_supp_sum_ops_log.png ->
 # figures/Collect/kmer_extract_ascii_checked_supp_sum_ops_log/Intel_Core_7_240H_GCC_15.png.
 cd "$(git rev-parse --show-toplevel)"
-source plot/log.sh
+source plot/helpers/log.sh
 
 # --------------------------------------------------------------------
 # Arguments

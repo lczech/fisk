@@ -11,7 +11,7 @@ several suites with shared variant names, such as the checked and unchecked suit
 refused.
 
 Usage example:
-  python plot/plot_kmer_extract_compare_per_cpu.py \
+  python plot/figures/plot_kmer_extract_compare_per_cpu.py \
       --glob "results/*/*/sum/kmer_extract_packed_unchecked.csv" \
       --name kmer_extract_packed_unchecked --out-dir results/Summaries
 """

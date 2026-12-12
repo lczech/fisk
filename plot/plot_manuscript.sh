@@ -15,7 +15,7 @@ set -euo pipefail
 # Change to top level of git repo.
 # This ensures that the script can be called from any directory.
 cd `git rev-parse --show-toplevel`
-source plot/log.sh
+source plot/helpers/log.sh
 
 # Silence some warnings
 export QT_QPA_PLATFORM=xcb
@@ -23,8 +23,8 @@ export QT_QPA_PLATFORM=xcb
 SINK="barrier"
 
 # The RUNS of the CPUs to show, and the functions to build the arguments of the plot calls.
-source plot/runs.sh
-source plot/jobs.sh
+source plot/helpers/runs.sh
+source plot/helpers/jobs.sh
 
 OUT="figures/Manuscript"
 mkdir -p "$OUT" "${OUT}/pdf"
@@ -118,8 +118,8 @@ RUNS=( "${figure_runs[@]}" )
 
 # The rolling loop with the lookup table is the only rolling one where there is no other encoder.
 ROLLING=( --rename rolling_scalar_table=Rolling )
-BARS=( ./plot/plot_bars_per_cpu.py --mode main --legend-outside )
-LINES=( ./plot/plot_lines_per_cpu.py "${dir_args[@]}" )
+BARS=( ./plot/figures/plot_bars_per_cpu.py --mode main --legend-outside )
+LINES=( ./plot/figures/plot_lines_per_cpu.py "${dir_args[@]}" )
 
 # ------------------------------------------------------------
 # Main text
@@ -132,7 +132,7 @@ echo "Plotting the figures of the main text"
 # W22L31, one at a time), one column per input and callback form. M-sp and M-pk are for one column
 # of a page.
 build_file_args for_each_kmer.csv for_each_spaced_kmer_single.csv
-figure M-fe ./plot/plot_genome_sweep.py "${args[@]}" \
+figure M-fe ./plot/figures/plot_genome_sweep.py "${args[@]}" \
   --title "Through for_each_kmer() and for_each_spaced_kmer(), checked, k = 31 and one mask of W22L31 at a time"
 
 # M-rc: canonical k-mers from ASCII, checked, one k-mer per call: for_each_kmer_canonical() and
@@ -144,7 +144,7 @@ figure M-fe ./plot/plot_genome_sweep.py "${args[@]}" \
 # different units, and so each its own y-range.
 build_file_args for_each_kmer_canonical.csv for_each_spaced_kmer_canonical.csv
 CANONICAL="for_each_kmer_canonical_ascii_checked_+for_each_spaced_kmer_canonical_ascii_checked_"
-figure M-rc ./plot/plot_bars_per_cpu.py --mode main "${args[@]}" --column --arrange column \
+figure M-rc ./plot/figures/plot_bars_per_cpu.py --mode main "${args[@]}" --column --arrange column \
   --panel-height 4.2 \
   --suite for_each_kmer_canonical --panel-title "k-mers, k = 31" \
   --suite for_each_spaced_kmer_canonical --panel-title "Spaced k-mers, one mask of W22L31" \
@@ -156,7 +156,7 @@ figure M-rc ./plot/plot_bars_per_cpu.py --mode main "${args[@]}" --column --arra
 # each CPU: above, all masks of W22L31 at once, per position, with a line at one pass per mask, and
 # below, over the span of one mask.
 files spaced_kmer_extract_ascii_checked_spans
-figure M-sp ./plot/plot_spaced_spans.py "${args[@]}" --across-cpus \
+figure M-sp ./plot/figures/plot_spaced_spans.py "${args[@]}" --across-cpus \
   --bars spaced_kmer_extract_ascii_checked_multi \
   --one-at-a-time spaced_kmer_extract_ascii_checked_single \
   --bars-title "With multiple masks" --title "Spaced k-mers from ASCII, checked"
@@ -185,7 +185,7 @@ CHECKED_PACKERS="${DEFAULT_PACKERS//,/_checked,}_checked"
 build_file_args sequence_pack_checked.csv sequence_pack_unchecked.csv
 # Its legend is inside the axes, in the empty space above the external packers, as the figure is
 # for one column.
-figure M-pk ./plot/plot_bars_per_cpu.py --mode main "${args[@]}" --case-filter encoding=actg --prefer-case layout=lsb \
+figure M-pk ./plot/figures/plot_bars_per_cpu.py --mode main "${args[@]}" --case-filter encoding=actg --prefer-case layout=lsb \
   --suite-suffix sequence_pack_checked=_checked --column \
   --title "Packing ASCII into two-bit codes" \
   --merge "fisk,\nchecked=${CHECKED_PACKERS//,/+}" \
@@ -199,9 +199,9 @@ figure M-pk ./plot/plot_bars_per_cpu.py --mode main "${args[@]}" --case-filter e
 # of all runs are written as one table as well. Not in the manuscript: S-ge shows the wrappers on
 # the genome.
 # RUN_SUBDIR="" build_file_args human_genome.csv
-# run_job noted_call human_genome python ./plot/plot_human_genome.py "${args[@]}" \
+# run_job noted_call human_genome python ./plot/figures/plot_human_genome.py "${args[@]}" \
 #   --csv "${OUT}/human_genome.csv"
-# figure human_genome ./plot/plot_human_genome.py "${args[@]}"
+# figure human_genome ./plot/figures/plot_human_genome.py "${args[@]}"
 
 # ------------------------------------------------------------
 # Supplement: summaries of the extraction
@@ -225,12 +225,12 @@ PACKERS="butterfly_scalar,direct_scalar$(archs "${DEFAULT_PACKER}_" "")"
 figure S-pk "${BARS[@]}" "${PACK_ARGS[@]}" --variants "${PACKERS},${FASTDNA},${CUTE}"
 # S-ge: as M-fe, on the human genome, with its first mask, see the genome sweep.
 files genome_sweep
-figure S-ge ./plot/plot_genome_sweep.py "${args[@]}" \
+figure S-ge ./plot/figures/plot_genome_sweep.py "${args[@]}" \
   --title "Human genome, checked, k = 31 and one mask of W22L31"
 # S-rc: as M-fe, for_each_kmer_canonical() and for_each_spaced_kmer_canonical(), each next to the
 # forward function of M-fe in the same run, lighter.
 build_file_args for_each_kmer_canonical.csv for_each_spaced_kmer_canonical.csv
-figure S-rc ./plot/plot_genome_sweep.py "${args[@]}" --forward \
+figure S-rc ./plot/figures/plot_genome_sweep.py "${args[@]}" --forward \
   --title "Through for_each_kmer_canonical() and for_each_spaced_kmer_canonical(), checked, k = 31 and one mask of W22L31"
 
 # ------------------------------------------------------------
@@ -263,34 +263,34 @@ for form in scalars vectors; do
   spaced="naive,rolling_scalar_block_shift_unrolled8$(archs rolling_simd_block_shift_ "_$form")"
   spaced+=",chunked_scalar_butterfly$(archs chunked_simd_butterfly_ "_$form"),chunked_scalar_pext"
   files spaced_kmer_extract_ascii_checked_single
-  figure "S-ss${suffix}" ./plot/plot_case_summary.py "${args[@]}" --variants "$spaced" --columns 2
+  figure "S-ss${suffix}" ./plot/figures/plot_case_summary.py "${args[@]}" --variants "$spaced" --columns 2
   files spaced_kmer_extract_ascii_checked_multi
-  figure "S-sm${suffix}" ./plot/plot_case_summary.py "${args[@]}" --variants "$spaced" --columns 2
+  figure "S-sm${suffix}" ./plot/figures/plot_case_summary.py "${args[@]}" --variants "$spaced" --columns 2
 
   # S-xa, S-xp: spaced k-mers from ASCII and from packed input, over the span.
   files spaced_kmer_extract_ascii_checked_spans
-  figure "S-xa${suffix}" ./plot/plot_spaced_spans.py "${args[@]}" --mode main --variants \
+  figure "S-xa${suffix}" ./plot/figures/plot_spaced_spans.py "${args[@]}" --mode main --variants \
     "chunked_scalar_butterfly$(archs chunked_simd_butterfly_ "_$form"),chunked_scalar_pext"
   files spaced_kmer_extract_packed_checked_spans
-  figure "S-xp${suffix}" ./plot/plot_spaced_spans.py "${args[@]}" --mode main --variants \
+  figure "S-xp${suffix}" ./plot/figures/plot_spaced_spans.py "${args[@]}" --mode main --variants \
     "bytewise_scalar_butterfly$(archs bytewise_simd_butterfly_ "_$form"),bytewise_scalar_pext"
 
   # S-fl: for_each_kmer() and for_each_spaced_kmer() over the input length.
   files for_each_scaling
-  figure "S-fl${suffix}" ./plot/plot_scaling.py "${args[@]}" --grid all --min-length 64 \
+  figure "S-fl${suffix}" ./plot/figures/plot_scaling.py "${args[@]}" --grid all --min-length 64 \
     --callback "$form"
 done
 
 # S-sv: single k-mers and SIMD vectors side by side, with a panel per arch, as S-la and S-ce below.
 files spaced_kmer_extract_ascii_checked_single
 both="$(archs chunked_simd_butterfly_ _scalars)$(archs chunked_simd_butterfly_ _vectors)"
-figure S-sv ./plot/plot_vectors_scalars_per_cpu.py "${args[@]}" --per technique --share-y \
+figure S-sv ./plot/figures/plot_vectors_scalars_per_cpu.py "${args[@]}" --per technique --share-y \
   --variants "chunked_scalar_butterfly${both}" --scalar chunked_scalar_butterfly --short-labels \
   --common "chunked butterfly"
 
 # S-cu: checked and unchecked side by side, from ASCII and from packed input.
 for input in ascii packed; do
-  figure "S-cu-${input}" ./plot/plot_checked_vs_unchecked_grid.py "${dir_args[@]}" \
+  figure "S-cu-${input}" ./plot/figures/plot_checked_vs_unchecked_grid.py "${dir_args[@]}" \
     --input "$input"
 done
 
@@ -302,13 +302,13 @@ echo "Plotting the figures of the encodings, layouts, and bit extraction"
 
 # S-la: the layouts, MSB and LSB, of the k-mers from ASCII.
 files kmer_extract_ascii_checked
-figure S-la ./plot/plot_conventions_per_cpu.py "${args[@]}" --vary layout --per technique \
+figure S-la ./plot/figures/plot_conventions_per_cpu.py "${args[@]}" --vary layout --per technique \
   --share-y --variants "chunked_scalar$(archs chunked_simd_ _scalars)" --short-labels \
   --common "chunked, per layout"
 
 # S-ce: the encodings, ACGT and ACTG, of the packing.
 files sequence_pack_unchecked
-figure S-ce ./plot/plot_conventions_per_cpu.py "${args[@]}" --vary encoding --per technique \
+figure S-ce ./plot/figures/plot_conventions_per_cpu.py "${args[@]}" --vary encoding --per technique \
   --variants "butterfly_scalar$(archs "${DEFAULT_PACKER}_" "")" --short-labels
 
 # S-bw, S-bb, S-bo: the bit extraction over the weight and over the blocks of the mask, and the
@@ -364,17 +364,17 @@ echo "Writing the tables and numbers, and plotting the default algorithms"
 # S-pf: the default algorithm through for_each_kmer() and for_each_spaced_kmer(), and the fastest
 # variant as a direct call, from ASCII, the data of S-tp and S-tp-vectors, with one k-mer per call
 # and with SIMD vectors.
-figure S-pf ./plot/plot_picks.py "${dir_args[@]}"
+figure S-pf ./plot/figures/plot_picks.py "${dir_args[@]}"
 
 # S-pp: the same from packed input, the data of S-tp-packed and S-tp-packed-vectors.
-figure S-pp ./plot/plot_picks.py "${dir_args[@]}" --input packed
+figure S-pp ./plot/figures/plot_picks.py "${dir_args[@]}" --input packed
 
 # S-pm: the same for the k-mers from ASCII, in each mode.
-figure S-pm ./plot/plot_picks.py "${dir_args[@]}" --modes
+figure S-pm ./plot/figures/plot_picks.py "${dir_args[@]}" --modes
 
 # S-tp, S-tp-vectors, S-tp-packed, S-tp-packed-vectors, S-tm, S-ge, S-dr, the detail tables S-td-*,
 # and the numbers that the text quotes.
-run_job noted_call tables python ./plot/manuscript_numbers.py "${table_args[@]}" --out-dir "$OUT" \
+run_job noted_call tables python ./plot/figures/manuscript_numbers.py "${table_args[@]}" --out-dir "$OUT" \
   --csv-dir "${OUT}/tables"
 
 # ------------------------------------------------------------

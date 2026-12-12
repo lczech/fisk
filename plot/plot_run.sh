@@ -12,7 +12,7 @@ set -euo pipefail
 # Change to top level of git repo.
 # This ensures that the script can be called from any directory.
 cd `git rev-parse --show-toplevel`
-source plot/log.sh
+source plot/helpers/log.sh
 
 # Silence some warnings
 export QT_QPA_PLATFORM=xcb
@@ -73,9 +73,9 @@ COMBOS=(
 # Plot calls
 # --------------------------------------------------------------------
 
-# The plot calls run in parallel, with run_job, see plot/jobs.sh; finish_jobs at the end waits for
-# all of them, and stops the script if one has failed.
-source plot/jobs.sh
+# The plot calls run in parallel, with run_job, see plot/helpers/jobs.sh; finish_jobs at the end
+# waits for all of them, and stops the script if one has failed.
+source plot/helpers/jobs.sh
 
 # Run a plotting script for a given CSV, skipping gracefully (rather than
 # crashing) if that benchmark hasn't been run for this CPU/compiler yet.
@@ -111,7 +111,7 @@ for EXT in ${PLOT_FORMATS:-png pdf}; do
     for SUITE in bit_extract_weights bit_extract_blocks; do
       CSV="${DIR}/${SUITE}.csv"
       plot_modes "$CSV" supp,full "${OUT}/${SUITE}" \
-        python "./plot/plot_${SUITE}.py" "$CSV" "${US[@]}"
+        python "./plot/figures/plot_${SUITE}.py" "$CSV" "${US[@]}"
     done
 
 
@@ -120,7 +120,7 @@ for EXT in ${PLOT_FORMATS:-png pdf}; do
     for SUITE in char_encoder kmer_clark; do
       CSV="${DIR}/${SUITE}.csv"
       plot_modes "$CSV" full "${OUT}/${SUITE}_bars" \
-        python ./plot/plot_case_summary.py "$CSV" "${US[@]}"
+        python ./plot/figures/plot_case_summary.py "$CSV" "${US[@]}"
     done
 
 
@@ -128,11 +128,11 @@ for EXT in ${PLOT_FORMATS:-png pdf}; do
 
     for SUITE in sequence_pack_unchecked sequence_pack_checked; do
       CSV="${DIR}/${SUITE}.csv"
-      run_plot "$CSV" python ./plot/plot_sequence_pack.py \
+      run_plot "$CSV" python ./plot/figures/plot_sequence_pack.py \
         "$CSV" "${US[@]}" --format "$EXT" --mode full \
         --out-dir "$OUT"
       plot_modes "$CSV" full "${OUT}/${SUITE}_bars" \
-        python ./plot/plot_case_summary.py "$CSV" "${US[@]}"
+        python ./plot/figures/plot_case_summary.py "$CSV" "${US[@]}"
     done
 
 
@@ -142,12 +142,12 @@ for EXT in ${PLOT_FORMATS:-png pdf}; do
     for SUITE in kmer_extract_ascii_checked kmer_extract_ascii_unchecked; do
       CSV="${DIR}/${SUITE}.csv"
       plot_modes "$CSV" supp,full "${OUT}/${SUITE}" \
-        python ./plot/plot_kmer_extract.py "$CSV" "${US[@]}"
+        python ./plot/figures/plot_kmer_extract.py "$CSV" "${US[@]}"
     done
     for SUITE in kmer_extract_ascii_checked kmer_extract_ascii_unchecked; do
       CSV="${DIR}/${SUITE}.csv"
       plot_modes "$CSV" full "${OUT}/${SUITE}_bars" \
-        python ./plot/plot_case_summary.py "$CSV" "${US[@]}"
+        python ./plot/figures/plot_case_summary.py "$CSV" "${US[@]}"
     done
 
 
@@ -161,17 +161,17 @@ for EXT in ${PLOT_FORMATS:-png pdf}; do
     for SUITE in kmer_extract_packed_unchecked kmer_extract_packed_checked; do
       CSV="${DIR}/${SUITE}.csv"
       plot_modes "$CSV" main "${OUT}/${SUITE}" \
-        python ./plot/plot_kmer_extract.py "$CSV" --layout-panels "${US[@]}" \
+        python ./plot/figures/plot_kmer_extract.py "$CSV" --layout-panels "${US[@]}" \
         ${PACKED_Y_MAX:+--y-max "$PACKED_Y_MAX"}
       plot_modes "$CSV" full "${OUT}/${SUITE}" \
-        python ./plot/plot_kmer_extract.py "$CSV" --layout-panels "${US[@]}"
+        python ./plot/figures/plot_kmer_extract.py "$CSV" --layout-panels "${US[@]}"
 
       # The vectors and single k-mers of the SIMD extraction. The cross-CPU plots are in
       # plot_summaries.sh.
       plot_modes "$CSV" full "${OUT}/${SUITE}_vectors_scalars" \
-        python ./plot/plot_vectors_scalars_per_cpu.py --file "$CSV" "${US[@]}"
+        python ./plot/figures/plot_vectors_scalars_per_cpu.py --file "$CSV" "${US[@]}"
       plot_modes "$CSV" full "${OUT}/${SUITE}_bars" \
-        python ./plot/plot_case_summary.py "$CSV" "${US[@]}"
+        python ./plot/figures/plot_case_summary.py "$CSV" "${US[@]}"
     done
 
 
@@ -185,14 +185,14 @@ for EXT in ${PLOT_FORMATS:-png pdf}; do
     do
       CSV="${DIR}/${SUITE}.csv"
       plot_modes "$CSV" supp,full "${OUT}/${SUITE}" \
-        python ./plot/plot_spaced_kmer_extract.py "$CSV" "${US[@]}"
+        python ./plot/figures/plot_spaced_kmer_extract.py "$CSV" "${US[@]}"
       # The SIMD variants that call back with whole vectors, in a plot of their own.
       plot_modes "$CSV" supp,full "${OUT}/${SUITE}_vectors" \
-        python ./plot/plot_spaced_kmer_extract.py "$CSV" --form vectors "${US[@]}"
+        python ./plot/figures/plot_spaced_kmer_extract.py "$CSV" --form vectors "${US[@]}"
       plot_modes "$CSV" full "${OUT}/${SUITE}_vectors_scalars" \
-        python ./plot/plot_vectors_scalars_per_cpu.py --file "$CSV" "${US[@]}"
+        python ./plot/figures/plot_vectors_scalars_per_cpu.py --file "$CSV" "${US[@]}"
       plot_modes "$CSV" main,supp,full "${OUT}/${SUITE}_bars" \
-        python ./plot/plot_case_summary.py "$CSV" "${US[@]}"
+        python ./plot/figures/plot_case_summary.py "$CSV" "${US[@]}"
     done
 
 
@@ -204,7 +204,7 @@ for EXT in ${PLOT_FORMATS:-png pdf}; do
     do
       CSV="${DIR}/${SUITE}.csv"
       plot_modes "$CSV" supp,full "${OUT}/${SUITE}" \
-        python ./plot/plot_spaced_spans.py --file "$CSV" "${US[@]}"
+        python ./plot/figures/plot_spaced_spans.py --file "$CSV" "${US[@]}"
     done
 
 
@@ -226,7 +226,7 @@ for EXT in ${PLOT_FORMATS:-png pdf}; do
       read -r name unchecked <<< "$pair"
       checked="${unchecked/_unchecked/_checked}"
       plot_modes "${DIR}/${unchecked}" supp,full "${OUT}/${name}_checked_vs_unchecked" \
-        python ./plot/plot_checked_vs_unchecked_per_cpu.py \
+        python ./plot/figures/plot_checked_vs_unchecked_per_cpu.py \
         --dir "$DIR" --unchecked "$unchecked" --checked "$checked" "${US[@]}"
     done
 
@@ -234,21 +234,21 @@ for EXT in ${PLOT_FORMATS:-png pdf}; do
     # for_each_kmer() and for_each_spaced_kmer() over the length of the input, with the cache sizes
 
     CSV="${DIR}/for_each_scaling.csv"
-    run_plot "$CSV" python ./plot/plot_scaling.py --file "$CSV" "${US[@]}" \
+    run_plot "$CSV" python ./plot/figures/plot_scaling.py --file "$CSV" "${US[@]}" \
       --out "${OUT}/for_each_scaling.${EXT}"
 
 
     # for_each_kmer() and for_each_spaced_kmer() on the input of the other suites, as M-fe
 
     CSV="${DIR}/for_each_kmer.csv"
-    run_plot "$CSV" python ./plot/plot_genome_sweep.py --file "$CSV" \
+    run_plot "$CSV" python ./plot/figures/plot_genome_sweep.py --file "$CSV" \
       --file "${DIR}/for_each_spaced_kmer_single.csv" "${US[@]}" --out "${OUT}/for_each.${EXT}"
 
     # The default algorithm through the wrappers and the fastest variant, as S-pf and S-pp, which
     # read all three suites of the wrappers.
 
     for INPUT in ascii packed; do
-      run_plot "${DIR}/for_each_spaced_kmer_multi.csv" python ./plot/plot_picks.py --dir "$DIR" \
+      run_plot "${DIR}/for_each_spaced_kmer_multi.csv" python ./plot/figures/plot_picks.py --dir "$DIR" \
         --input "$INPUT" "${US[@]}" --out "${OUT}/for_each_picks_${INPUT}.${EXT}"
     done
 

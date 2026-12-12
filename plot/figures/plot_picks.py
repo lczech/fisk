@@ -11,7 +11,7 @@ the variants, see manuscript_numbers.py, also for the variants to choose from. W
 panels are the k-mers from ASCII in each sink mode (S-pm), in a row per k of MODE_KS.
 
 Usage example:
-  python plot/plot_picks.py --dir results/AMD_EPYC_9655/Clang_21/barrier \\
+  python plot/figures/plot_picks.py --dir results/AMD_EPYC_9655/Clang_21/barrier \\
       --dir results/AMD_EPYC_9655/GCC_15/barrier --sink barrier --out S-pf.png
 
 If --out is omitted, shows interactively.

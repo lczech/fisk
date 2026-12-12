@@ -14,7 +14,7 @@ suites are plotted at one encoding and layout (--encoding, --layout; ACGT and LS
 the fixed point of plot_common.py).
 
 Usage example:
-  python plot/plot_lines_per_cpu.py --suite kmer_extract_ascii_checked --mode supp --sink barrier \\
+  python plot/figures/plot_lines_per_cpu.py --suite kmer_extract_ascii_checked --mode supp --sink barrier \\
       --dir results/AMD_EPYC_9655/Clang_21/barrier --dir results/AMD_EPYC_9655/GCC_15/barrier \\
       --dir results/Apple_M5/Apple_Clang_21/barrier \\
       --out figures/Summaries/kmer_extract_ascii_checked_lines_per_cpu_supp.png

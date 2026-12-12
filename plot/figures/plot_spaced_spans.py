@@ -23,12 +23,12 @@ at once, per position; with --one-at-a-time, a black line through each bar marks
 one pass per mask of a one-mask suite, per position.
 
 Usage example:
-  python plot/plot_spaced_spans.py \
+  python plot/figures/plot_spaced_spans.py \
       --file results/AMD_EPYC_9684X/Clang_17/sum/spaced_kmer_extract_packed_checked_spans.csv \
       --file results/AMD_Ryzen_7_Pro_4750U/GCC_14/sum/spaced_kmer_extract_packed_checked_spans.csv \
       --out results/Summaries/spaced_kmer_extract_packed_checked_spans_per_cpu.png
 
-  python plot/plot_spaced_spans.py --across-cpus \
+  python plot/figures/plot_spaced_spans.py --across-cpus \
       --file results/AMD_EPYC_9655/Clang_21/barrier/spaced_kmer_extract_ascii_checked_spans.csv \
       --file results/Apple_M5/Apple_Clang_21/barrier/spaced_kmer_extract_ascii_checked_spans.csv \
       --sink barrier --out spans_across_cpus.png

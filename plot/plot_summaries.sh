@@ -9,7 +9,7 @@ set -euo pipefail
 # Change to top level of git repo.
 # This ensures that the script can be called from any directory.
 cd `git rev-parse --show-toplevel`
-source plot/log.sh
+source plot/helpers/log.sh
 
 # Silence some warnings
 export QT_QPA_PLATFORM=xcb
@@ -21,7 +21,7 @@ fi
 SINK="$1"
 
 # The RUNS of the CPUs to show, and the functions to build the arguments of the plot calls.
-source plot/runs.sh
+source plot/helpers/runs.sh
 
 OUT="figures/Summaries"
 mkdir -p "$OUT"
@@ -44,10 +44,10 @@ COMBOS=(
 # Helper functions
 # ------------------------------------------------------------
 
-# The plot calls run in parallel, with run_job, see plot/jobs.sh. Every block below that produces
-# files some later step depends on (the next section's own plots) is followed by a bare "wait" so those files are guaranteed to exist before anything reads
+# The plot calls run in parallel, with run_job, see plot/helpers/jobs.sh. Every block below that
+# produces files some later step depends on (the next section's own plots) is followed by a bare "wait" so those files are guaranteed to exist before anything reads
 # them; the script ends with finish_jobs, which stops it if a call has failed.
-source plot/jobs.sh
+source plot/helpers/jobs.sh
 
 # ------------------------------------------------------------
 # Combined call (all CPUs together)
@@ -102,11 +102,11 @@ for entry in "${SUMMARIES[@]}"; do
 
   # The bars are at the fixed point of plot_common.py (k = 31, ACGT, LSB, the mask set W22L31).
   plot_modes "$modes" "${OUT}/${name}_per_cpu" \
-    python ./plot/plot_bars_per_cpu.py "${args[@]}" --legend-outside
+    python ./plot/figures/plot_bars_per_cpu.py "${args[@]}" --legend-outside
 done
 
 # Simple example for reference of what we are doing
-# ./plot/plot_bars_per_cpu.py --sink sum \
+# ./plot/figures/plot_bars_per_cpu.py --sink sum \
 #     --file "results/AMD_EPYC_9684X/GCC_15/sum/kmer_extract_ascii_checked.csv" \
 #     --file "results/Apple_M1/Clang_21/sum/kmer_extract_ascii_checked.csv" \
 #     --file "results/Intel_Xeon_Platinum_8568Y/GCC_15/sum/kmer_extract_ascii_checked.csv"
@@ -121,7 +121,7 @@ echo "Plotting spaced k-mers per CPU"
 for suite in spaced_kmer_extract_ascii_checked_single spaced_kmer_extract_ascii_checked_multi; do
   build_file_args "${suite}.csv" || continue
   plot_modes main,supp "${OUT}/${suite}_bars_per_cpu" \
-    python ./plot/plot_case_summary.py "${args[@]}"
+    python ./plot/figures/plot_case_summary.py "${args[@]}"
 done
 
 # ------------------------------------------------------------
@@ -138,7 +138,7 @@ for suite in "sequence_pack_unchecked" "sequence_pack_checked"; do
       UNIT="${combo%%:*}"
       SCALE="${combo##*:}"
 
-      run_job python ./plot/plot_sequence_pack.py "${args[@]}" \
+      run_job python ./plot/figures/plot_sequence_pack.py "${args[@]}" \
         --summary --unit "$UNIT" --scale "$SCALE" --sink "$SINK" --format "$EXT" --mode full \
         --out-dir "$OUT"
     done
@@ -160,7 +160,7 @@ for suite in \
 do
   build_file_args "${suite}.csv" || continue
   plot_modes supp,full "${OUT}/${suite}_per_cpu" \
-    python ./plot/plot_spaced_spans.py "${args[@]}"
+    python ./plot/figures/plot_spaced_spans.py "${args[@]}"
 done
 
 # ------------------------------------------------------------
@@ -180,7 +180,7 @@ for suite in \
 do
   build_file_args "${suite}.csv" || continue
   plot_modes full "${OUT}/${suite}_vectors_scalars_per_cpu" \
-    python ./plot/plot_vectors_scalars_per_cpu.py "${args[@]}"
+    python ./plot/figures/plot_vectors_scalars_per_cpu.py "${args[@]}"
 done
 
 # ------------------------------------------------------------
@@ -211,7 +211,7 @@ for pair in "${CHECKED_PAIRS[@]}"; do
   read -r name unchecked <<< "$pair"
   checked="${unchecked/_unchecked/_checked}"
   plot_modes supp,full "${OUT}/${name}_checked_vs_unchecked_per_cpu" \
-    python ./plot/plot_checked_vs_unchecked_per_cpu.py "${dir_args[@]}" \
+    python ./plot/figures/plot_checked_vs_unchecked_per_cpu.py "${dir_args[@]}" \
     --unchecked "$unchecked" --checked "$checked"
 done
 
@@ -220,7 +220,7 @@ done
 for input in ascii packed; do
   for ext in "${FORMATS[@]}"; do
     for combo in "${COMBOS[@]}"; do
-      run_job python ./plot/plot_checked_vs_unchecked_grid.py "${dir_args[@]}" --input "$input" \
+      run_job python ./plot/figures/plot_checked_vs_unchecked_grid.py "${dir_args[@]}" --input "$input" \
         --unit "${combo%%:*}" --scale "${combo##*:}" --sink "$SINK" \
         --out "${OUT}/checked_vs_unchecked_${input}_grid.${ext}"
     done
@@ -239,7 +239,7 @@ for spec in "kmer_extract_ascii_checked supp" "kmer_extract_ascii_checked main" 
   read -r suite mode <<< "$spec"
   for ext in "${FORMATS[@]}"; do
     for combo in "${COMBOS[@]}"; do
-      run_job python ./plot/plot_lines_per_cpu.py "${dir_args[@]}" --suite "$suite" --mode "$mode" \
+      run_job python ./plot/figures/plot_lines_per_cpu.py "${dir_args[@]}" --suite "$suite" --mode "$mode" \
         --unit "${combo%%:*}" --scale "${combo##*:}" --sink "$SINK" \
         --out "${OUT}/${suite}_lines_per_cpu_${mode}.${ext}"
     done
@@ -249,7 +249,7 @@ wait
 
 echo "Plotting chunked extraction from ASCII"
 plot_modes main "${OUT}/chunked_per_cpu" \
-  python ./plot/plot_chunked_per_cpu.py "${dir_args[@]}"
+  python ./plot/figures/plot_chunked_per_cpu.py "${dir_args[@]}"
 
 # ------------------------------------------------------------
 # Conventions, one panel per CPU
@@ -284,7 +284,7 @@ for entry in "${CONVENTIONS[@]}"; do
   # shellcheck disable=SC2086 # csvs is a list of names
   build_file_args $csvs || continue
   plot_modes full "${OUT}/${name}_conventions_per_cpu" \
-    python ./plot/plot_conventions_per_cpu.py "${args[@]}"
+    python ./plot/figures/plot_conventions_per_cpu.py "${args[@]}"
 done
 
 # ------------------------------------------------------------
@@ -319,17 +319,17 @@ for suite in "kmer_extract_packed_unchecked" "kmer_extract_packed_checked"; do
 
     # Main: the scalar baseline and each ISA's dispatcher only, matching the per-CPU line plots'
     # main mode and the narrow-width/full-width tier plots below -- a summary, not full detail.
-    run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
+    run_job python ./plot/figures/plot_bars_per_cpu.py "${args[@]}" \
       --mode main --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_MAIN:+--y-max "$YLIM_PACKED_MAIN"} \
       --legend-outside \
       --out "${OUT}/${suite}_per_cpu_main.png"
     # Supplement: every variant of the family with one k-mer per call, including rolling, for
     # internal checking; the narrow-width and full-width helpers only hand out vectors.
-    run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
+    run_job python ./plot/figures/plot_bars_per_cpu.py "${args[@]}" \
       --mode supp --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_SUPP:+--y-max "$YLIM_PACKED_SUPP"} \
       --legend-outside \
       --out "${OUT}/${suite}_per_cpu_supp.png"
-    run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
+    run_job python ./plot/figures/plot_bars_per_cpu.py "${args[@]}" \
       --mode full --unit "$UNIT" --scale "$SCALE" --sink "$SINK" \
       --legend-outside \
       --out "${OUT}/${suite}_per_cpu_full.png"
@@ -351,11 +351,11 @@ for suite in "kmer_extract_packed_unchecked" "kmer_extract_packed_checked"; do
         YLIM_PACKED_MAIN="$YLIM_PACKED_MAIN_NS"
       fi
       for tier in "narrow_width:k<=29" "full_width:k>=30"; do
-        run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
+        run_job python ./plot/figures/plot_bars_per_cpu.py "${args[@]}" \
           --case-filter "layout=${layout}" --case-filter "${tier#*:}" --case-filter "k<=32" \
           --mode main --unit "$UNIT" --scale "$SCALE" --sink "$SINK" ${YLIM_PACKED_MAIN:+--y-max "$YLIM_PACKED_MAIN"} \
           --out "${OUT}/${suite}_per_cpu_${layout}_${tier%%:*}_main.png"
-        run_job python ./plot/plot_bars_per_cpu.py "${args[@]}" \
+        run_job python ./plot/figures/plot_bars_per_cpu.py "${args[@]}" \
           --case-filter "layout=${layout}" --case-filter "${tier#*:}" --case-filter "k<=32" \
           --mode full --unit "$UNIT" --scale "$SCALE" --sink "$SINK" \
           --out "${OUT}/${suite}_per_cpu_${layout}_${tier%%:*}_full.png"
@@ -379,7 +379,7 @@ for entry in "${CONVENTIONS[@]}"; do
   csvs="${csvs:-${name}.csv}"
   # shellcheck disable=SC2086 # csvs is a list of names
   build_file_args $csvs || continue
-  run_job python ./plot/plot_kmer_extract_compare_per_cpu.py "${args[@]}" \
+  run_job python ./plot/figures/plot_kmer_extract_compare_per_cpu.py "${args[@]}" \
     --name "${name}_compare_per_cpu" --mode full --sink "$SINK" --out-dir "$OUT"
 done
 wait
@@ -398,7 +398,7 @@ if build_file_args "for_each_scaling.csv"; then
     [[ "$name" == canonical_* ]] && flags+=( --canonical )
     for ext in "${FORMATS[@]}"; do
       for combo in "${COMBOS[@]}"; do
-        run_job python ./plot/plot_scaling.py "${args[@]}" "${flags[@]}" \
+        run_job python ./plot/figures/plot_scaling.py "${args[@]}" "${flags[@]}" \
           --unit "${combo%%:*}" --scale "${combo##*:}" --sink "$SINK" \
           --out "${OUT}/for_each_scaling_${name}_per_cpu.${ext}"
       done
@@ -406,9 +406,9 @@ if build_file_args "for_each_scaling.csv"; then
   done
   wait
   for ext in "${FORMATS[@]}"; do
-    run_job python ./plot/plot_scaling.py "${args[@]}" --grid all --min-length 64 --sink "$SINK" \
+    run_job python ./plot/figures/plot_scaling.py "${args[@]}" --grid all --min-length 64 --sink "$SINK" \
       --out "${OUT}/for_each_scaling_grid_per_cpu.${ext}"
-    run_job python ./plot/plot_scaling.py "${args[@]}" --grid checked --canonical --min-length 64 \
+    run_job python ./plot/figures/plot_scaling.py "${args[@]}" --grid checked --canonical --min-length 64 \
       --sink "$SINK" --out "${OUT}/for_each_scaling_canonical_grid_per_cpu.${ext}"
   done
   wait
@@ -426,7 +426,7 @@ fi
 #     mode_dirs+=( --dir "${ROOT}/${run}" )
 #   done
 #   for ext in "${FORMATS[@]}"; do
-#     python ./plot/plot_sink_modes.py "${mode_dirs[@]}" --csv "${OUT}/sink_modes.csv" \
+#     python ./plot/figures/plot_sink_modes.py "${mode_dirs[@]}" --csv "${OUT}/sink_modes.csv" \
 #       --out "${OUT}/sink_modes_per_cpu.${ext}"
 #   done
 # fi
@@ -447,10 +447,10 @@ do
   read -r name csvs <<< "$entry"
   # shellcheck disable=SC2086 # csvs is a list of names
   build_file_args $csvs || continue
-  python ./plot/plot_genome_sweep.py "${args[@]}" --csv "${OUT}/${name}_${SINK}.csv"
+  python ./plot/figures/plot_genome_sweep.py "${args[@]}" --csv "${OUT}/${name}_${SINK}.csv"
   for ext in "${FORMATS[@]}"; do
     for combo in "${COMBOS[@]}"; do
-      run_job python ./plot/plot_genome_sweep.py "${args[@]}" --unit "${combo%%:*}" \
+      run_job python ./plot/figures/plot_genome_sweep.py "${args[@]}" --unit "${combo%%:*}" \
         --scale "${combo##*:}" --sink "$SINK" --out "${OUT}/${name}_per_cpu.${ext}"
     done
   done
@@ -482,7 +482,7 @@ if [[ "$SINK" == "barrier" ]] && ((${#args_duohash[@]} > 0)); then
     for ext in "${FORMATS[@]}"; do
       for combo in "${COMBOS[@]}"; do
         for mode in supp full; do
-          run_job python ./plot/plot_bars_per_cpu.py "${args_duohash[@]}" \
+          run_job python ./plot/figures/plot_bars_per_cpu.py "${args_duohash[@]}" \
             --mode "$mode" --unit "${combo%%:*}" --scale "${combo##*:}" \
             --suite "duohash_${suite}" --legend-outside \
             --out "${OUT}/DuoHash_${suite}_${mode}.${ext}"
