@@ -4,6 +4,8 @@ The scripts that make the plots of the benchmark results, from the CSV files in 
 
 The scripts to call are at the top level of `plot/`. They source the shell helpers in `plot/helpers/`, of which `runs.sh` holds the CPUs to show, and call the Python scripts in `plot/figures/`, which make the plots and also write the tables and numbers.
 
+`plot/review/make_review.py` builds an HTML page of the manuscript figures from `figures/Manuscript/`, with their draft captions, the numbers that the captions quote, and the tables, into `figures/Review/`. Its earlier versions in the git history are kept as the record of the review of the figures; only the current one runs with the current plot scripts.
+
 ## Requirements
 
 Python with the packages of `conda-env.yaml`, available as `python`, for instance in its conda environment:
