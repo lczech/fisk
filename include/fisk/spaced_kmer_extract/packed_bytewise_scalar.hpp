@@ -110,8 +110,8 @@ inline void emit_spaced_kmers_packed_bytewise_scalar(
 }
 
 // Emit the spaced k-mers of both strands at `pos` of the masks, with the forward spaced k-mer of
-// each from `extract(mask, mask_idx)` and the rc spaced k-mer from `rc_extract(mask, mask_idx)`.
-// Checked, those where at least one strand is valid, by `valid(mask)` and `rc_valid(mask_idx)`,
+// each from `fw_extract(mask, mask_idx)` and the rc spaced k-mer from `rc_extract(mask, mask_idx)`.
+// Checked, those where at least one strand is valid, by `fw_valid(mask)` and `rc_valid(mask_idx)`,
 // with their StrandValidity, and unchecked, all of them.
 template <
     bool SingleMask, bool Checked, Encoding E, Layout L,
@@ -120,18 +120,18 @@ template <
 >
 FISK_ALWAYS_INLINE
 inline void emit_spaced_kmers_fw_rc_packed_bytewise_scalar(
-    MaskOrMasks const& masks, std::size_t pos, Extract const& extract, Valid const& valid,
+    MaskOrMasks const& masks, std::size_t pos, Extract const& fw_extract, Valid const& fw_valid,
     RcExtract const& rc_extract, RcValid const& rc_valid, Callback& callback
 ) {
     std::size_t mask_idx = 0;
     for_each_mask(masks, [&](auto const& mask) FISK_ALWAYS_INLINE_LAMBDA {
-        auto const fw_word = extract(mask, mask_idx);
+        auto const fw_word = fw_extract(mask, mask_idx);
         auto const rc_word = rc_extract(mask, mask_idx);
         assert_fits_width(fw_word, spaced_kmer_weight(mask));
         assert_fits_width(rc_word, spaced_kmer_weight(mask));
         if constexpr (Checked) {
             auto const bits = static_cast<std::uint8_t>(
-                (valid(mask) ? StrandValidity::kFwStrandValid : 0)
+                (fw_valid(mask) ? StrandValidity::kFwStrandValid : 0)
                 | (rc_valid(mask_idx) ? StrandValidity::kRcStrandValid : 0)
             );
             if (bits != 0) {
@@ -140,7 +140,7 @@ inline void emit_spaced_kmers_fw_rc_packed_bytewise_scalar(
                 );
             }
         } else {
-            (void) valid;
+            (void) fw_valid;
             (void) rc_valid;
             invoke_spaced_kmer_fw_rc_callback<E, L, SingleMask>(
                 callback, mask_idx, pos, fw_word, rc_word
@@ -240,7 +240,7 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
     std::size_t const lead = count - 1;
     assert(count == spaced_kmer_mask_piece_count(span_k) && count <= Pieces);
     assert(Tail == 0 ? spaced_kmer_mask_tail_span(span_k) <= 29 : span_k == Tail);
-    std::uint8_t const* const codes = seq.codes().data();
+    std::uint8_t const* const fw_codes = seq.codes().data();
 
     // For kMSB, moves a tail of up to 29 at position 3 to the lowest bits, so that the shifts per
     // position are constants, as in for_each_kmer_packed_bytewise_scalar_narrow_width().
@@ -291,7 +291,7 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
         // buffer.
         constexpr bool Rolling = FwRolling || RcRolling;
         constexpr std::size_t Rolled = FwRolling ? Pieces : 1;
-        [[maybe_unused]] std::uint8_t const* const rolled_codes = FwRolling ? codes : rc_codes;
+        [[maybe_unused]] std::uint8_t const* const rolled_codes = FwRolling ? fw_codes : rc_codes;
         [[maybe_unused]] std::array<std::uint64_t, Rolled> words;
         if constexpr (Rolling) {
             for (std::size_t j = 0; j < Rolled; ++j) {
@@ -313,7 +313,7 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
                 if constexpr (FwRolling) {
                     return words[j];
                 } else {
-                    return load_packed_word<L>(codes + at + 7 * j);
+                    return load_packed_word<L>(fw_codes + at + 7 * j);
                 }
             };
 
@@ -322,11 +322,11 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
             // rc strand, from the complement buffer in its Layout, whose tail starts at the same
             // nucleotide. `Local` and `Rc` are passed as std::integral_constant, not as template
             // parameters, as Clang 13 fails on lambdas with template parameters here.
-            std::uint64_t const tail_word = word_(lead);
-            [[maybe_unused]] std::uint64_t next = 0;
+            std::uint64_t const fw_tail_word = word_(lead);
+            [[maybe_unused]] std::uint64_t fw_next = 0;
             if constexpr (Tail != 0) {
-                next = L == Layout::kMSB
-                    ? std::uint64_t{codes[at + 8]} : load_packed_word<L>(codes + at + 1);
+                fw_next = L == Layout::kMSB
+                    ? std::uint64_t{fw_codes[at + 8]} : load_packed_word<L>(fw_codes + at + 1);
             }
             [[maybe_unused]] std::uint64_t rc_tail_word = 0;
             [[maybe_unused]] std::uint64_t rc_next = 0;
@@ -345,10 +345,10 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
                 constexpr unsigned Local = decltype(local)::value;
                 constexpr bool Rc = decltype(rc)::value;
                 constexpr Layout X = Rc ? Lc : L;
-                std::uint64_t const word = Rc ? rc_tail_word : tail_word;
+                std::uint64_t const word = Rc ? rc_tail_word : fw_tail_word;
                 if constexpr (Tail != 0) {
                     return spaced_kmer_packed_bytewise_full_width_window<X, Tail, Local>(
-                        word, Rc ? rc_next : next
+                        word, Rc ? rc_next : fw_next
                     );
                 } else if constexpr (X == Layout::kMSB) {
                     return (word >> tail_align) >> (6 - 2 * Local);
@@ -367,15 +367,15 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
             // of 28, one piece after the other, so that the word and the bit extraction mask of
             // each piece serve all four nucleotides at once. The windows of the leading pieces end
             // at bit `8 - 2 * local` of their word for kMSB, and start at bit `2 * local` for kLSB.
-            std::array<std::array<std::uint64_t, 4>, AccumulatedMasks> spaced_kmers;
+            std::array<std::array<std::uint64_t, 4>, AccumulatedMasks> fw_spaced_kmers;
             if constexpr (Count != 1) {
                 std::size_t m = 0;
                 for_each_mask(masks, [&](auto const& mask) FISK_ALWAYS_INLINE_LAMBDA {
                     for (unsigned local = 0; local < 4; ++local) {
                         std::uint64_t const window = L == Layout::kMSB
-                            ? (tail_word >> tail_align) >> (6 - 2 * local)
-                            : tail_word >> (2 * local);
-                        spaced_kmers[m][local] = bit_ext(
+                            ? (fw_tail_word >> tail_align) >> (6 - 2 * local)
+                            : fw_tail_word >> (2 * local);
+                        fw_spaced_kmers[m][local] = bit_ext(
                             window, mask.mask_pieces[lead]
                         ) << mask.mask_shifts[lead];
                     }
@@ -383,7 +383,7 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
                         std::uint64_t const word = word_(j);
                         for (unsigned local = 0; local < 4; ++local) {
                             unsigned const shift = L == Layout::kMSB ? 8 - 2 * local : 2 * local;
-                            spaced_kmers[m][local] |= bit_ext(
+                            fw_spaced_kmers[m][local] |= bit_ext(
                                 word >> shift, mask.mask_pieces[j]
                             ) << mask.mask_shifts[j];
                         }
@@ -423,12 +423,12 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
                 });
             }
 
-            // The spaced k-mers at nucleotide `local` of the byte, from the `window` of a single
+            // The spaced k-mers at nucleotide `local` of the byte, from the `fw_window` of a single
             // piece, and for both strands, from the `rc_window` of the rc strand. Not a template
             // over `local`, so that the four calls share one instantiation; each call is inlined,
             // with the extraction and the callbacks.
             auto const emit_ = [&](
-                unsigned local, [[maybe_unused]] std::uint64_t window,
+                unsigned local, [[maybe_unused]] std::uint64_t fw_window,
                 [[maybe_unused]] auto... rc_window
             ) FISK_ALWAYS_INLINE_LAMBDA {
                 std::size_t const pos = 4 * at + local;
@@ -439,16 +439,16 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
                 }
 
                 // The spaced k-mer of a mask: for one piece, the bits extracted here from the
-                // window, and for more, the spaced k-mer computed ahead, see `spaced_kmers` above.
-                auto const extract = [&](
+                // window, and for more, the spaced k-mer computed ahead in `fw_spaced_kmers`.
+                auto const fw_extract = [&](
                     auto const& mask, std::size_t mask_idx
                 ) FISK_ALWAYS_INLINE_LAMBDA {
                     if constexpr (Count == 1) {
                         (void) mask_idx;
-                        return bit_ext(window, mask.mask_pieces[0]);
+                        return bit_ext(fw_window, mask.mask_pieces[0]);
                     } else {
                         (void) mask;
-                        return spaced_kmers[mask_idx][local];
+                        return fw_spaced_kmers[mask_idx][local];
                     }
                 };
 
@@ -473,15 +473,15 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
                         return all;
                     }
                 };
-                auto const valid = [&](auto const& mask) FISK_ALWAYS_INLINE_LAMBDA {
+                auto const fw_valid = [&](auto const& mask) FISK_ALWAYS_INLINE_LAMBDA {
                     return valid_(mask.validity_pieces);
                 };
                 if constexpr (!WithComplement) {
                     emit_spaced_kmers_packed_bytewise_scalar<SingleMask, E, L>(
-                        masks, pos, extract, valid, callback
+                        masks, pos, fw_extract, fw_valid, callback
                     );
                 } else {
-                    // The rc spaced k-mer of a mask, as `extract` above, from the rc strand.
+                    // The rc spaced k-mer of a mask, as `fw_extract` above, from the rc strand.
                     auto const rc_extract = [&](
                         auto const& mask, std::size_t mask_idx
                     ) FISK_ALWAYS_INLINE_LAMBDA {
@@ -497,7 +497,7 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
                         return valid_(rc_validity_pieces[mask_idx]);
                     };
                     emit_spaced_kmers_fw_rc_packed_bytewise_scalar<SingleMask, Checked, E, L>(
-                        masks, pos, extract, valid, rc_extract, rc_valid, callback
+                        masks, pos, fw_extract, fw_valid, rc_extract, rc_valid, callback
                     );
                 }
             };
@@ -529,7 +529,7 @@ inline void for_each_spaced_kmer_packed_bytewise_scalar_loop(
             // callback would, as in the scalar k-mer loops
             // (kmer_extract/packed_bytewise_scalar.hpp).
             #if defined(__GNUC__) && !defined(__clang__)
-            clobber_memory(codes + at);
+            clobber_memory(fw_codes + at);
             #endif
         }
     };

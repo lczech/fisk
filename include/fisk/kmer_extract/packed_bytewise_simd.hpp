@@ -312,7 +312,7 @@ inline void for_each_kmer_packed_bytewise_simd_narrow_width(
     constexpr Layout L = Seq::layout;
     std::uint64_t const mask = width_mask(k);
     unsigned const k32 = static_cast<unsigned>(k);
-    std::uint8_t const* const codes = seq.codes().data();
+    std::uint8_t const* const fw_codes = seq.codes().data();
     auto const emit_ = packed_bytewise_simd_emit<Simd>(seq, k, emit);
 
     // Right shift that moves the k-mer at position `local` of a starting byte to the low bits, for
@@ -334,7 +334,7 @@ inline void for_each_kmer_packed_bytewise_simd_narrow_width(
             }
         );
     };
-    auto const counts = counts_of_(std::integral_constant<Layout, L>{});
+    auto const fw_counts = counts_of_(std::integral_constant<Layout, L>{});
 
     // For the k-mers of both strands, the codes of the complement buffer, and the counts of its
     // Layout. The counts are not computed otherwise: even unused, they change how the compilers lay
@@ -366,7 +366,7 @@ inline void for_each_kmer_packed_bytewise_simd_narrow_width(
     // k-mers, each with the validity of its k-mer in lane 0, see packed_bytewise_simd_emit(). For
     // the k-mers of both strands, also those of the complement buffer, in its Layout.
     auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
-        simd_vector const words = load_packed_words<Simd, L>(codes + b);
+        simd_vector const fw_words = load_packed_words<Simd, L>(fw_codes + b);
         [[maybe_unused]] simd_vector rc_words;
         if constexpr (PackedSequenceWithComplementType<Seq>) {
             rc_words = load_packed_words<Simd, Lc>(rc_codes + b);
@@ -374,10 +374,10 @@ inline void for_each_kmer_packed_bytewise_simd_narrow_width(
         emit_packed_bytewise_simd_step<Simd>(4 * b, [&](std::size_t i) FISK_ALWAYS_INLINE_LAMBDA {
             if constexpr (PackedSequenceWithComplementType<Seq>) {
                 return SimdVectorSet<Simd, 2>{{
-                    kmers_(words, counts, i), kmers_(rc_words, rc_counts, i)
+                    kmers_(fw_words, fw_counts, i), kmers_(rc_words, rc_counts, i)
                 }};
             } else {
-                return kmers_(words, counts, i);
+                return kmers_(fw_words, fw_counts, i);
             }
         }, validity_at, emit_);
     };
@@ -459,7 +459,7 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
 
     std::uint64_t const mask = width_mask(k);
     unsigned const k32 = static_cast<unsigned>(k);
-    std::uint8_t const* const codes = seq.codes().data();
+    std::uint8_t const* const fw_codes = seq.codes().data();
     auto const emit_ = packed_bytewise_simd_emit<Simd>(seq, k, emit);
 
     // The k-mer at position `local` of a starting byte spans up to nine bytes: the word at the
@@ -527,17 +527,17 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
         }
     };
 
-    // One step, as in the narrow-width loop. `next` holds the words of the next step, which
+    // One step, as in the narrow-width loop. `fw_next` holds the words of the next step, which
     // the step loads for its ninth bytes, and which the next step then starts with, and `rc_next`
     // those of the complement buffer.
-    simd_vector next = load_packed_words<Simd, L>(codes);
+    simd_vector fw_next = load_packed_words<Simd, L>(fw_codes);
     [[maybe_unused]] simd_vector rc_next;
     if constexpr (PackedSequenceWithComplementType<Seq>) {
         rc_next = load_packed_words<Simd, Lc>(rc_codes);
     }
     auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
-        simd_vector const words = next;
-        next = load_packed_words<Simd, L>(codes + b + step_bytes);
+        simd_vector const fw_words = fw_next;
+        fw_next = load_packed_words<Simd, L>(fw_codes + b + step_bytes);
         [[maybe_unused]] simd_vector rc_words;
         if constexpr (PackedSequenceWithComplementType<Seq>) {
             rc_words = rc_next;
@@ -546,11 +546,11 @@ inline void for_each_kmer_packed_bytewise_simd_full_width(
         emit_packed_bytewise_simd_step<Simd>(4 * b, [&](std::size_t i) FISK_ALWAYS_INLINE_LAMBDA {
             if constexpr (PackedSequenceWithComplementType<Seq>) {
                 return SimdVectorSet<Simd, 2>{{
-                    kmers_(std::integral_constant<Layout, L>{}, words, next, i),
+                    kmers_(std::integral_constant<Layout, L>{}, fw_words, fw_next, i),
                     kmers_(std::integral_constant<Layout, Lc>{}, rc_words, rc_next, i)
                 }};
             } else {
-                return kmers_(std::integral_constant<Layout, L>{}, words, next, i);
+                return kmers_(std::integral_constant<Layout, L>{}, fw_words, fw_next, i);
             }
         }, validity_at, emit_);
     };

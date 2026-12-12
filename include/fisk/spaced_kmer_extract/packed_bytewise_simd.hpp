@@ -132,7 +132,7 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
     assert(!Full || (span_k >= 30 && span_k <= 32));
     assert(Tail == 0 || span_k == Tail);
     unsigned const tail = static_cast<unsigned>(spaced_kmer_mask_tail_span(span_k));
-    std::uint8_t const* const codes = seq.codes().data();
+    std::uint8_t const* const fw_codes = seq.codes().data();
 
     // The mask shift of each piece of each kernel, as a count for all lanes.
     auto const uniform_count_ = [](std::uint64_t value) {
@@ -391,12 +391,12 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
             // FISK_ALWAYS_INLINE_LAMBDA: forced inline, GCC compiles the SSE2 loops slower. Without
             // a complement buffer, passed on as a lambda of its own, as the forward loops compile
             // differently with GCC and Clang otherwise.
-            auto const windows_ = [&](std::size_t i) {
+            auto const fw_windows_ = [&](std::size_t i) {
                 Windows windows{};
                 for (std::size_t j = 0; j < Pieces; ++j) {
                     if (j < count) {
                         windows.at[j] = packed_bytewise_simd_shift_right<Simd>(
-                            load_packed_words<Simd, L>(codes + b + 7 * j),
+                            load_packed_words<Simd, L>(fw_codes + b + 7 * j),
                             j == lead ? tail_counts.at[i] : lead_counts.at[i]
                         );
                     }
@@ -405,11 +405,11 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
             };
             if constexpr (WithComplement) {
                 emit_packed_bytewise_simd_step<Simd>(4 * b, [&](std::size_t i) {
-                    return FwRcWindows{{windows_(i), rc_windows_(b, i)}};
+                    return FwRcWindows{{fw_windows_(i), rc_windows_(b, i)}};
                 }, piece_validity_(validity_at), emit_);
             } else {
                 emit_packed_bytewise_simd_step<Simd>(
-                    4 * b, std::remove_const_t<decltype(windows_)>(windows_),
+                    4 * b, std::remove_const_t<decltype(fw_windows_)>(fw_windows_),
                     piece_validity_(validity_at), emit_
                 );
             }
@@ -470,17 +470,17 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
             return windows;
         };
 
-        // `next` holds the words of the next step, as in
+        // `fw_next` holds the words of the next step, as in
         // for_each_kmer_packed_bytewise_simd_full_width(), and `rc_next` those of the complement
         // buffer.
-        simd_vector next = load_packed_words<Simd, L>(codes);
+        simd_vector fw_next = load_packed_words<Simd, L>(fw_codes);
         [[maybe_unused]] simd_vector rc_next;
         if constexpr (WithComplement) {
             rc_next = load_packed_words<Simd, Lc>(rc_codes);
         }
         auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
-            simd_vector const words = next;
-            next = load_packed_words<Simd, L>(codes + b + step_bytes);
+            simd_vector const fw_words = fw_next;
+            fw_next = load_packed_words<Simd, L>(fw_codes + b + step_bytes);
             [[maybe_unused]] simd_vector rc_words;
             if constexpr (WithComplement) {
                 rc_words = rc_next;
@@ -490,11 +490,11 @@ inline void for_each_spaced_kmer_packed_bytewise_simd_loop(
             emit_packed_bytewise_simd_step<Simd>(4 * b, [&](std::size_t i) {
                 if constexpr (WithComplement) {
                     return FwRcWindows{{
-                        windows_(std::integral_constant<Layout, L>{}, words, next, i),
+                        windows_(std::integral_constant<Layout, L>{}, fw_words, fw_next, i),
                         windows_(std::integral_constant<Layout, Lc>{}, rc_words, rc_next, i)
                     }};
                 } else {
-                    return windows_(std::integral_constant<Layout, L>{}, words, next, i);
+                    return windows_(std::integral_constant<Layout, L>{}, fw_words, fw_next, i);
                 }
             }, piece_validity_(validity_at), emit_);
         };

@@ -63,22 +63,22 @@ namespace fisk {
 
 namespace detail {
 
-// Emit the k-mer `kmer` of length `K` at `pos`, if it is valid by its `validity`, see
+// Emit the k-mer `fw_kmer` of length `K` at `pos`, if it is valid by its `validity`, see
 // packed_kmer_is_valid(). With `rc_kmer`, for the k-mers of both strands, emit the k-mer together
 // with its reverse complement `rc_kmer` instead, see invoke_kmer_fw_rc_callback().
 template <unsigned K, Encoding E, Layout L, typename Func, typename Validity, typename... RcKmer>
 FISK_ALWAYS_INLINE
 inline void invoke_kmer_callback_if_valid(
-    Func& func, std::size_t pos, Validity validity, std::uint64_t kmer, RcKmer... rc_kmer
+    Func& func, std::size_t pos, Validity validity, std::uint64_t fw_kmer, RcKmer... rc_kmer
 ) {
     static_assert(sizeof...(RcKmer) <= 1, "There is at most one reverse complement k-mer.");
-    assert_fits_width(kmer, K);
+    assert_fits_width(fw_kmer, K);
     (assert_fits_width(rc_kmer, K), ...);
     if (packed_kmer_is_valid(validity)) {
         if constexpr (sizeof...(RcKmer) == 0) {
-            invoke_kmer_callback<E, L>(func, pos, kmer);
+            invoke_kmer_callback<E, L>(func, pos, fw_kmer);
         } else {
-            invoke_kmer_fw_rc_callback<E, L>(func, pos, kmer, rc_kmer...);
+            invoke_kmer_fw_rc_callback<E, L>(func, pos, fw_kmer, rc_kmer...);
         }
     }
 }
@@ -102,7 +102,7 @@ inline void run_packed_bytewise_scalar_steps(Seq const& seq, Func& func, KmersAt
 
     // The codes, read up into their padding, see run_packed_bytewise_blocks(), and for the k-mers
     // of both strands, those of the complement buffer.
-    std::uint8_t const* const codes = seq.codes().data();
+    std::uint8_t const* const fw_codes = seq.codes().data();
     [[maybe_unused]] std::uint8_t const* rc_codes = nullptr;
     if constexpr (PackedSequenceWithComplementType<Seq>) {
         rc_codes = seq.complement_codes().data();
@@ -146,7 +146,7 @@ inline void run_packed_bytewise_scalar_steps(Seq const& seq, Func& func, KmersAt
     // One step: the k-mers that start in byte `b`, and for both strands, those of the complement
     // buffer at the same byte.
     auto const step_ = [&](std::size_t b, auto const& validity_at) FISK_ALWAYS_INLINE_LAMBDA {
-        auto const v = kmers_at(std::integral_constant<Layout, L>{}, codes, b);
+        auto const v = kmers_at(std::integral_constant<Layout, L>{}, fw_codes, b);
         if constexpr (PackedSequenceWithComplementType<Seq>) {
             auto const r = kmers_at(
                 std::integral_constant<Layout, complement_buffer_layout<L>>{}, rc_codes, b
@@ -160,7 +160,7 @@ inline void run_packed_bytewise_scalar_steps(Seq const& seq, Func& func, KmersAt
         // GCC loads the codes of all steps of an unrolled block up front, and spills them. The
         // barrier keeps the loads of each step in it, as the stores of a callback would.
         #if defined(__GNUC__) && !defined(__clang__)
-        clobber_memory(codes + b);
+        clobber_memory(fw_codes + b);
         #endif
     };
 
