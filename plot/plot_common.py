@@ -571,11 +571,13 @@ def for_each_time(
     as (its name, its mean time in ns over its cases at the FIXED_POINT, or `fixed`): one mask at a
     time, the mean over the masks, or with "mask" in `fixed`, that mask only. The scalars and
     vectors rows share one name; only the `callback` field of their cases tells them apart. Stops
-    unless the rows are of one name, over the same cases as the other rows of `df`.
+    unless the rows are of one name, over the same cases as the other rows of `df` with `form`;
+    the baselines of the suites of the canonical functions have one k-mer per call only.
     """
     suite = df["suite"].iloc[0]
-    df = require_complete_variants(at_fixed_point(df, fixed=fixed))
-    df = df[df["benchmark"].str.startswith(prefix) & (callback_forms(df) == form)]
+    df = at_fixed_point(df, fixed=fixed)
+    df = require_complete_variants(df[callback_forms(df) == form])
+    df = df[df["benchmark"].str.startswith(prefix)]
     if df["benchmark"].nunique() != 1:
         raise SystemExit(
             f"{suite}.csv: expected the rows of one {prefix}* with {form}, got "
@@ -2282,8 +2284,15 @@ def label_columns(axes, shown, ticks, labels, rotation=45) -> None:
             text.set_in_layout(False)
 
 
-def lighter(color, amount: float = 0.55) -> tuple:
-    """`color` mixed with white by `amount`, for the second form of a variant."""
+# How much lighter one form of a variant, or one value of a run, is drawn next to the other by
+# default, see lighter(): unchecked next to checked, or the forward function next to the canonical
+# one (S-rc).
+LIGHTER = 0.55
+
+
+def lighter(color, amount: float = LIGHTER) -> tuple:
+    """`color` mixed with white by `amount`, for the lighter one of two forms or values, see
+    LIGHTER."""
     rgb = np.array(mpl.colors.to_rgb(color))
     return tuple(rgb + (1.0 - rgb) * amount)
 

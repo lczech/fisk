@@ -227,6 +227,11 @@ figure S-pk "${BARS[@]}" "${PACK_ARGS[@]}" --variants "${PACKERS},${FASTDNA},${C
 files genome_sweep
 figure S-ge ./plot/plot_genome_sweep.py "${args[@]}" \
   --title "Human genome, checked, k = 31 and one mask of W22L31"
+# S-rc: as M-fe, for_each_kmer_canonical() and for_each_spaced_kmer_canonical(), each next to the
+# forward function of M-fe in the same run, lighter.
+build_file_args for_each_kmer_canonical.csv for_each_spaced_kmer_canonical.csv
+figure S-rc ./plot/plot_genome_sweep.py "${args[@]}" --forward \
+  --title "Through for_each_kmer_canonical() and for_each_spaced_kmer_canonical(), checked, k = 31 and one mask of W22L31"
 
 # ------------------------------------------------------------
 # Supplement: k-mers and spaced k-mers
