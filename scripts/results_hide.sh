@@ -33,4 +33,4 @@ if ! grep -qxF "results/" "$EXCLUDE_FILE" 2>/dev/null; then
     echo "results/" >> "$EXCLUDE_FILE"
 fi
 
-echo "results/ local changes hidden from git status/diff. Run plot/results_unhide.sh to reverse."
+echo "results/ local changes hidden from git status/diff. Run scripts/results_unhide.sh to reverse."

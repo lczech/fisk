@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Reverses plot/results_hide.sh: restores normal git status/diff visibility for results/, so
+# Reverses scripts/results_hide.sh: restores normal git status/diff visibility for results/, so
 # local changes show up again. Run this before committing a fresh set of results (e.g. for a
 # release), then `git add`/`git status` as usual.
 
