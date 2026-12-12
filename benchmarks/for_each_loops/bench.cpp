@@ -359,24 +359,35 @@ void bench_for_each_spaced_kmer_canonical(
             )
         };
         std::string const mask_label = ";mask=" + std::to_string(m);
-        bench_for_each_canonical_case_(
-            input, sink_buffer, suite_title, "callback=scalars" + mask_label, names, mask.span,
-            mask.mask_forms, run_var_spaced_kmer_canonical_ascii_checked,
-            run_var_spaced_kmer_canonical_packed_checked, csv_os,
-            bench("rolling_both_strands", [&](std::size_t i) {
+        auto const scalars_case = [&](auto const&... rolling) {
+            bench_for_each_canonical_case_(
+                input, sink_buffer, suite_title, "callback=scalars" + mask_label, names,
+                mask.span, mask.mask_forms, run_var_spaced_kmer_canonical_ascii_checked,
+                run_var_spaced_kmer_canonical_packed_checked, csv_os, rolling...,
+                bench("by_hand", [&](std::size_t i) {
+                    return run_var_spaced_kmer_canonical_by_hand(
+                        input.ascii[i], mask, sink_buffer
+                    );
+                }),
+                bench("two_passes", [&](std::size_t i) {
+                    return run_var_spaced_kmer_canonical_two_passes(
+                        input.ascii[i], mask, two_passes_buffers, sink_buffer
+                    );
+                })
+            );
+        };
+
+        // rolling_both_strands keeps the window of each strand in one 64-bit register, which
+        // holds spans up to 32.
+        if (mask.span <= 32) {
+            scalars_case(bench("rolling_both_strands", [&](std::size_t i) {
                 return run_var_spaced_kmer_canonical_rolling_both_strands(
                     input.ascii[i], mask, sink_buffer
                 );
-            }),
-            bench("by_hand", [&](std::size_t i) {
-                return run_var_spaced_kmer_canonical_by_hand(input.ascii[i], mask, sink_buffer);
-            }),
-            bench("two_passes", [&](std::size_t i) {
-                return run_var_spaced_kmer_canonical_two_passes(
-                    input.ascii[i], mask, two_passes_buffers, sink_buffer
-                );
-            })
-        );
+            }));
+        } else {
+            scalars_case();
+        }
         bench_for_each_canonical_case_(
             input, sink_buffer, suite_title, "callback=vectors" + mask_label, names, mask.span,
             mask.mask_forms, run_var_spaced_kmer_canonical_ascii_checked_vectors,

@@ -82,7 +82,7 @@ void bench_for_each_kmer_canonical(
 /**
  * @brief Benchmark for_each_spaced_kmer_canonical() with CanonicalValidity::kBothStrands and each
  * of `single_masks` on its own, see bench_for_each_kmer_canonical(), with the baselines
- * rolling_both_strands, by_hand, and two_passes.
+ * rolling_both_strands, for masks of spans up to 32, by_hand, and two_passes.
  */
 void bench_for_each_spaced_kmer_canonical(
     std::vector<InputSequence> const& sequences,
