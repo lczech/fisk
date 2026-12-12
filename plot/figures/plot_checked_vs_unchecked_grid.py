@@ -24,16 +24,12 @@ If --out is omitted, shows interactively.
 
 import argparse
 import os
-import sys
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-# Such a cheat to import stuff in python...
-# See https://stackoverflow.com/a/22956038
-sys.path.insert(0, '.')
 from plot_common import *
 from plot_checked_vs_unchecked_per_cpu import SIMD_ARCHS, load_pair_pivot
 

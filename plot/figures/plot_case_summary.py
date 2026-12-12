@@ -18,11 +18,8 @@ import pandas as pd
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 from typing import Dict, List, Optional
-import os, sys
+import os
 
-# Such a cheat to import stuff in python...
-# See https://stackoverflow.com/a/22956038
-sys.path.insert(0, '.')
 from plot_common import *
 
 

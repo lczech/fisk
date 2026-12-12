@@ -19,14 +19,12 @@ If neither --out nor --csv is given, shows interactively.
 
 import argparse
 import os
-import sys
 
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, '.')
 from plot_common import (
     COMPILER_ORDER,
     apply_unit_scale_suffix,

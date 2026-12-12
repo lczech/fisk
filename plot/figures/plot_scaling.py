@@ -35,7 +35,6 @@ import argparse
 import glob
 import math
 import re
-import sys
 from pathlib import Path
 
 import matplotlib as mpl
@@ -44,7 +43,6 @@ from matplotlib import patheffects
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, '.')
 from plot_common import (
     platform_names,
     add_unit_scale_args,

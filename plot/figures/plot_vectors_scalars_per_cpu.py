@@ -30,13 +30,9 @@ If --out is omitted, shows interactively.
 
 import argparse
 import glob
-import sys
 
 import pandas as pd
 
-# Such a cheat to import stuff in python...
-# See https://stackoverflow.com/a/22956038
-sys.path.insert(0, '.')
 from plot_common import *
 
 

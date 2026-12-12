@@ -30,11 +30,9 @@ If --out is omitted, shows interactively.
 
 import argparse
 import os
-import sys
 
 import pandas as pd
 
-sys.path.insert(0, '.')
 from plot_common import *
 
 

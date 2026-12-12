@@ -25,14 +25,12 @@ If --out is omitted, shows interactively.
 import argparse
 import math
 import os
-import sys
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib.lines import Line2D
 
-sys.path.insert(0, '.')
 from plot_common import (
     BENCHMARK_COLORS,
     BENCHMARK_LINESTYLES,

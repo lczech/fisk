@@ -18,11 +18,9 @@ If --out is omitted, shows interactively.
 """
 
 import argparse
-import sys
 
 import pandas as pd
 
-sys.path.insert(0, '.')
 from plot_common import (
     CALLBACK_FORMS,
     FIXED_POINT,

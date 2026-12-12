@@ -47,7 +47,6 @@ import html
 import math
 import os
 import re
-import sys
 from dataclasses import dataclass, field, replace
 from itertools import product
 from pathlib import Path
@@ -55,7 +54,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, '.')
 from plot_common import (
     BENCHMARK_ORDER,
     CALLBACK_FORMS,

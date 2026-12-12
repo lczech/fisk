@@ -22,13 +22,11 @@ If neither --out nor --csv is given, shows interactively.
 
 import argparse
 import glob
-import sys
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import pandas as pd
 
-sys.path.insert(0, '.')
 from plot_common import (
     COMPILER_GRAY,
     platform_names,

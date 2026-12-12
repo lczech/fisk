@@ -37,7 +37,6 @@ If --out is omitted, shows interactively.
 """
 
 import argparse
-import sys
 from pathlib import Path
 
 import matplotlib as mpl
@@ -46,9 +45,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-# Such a cheat to import stuff in python...
-# See https://stackoverflow.com/a/22956038
-sys.path.insert(0, '.')
 import plot_common
 from plot_common import *
 

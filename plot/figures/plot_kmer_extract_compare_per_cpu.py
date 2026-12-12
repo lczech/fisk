@@ -19,14 +19,12 @@ Usage example:
 import argparse
 import glob
 import os
-import sys
 from pathlib import Path
 from typing import List
 
 import matplotlib.pyplot as plt
 import pandas as pd
 
-sys.path.insert(0, '.')
 from plot_common import (
     BENCHMARK_COLORS,
     BENCHMARK_ORDER,

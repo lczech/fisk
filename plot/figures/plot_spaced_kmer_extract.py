@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
 import argparse
-import sys
 
 import pandas as pd
 import matplotlib.pyplot as plt
 import numpy as np
 
-# Such a cheat to import stuff in python...
-# See https://stackoverflow.com/a/22956038
-sys.path.insert(0, '.')
 from plot_common import *
 
 

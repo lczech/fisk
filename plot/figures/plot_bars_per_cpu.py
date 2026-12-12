@@ -50,7 +50,7 @@ from __future__ import annotations
 import argparse
 import glob
 import math
-import os, sys, re
+import os, re
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -64,9 +64,6 @@ import numpy as np
 mpl.rcParams["hatch.linewidth"] = 0.7
 
 
-# Such a cheat to import stuff in python...
-# See https://stackoverflow.com/a/22956038
-sys.path.insert(0, '.')
 import plot_common
 from plot_common import *
 
