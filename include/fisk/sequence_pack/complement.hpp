@@ -389,7 +389,9 @@ public:
     static constexpr Encoding encoding = Seq::encoding;
     static constexpr Layout layout = Seq::layout;
 
-    using complement_type = ComplementScratch<encoding, layout>;
+    // With the members of `Seq`: GCC 10 rejects the constants above here in the deduction of the
+    // class template arguments from the constructors.
+    using complement_type = ComplementScratch<Seq::encoding, Seq::layout>;
 
     PackedSequenceWithComplement(Seq const& seq, complement_type const& complement) noexcept
         : PackedSequenceWithComplement(seq, complement.codes())

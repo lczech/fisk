@@ -64,7 +64,6 @@ static void check_wide_extractor(Convert const& convert, BitExtract const& bit_e
     );
 }
 
-static constexpr auto as_is = [](auto const& masks) { return masks; };
 static constexpr auto block_shift = [](auto const& masks) {
     return make_spaced_kmer_block_shift_masks(masks);
 };
@@ -91,6 +90,7 @@ TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, WideExtractorBlockShift)
 #if defined(FISK_HAS_BMI2)
 TEST(SpacedKmerExtractPackedBytewiseScalarFwRc, WideExtractorPext)
 {
+    auto const as_is = [](auto const& masks) { return masks; };
     check_wide_extractor<Layout::kMSB>(as_is, bit_extract_pext);
     check_wide_extractor<Layout::kLSB>(as_is, bit_extract_pext);
 }

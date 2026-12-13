@@ -956,10 +956,11 @@ inline void check_spaced_fw_rc_ranges(
                 continue;
             }
             for (auto const& suffix : suffixes) {
-                std::vector<std::size_t> range_spans = spans;
-                if (Checked && !suffix.empty()) {
-                    range_spans = {seq.size() % 32 + 1};
-                }
+                // Built rather than assigned to, on which GCC 12 warns about the bounds of the
+                // initializer list.
+                std::vector<std::size_t> const range_spans = Checked && !suffix.empty()
+                    ? std::vector<std::size_t>{seq.size() % 32 + 1}
+                    : spans;
                 for (std::size_t const span_k : range_spans) {
                     std::size_t const weight = span_k > 32 ? 24 : 0;
                     std::vector<std::string> const mask_strings = {
