@@ -22,7 +22,8 @@ using namespace fisk;
 // a raw k-mer: spelling out a vector type such as __m256i as a template argument makes GCC warn
 // about its ignored attributes.
 using Vec = std::uint64_t;
-using K = Kmer<Encoding::kACGT, Layout::kMSB>;
+// Not named `K`, the name of local aliases in the library: MSVC warns when they hide a global one.
+using Km = Kmer<Encoding::kACGT, Layout::kMSB>;
 using S = SpacedKmer<Encoding::kACGT, Layout::kMSB>;
 using KV = KmerVector<Encoding::kACGT, Layout::kMSB, SimdScalar>;
 using SV = SpacedKmerVector<Encoding::kACGT, Layout::kMSB, SimdScalar>;
@@ -101,10 +102,10 @@ struct FwRcCall
 //     Contiguous K-mers
 // =================================================================================================
 
-static_assert(KmerCb<decltype([](std::size_t, K const&) {})>);
-static_assert(KmerCb<decltype([](K const&) {})>);
+static_assert(KmerCb<decltype([](std::size_t, Km const&) {})>);
+static_assert(KmerCb<decltype([](Km const&) {})>);
 static_assert(KmerCb<decltype([](auto const&) {})>);
-static_assert(!KmerCb<decltype([](std::size_t, std::size_t, K const&) {})>);
+static_assert(!KmerCb<decltype([](std::size_t, std::size_t, Km const&) {})>);
 static_assert(!KmerCb<decltype([](std::string const&) {})>);
 static_assert(!KmerCb<decltype([](std::size_t, S const&) {})>);
 
@@ -149,8 +150,8 @@ static_assert(!SpacedCb<decltype([](std::size_t, S const&) {})>);
 static_assert(SpacedSingleCb<decltype([](std::size_t, S const&) {})>);
 static_assert(!SpacedCb<decltype([](S const&) {})>);
 static_assert(SpacedSingleCb<decltype([](S const&) {})>);
-static_assert(!SpacedSingleCb<decltype([](K const&) {})>);
-static_assert(!SpacedCb<decltype([](std::size_t, std::size_t, K const&) {})>);
+static_assert(!SpacedSingleCb<decltype([](Km const&) {})>);
+static_assert(!SpacedCb<decltype([](std::size_t, std::size_t, Km const&) {})>);
 
 // The same holds for the vector forms.
 static_assert(SpacedVectorCb<decltype([](std::size_t, std::size_t, SV, std::size_t) {})>);
@@ -189,16 +190,16 @@ static_assert(!SpacedVectorCb<decltype([](std::size_t, std::size_t, SV, Lanes) {
 
 // The fw_rc forms take the k-mers of both strands, with or without pos, and the forward forms do
 // not pass as them, nor the other way round.
-static_assert(FwRcCb<decltype([](std::size_t, K const&, K const&) {})>);
-static_assert(FwRcCb<decltype([](K const&, K const&) {})>);
+static_assert(FwRcCb<decltype([](std::size_t, Km const&, Km const&) {})>);
+static_assert(FwRcCb<decltype([](Km const&, Km const&) {})>);
 static_assert(FwRcCb<decltype([](auto const&, auto const&) {})>);
-static_assert(FwRcCb<void (*)(std::size_t, K, K)>);
-static_assert(!FwRcCb<decltype([](std::size_t, K const&) {})>);
-static_assert(!FwRcCb<decltype([](K const&) {})>);
+static_assert(FwRcCb<void (*)(std::size_t, Km, Km)>);
+static_assert(!FwRcCb<decltype([](std::size_t, Km const&) {})>);
+static_assert(!FwRcCb<decltype([](Km const&) {})>);
 static_assert(!FwRcCb<decltype([](std::size_t, S const&, S const&) {})>);
-static_assert(!FwRcCb<decltype([](std::size_t, std::size_t, K const&, K const&) {})>);
-static_assert(!KmerCb<decltype([](std::size_t, K const&, K const&) {})>);
-static_assert(!KmerCb<decltype([](K const&, K const&) {})>);
+static_assert(!FwRcCb<decltype([](std::size_t, std::size_t, Km const&, Km const&) {})>);
+static_assert(!KmerCb<decltype([](std::size_t, Km const&, Km const&) {})>);
+static_assert(!KmerCb<decltype([](Km const&, Km const&) {})>);
 
 // The vector forms take tagged vectors of k-mers of both strands, with a count of valid lanes or
 // the valid lanes, which hold for both strands.
@@ -231,7 +232,7 @@ inline constexpr std::uint64_t kFwWord = 0x1B;
 inline constexpr std::uint64_t kRcWord = 0x24;
 inline FwRcCall function_call_;
 
-inline void fw_rc_function_(std::size_t pos, K const& fw_kmer, K const& rc_kmer)
+inline void fw_rc_function_(std::size_t pos, Km const& fw_kmer, Km const& rc_kmer)
 {
     function_call_ = {pos, kNone, fw_kmer.value, rc_kmer.value};
 }
@@ -259,27 +260,27 @@ TEST(CoreKmerCallback, FwRcDispatch)
 
     // Single k-mers, with and without pos, as lambdas, generic lambdas, and functions.
     detail::invoke_kmer_fw_rc_callback<E, L>(
-        [&](std::size_t pos, K const& fw_kmer, K const& rc_kmer) {
+        [&](std::size_t pos, Km const& fw_kmer, Km const& rc_kmer) {
             call = {pos, kNone, fw_kmer.value, rc_kmer.value};
         }, 7, kFwWord, kRcWord
     );
     EXPECT_EQ(call, with_pos);
     detail::invoke_kmer_fw_rc_callback<E, L>(
-        [&](K fw_kmer, K rc_kmer) { call = {kNone, kNone, fw_kmer.value, rc_kmer.value}; },
+        [&](Km fw_kmer, Km rc_kmer) { call = {kNone, kNone, fw_kmer.value, rc_kmer.value}; },
         7, kFwWord, kRcWord
     );
     EXPECT_EQ(call, without_pos);
     detail::invoke_kmer_fw_rc_callback<E, L>(
         [&](auto pos, auto const& fw_kmer, auto const& rc_kmer) {
             static_assert(std::is_same_v<decltype(pos), std::size_t>);
-            static_assert(std::is_same_v<std::remove_cvref_t<decltype(fw_kmer)>, K>);
+            static_assert(std::is_same_v<std::remove_cvref_t<decltype(fw_kmer)>, Km>);
             call = {pos, kNone, fw_kmer.value, rc_kmer.value};
         }, 7, kFwWord, kRcWord
     );
     EXPECT_EQ(call, with_pos);
     detail::invoke_kmer_fw_rc_callback<E, L>(
         [&](auto fw_kmer, auto rc_kmer) {
-            static_assert(std::is_same_v<decltype(fw_kmer), K>);
+            static_assert(std::is_same_v<decltype(fw_kmer), Km>);
             call = {kNone, kNone, fw_kmer.value, rc_kmer.value};
         }, 7, kFwWord, kRcWord
     );
@@ -337,7 +338,7 @@ static_assert(!SpacedFwRcCb<decltype([](S const&, S const&) {})>);
 static_assert(SpacedFwRcSingleCb<decltype([](S const&, S const&) {})>);
 static_assert(!SpacedFwRcSingleCb<decltype([](std::size_t, std::size_t, S const&) {})>);
 static_assert(!SpacedFwRcSingleCb<decltype([](std::size_t, S const&) {})>);
-static_assert(!SpacedFwRcSingleCb<decltype([](std::size_t, std::size_t, K const&, K const&) {})>);
+static_assert(!SpacedFwRcSingleCb<decltype([](std::size_t, std::size_t, Km const&, Km const&) {})>);
 static_assert(!SpacedSingleCb<decltype([](std::size_t, S const&, S const&) {})>);
 
 // The same for the form with the StrandValidity of checked input, and the unchecked and checked
@@ -728,7 +729,7 @@ TEST(CoreKmerCallback, FwRcValidLanes)
 
 // A callback_overload takes the forms of all of its callables, each by its own.
 using Both = decltype(callback_overload{
-    [](std::size_t, K const&) { return 1; },
+    [](std::size_t, Km const&) { return 1; },
     [](std::size_t, KV, std::size_t) { return 2; }
 });
 static_assert(KmerCallback<Both, Encoding::kACGT, Layout::kMSB>);
@@ -740,10 +741,10 @@ TEST(CoreKmerCallback, CallbackOverload)
     std::size_t single = 0;
     std::size_t vectors = 0;
     auto const callback = callback_overload{
-        [&](std::size_t, K const&) { ++single; },
+        [&](std::size_t, Km const&) { ++single; },
         [&](std::size_t, auto, auto) { ++vectors; }
     };
-    callback(0, K{});
+    callback(0, Km{});
     callback(0, KV{}, std::size_t{1});
     callback(0, SV{}, Lanes{});
     EXPECT_EQ(single, std::size_t{1});
@@ -752,7 +753,7 @@ TEST(CoreKmerCallback, CallbackOverload)
 
 // The same for the fw_rc forms: single k-mers of both strands, and vectors of both strands.
 using FwRcBoth = decltype(callback_overload{
-    [](std::size_t, K const&, K const&) {},
+    [](std::size_t, Km const&, Km const&) {},
     [](std::size_t, KV, KV, auto) {}
 });
 static_assert(FwRcCb<FwRcBoth>);
@@ -765,7 +766,7 @@ TEST(CoreKmerCallback, FwRcCallbackOverload)
     std::size_t single = 0;
     std::size_t vectors = 0;
     auto const callback = callback_overload{
-        [&](std::size_t, K const&, K const&) { ++single; },
+        [&](std::size_t, Km const&, Km const&) { ++single; },
         [&](std::size_t, auto, auto, auto) { ++vectors; }
     };
     detail::invoke_kmer_fw_rc_callback<Encoding::kACGT, Layout::kMSB>(callback, 0, 1, 2);
@@ -787,22 +788,22 @@ TEST(CoreKmerCallback, FwRcCallbackOverload)
 
 using detail::callback_has_narrow_parameters;
 
-inline void narrow_function_(std::uint32_t, K const&) {}
-inline void wide_function_(std::size_t, K const&) noexcept {}
+inline void narrow_function_(std::uint32_t, Km const&) {}
+inline void wide_function_(std::size_t, Km const&) noexcept {}
 
 static_assert(callback_has_narrow_parameters<decltype(narrow_function_)>());
 static_assert(callback_has_narrow_parameters<decltype(&narrow_function_)>());
 static_assert(!callback_has_narrow_parameters<decltype(wide_function_)>());
 static_assert(!callback_has_narrow_parameters<decltype(&wide_function_)>());
 
-static_assert(callback_has_narrow_parameters<decltype([](int, K const&) {})>());
-static_assert(callback_has_narrow_parameters<decltype([](unsigned, K const&) mutable {})>());
-static_assert(callback_has_narrow_parameters<decltype([](std::uint32_t, K) noexcept {})>());
+static_assert(callback_has_narrow_parameters<decltype([](int, Km const&) {})>());
+static_assert(callback_has_narrow_parameters<decltype([](unsigned, Km const&) mutable {})>());
+static_assert(callback_has_narrow_parameters<decltype([](std::uint32_t, Km) noexcept {})>());
 static_assert(callback_has_narrow_parameters<
-    decltype([](std::uint32_t, K) mutable noexcept {})
+    decltype([](std::uint32_t, Km) mutable noexcept {})
 >());
-static_assert(callback_has_narrow_parameters<std::function<void(std::uint32_t, K const&)>>());
-static_assert(!callback_has_narrow_parameters<std::function<void(std::size_t, K const&)>>());
+static_assert(callback_has_narrow_parameters<std::function<void(std::uint32_t, Km const&)>>());
+static_assert(!callback_has_narrow_parameters<std::function<void(std::size_t, Km const&)>>());
 
 // Each parameter counts: the position, the mask index, and the count of valid lanes.
 static_assert(callback_has_narrow_parameters<decltype([](std::size_t, KV, unsigned) {})>());
@@ -813,8 +814,12 @@ static_assert(!callback_has_narrow_parameters<decltype([](std::size_t, KV, std::
 static_assert(!callback_has_narrow_parameters<decltype([](std::size_t, KV, Lanes) {})>());
 
 // The same for the fw_rc forms, whose StrandValidity is no integer.
-static_assert(callback_has_narrow_parameters<decltype([](std::uint32_t, K const&, K const&) {})>());
-static_assert(!callback_has_narrow_parameters<decltype([](std::size_t, K const&, K const&) {})>());
+static_assert(callback_has_narrow_parameters<
+    decltype([](std::uint32_t, Km const&, Km const&) {})
+>());
+static_assert(!callback_has_narrow_parameters<
+    decltype([](std::size_t, Km const&, Km const&) {})
+>());
 static_assert(callback_has_narrow_parameters<decltype([](std::size_t, KV, KV, unsigned) {})>());
 static_assert(callback_has_narrow_parameters<
     decltype([](std::size_t, int, S const&, S const&, StrandValidity) {})
@@ -833,14 +838,14 @@ static_assert(callback_has_narrow_parameters<
 >());
 
 // Any 64-bit integer type is accepted, as are callbacks without integers.
-static_assert(!callback_has_narrow_parameters<decltype([](std::uint64_t, K const&) {})>());
-static_assert(!callback_has_narrow_parameters<decltype([](std::int64_t, K const&) {})>());
-static_assert(!callback_has_narrow_parameters<decltype([](K const&) {})>());
+static_assert(!callback_has_narrow_parameters<decltype([](std::uint64_t, Km const&) {})>());
+static_assert(!callback_has_narrow_parameters<decltype([](std::int64_t, Km const&) {})>());
+static_assert(!callback_has_narrow_parameters<decltype([](Km const&) {})>());
 
 // Not checked: lambdas with an `auto` parameter, also with a narrow one next to it, and overload
 // sets as a whole, whose parts callback_overload checks each.
 static_assert(!callback_has_narrow_parameters<decltype([](auto, auto const&) {})>());
 static_assert(!callback_has_narrow_parameters<decltype([](std::uint32_t, auto const&) {})>());
 static_assert(!callback_has_narrow_parameters<callback_overload<
-    decltype([](std::size_t, K const&) {}), decltype([](std::size_t, auto, auto) {})
+    decltype([](std::size_t, Km const&) {}), decltype([](std::size_t, auto, auto) {})
 >>());

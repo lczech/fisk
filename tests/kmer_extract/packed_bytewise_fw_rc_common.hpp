@@ -79,8 +79,9 @@ template <fisk::SimdArch Simd>
 inline constexpr auto fw_rc_packed_simd = [](auto const& seq, std::size_t k) {
     using namespace fisk;
     using Seq = std::remove_cvref_t<decltype(seq)>;
-    constexpr Encoding E = Seq::encoding;
-    constexpr Layout L = Seq::layout;
+    // The members of `Seq` rather than constexpr locals, which MSVC reports as unused when only the
+    // lambdas below use them.
+    using Kmers = KmerVector<Seq::encoding, Seq::layout, Simd>;
     using Validity = std::conditional_t<
         PackedSequenceWithValidityType<Seq>, SimdVectorValidLanes<Simd>, std::size_t
     >;
@@ -90,10 +91,7 @@ inline constexpr auto fw_rc_packed_simd = [](auto const& seq, std::size_t k) {
 
     std::size_t next_pos = 0;
     detail::for_each_kmer_fw_rc_packed_bytewise_simd<Simd>(
-        seq, k, [&](
-            std::size_t pos, KmerVector<E, L, Simd> fw_kmers, KmerVector<E, L, Simd> rc_kmers,
-            Validity validity
-        ) {
+        seq, k, [&](std::size_t pos, Kmers fw_kmers, Kmers rc_kmers, Validity validity) {
             append_fw_rc_lanes<Simd>(
                 runs[0], next_pos, num_kmers, pos, kmer_value(fw_kmers), kmer_value(rc_kmers),
                 validity
@@ -106,7 +104,7 @@ inline constexpr auto fw_rc_packed_simd = [](auto const& seq, std::size_t k) {
         seq, k, [&](std::size_t pos, auto fw_kmers, auto rc_kmers, Validity validity) {
             for_each_valid_lane_fw_rc(
                 pos, fw_kmers, rc_kmers, validity,
-                FwRcKmerCollector<E, L>{&runs[1]}
+                FwRcKmerCollector<Seq::encoding, Seq::layout>{&runs[1]}
             );
         }
     );
@@ -115,7 +113,7 @@ inline constexpr auto fw_rc_packed_simd = [](auto const& seq, std::size_t k) {
         seq, k, [&](std::size_t pos, auto fw_kmers, auto rc_kmers, Validity validity) {
             for_each_valid_lane_fw_rc(
                 pos, fw_kmers, rc_kmers, validity,
-                FwRcKmerValueCollector<E, L>{&runs[2]}
+                FwRcKmerValueCollector<Seq::encoding, Seq::layout>{&runs[2]}
             );
         }
     );
