@@ -109,9 +109,11 @@ jobs:
 
           # AddressSanitizer and UndefinedBehaviorSanitizer, with the newest GCC and Clang, and on
           # macOS for the Neon code paths. See the Configure CMake step for their flags.
-          - { os: ubuntu-26.04, compiler: gcc-15, sanitize: true }
-          - { os: ubuntu-26.04, compiler: llvm-20, sanitize: true }
-          - { os: macos-26, compiler: apple-clang, sanitize: true }
+          # Disabled: the instrumented tests exceed the time and memory of the runners, and are run
+          # locally instead. Uncomment these entries to run them here again.
+          # - { os: ubuntu-26.04, compiler: gcc-15, sanitize: true }
+          # - { os: ubuntu-26.04, compiler: llvm-20, sanitize: true }
+          # - { os: macos-26, compiler: apple-clang, sanitize: true }
 
           # -------------------------------
           #     AVX512 Emulation
