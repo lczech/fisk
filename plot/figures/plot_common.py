@@ -2514,7 +2514,10 @@ def draw_cpu_grid(
     """
     runs = list(dict.fromkeys(run for _, values in panels.values() for run in values))
     cpus = list(dict.fromkeys(run.rpartition(", ")[0] for run in runs))
-    compilers = [c for c in COMPILER_ORDER if any(run.endswith(f", {c}") for run in runs)]
+    # "Other" for a compiler not in COMPILER_ORDER, such as MSVC of a CI run.
+    compilers = [
+        c for c in [*COMPILER_ORDER, "Other"] if any(run.endswith(f", {c}") for run in runs)
+    ]
     ncols = 2 if len(panels) == 4 else min(3, len(panels))
     nrows = -(-len(panels) // ncols)
     fig, axes = plt.subplots(
